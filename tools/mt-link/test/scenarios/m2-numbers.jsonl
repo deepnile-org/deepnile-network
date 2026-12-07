@@ -1,0 +1,35 @@
+# SC2 (docs\link-emulation-spec.md 11; INV-5's emulated half, the core plan's M2 and L-25): each M2 number once; test_scenarios.py runs this file ten times (a timing test).
+# pA a first contact with a member relay known; pB with no relay (the DHT's time); pC moved with a relay (1 s), pD moved without one (30 s), both read by a probe;
+# pE a polite exit (0.1 s); pF a warm silence (0.7 s: today's code says QUIET after about 3 s: a baseline; round 533: pF made warm by a probe from 28 s, link-spec 18) and its wake; the kinds; no reset without a cause.
+{"scenario": "m2-numbers", "v": 1, "why": "M2: first contact 0.5 s; an address change 1 s with a member relay, 30 s without; a polite exit 0.1 s; a warm silence 0.7 s; the kind told; no reset without a cause", "dht": "fast", "stun2": true, "relay": true, "end": 60, "homes": [{"name": "hA1", "kind": "port-restricted", "line": {"delay": 10}}, {"name": "hA2", "kind": "port-restricted", "line": {"delay": 10}}, {"name": "hB1", "kind": "port-restricted", "line": {"delay": 10}}, {"name": "hB2", "kind": "restricted", "line": {"delay": 10}}, {"name": "hC1", "kind": "port-restricted", "line": {"delay": 10}}, {"name": "hC2", "kind": "port-restricted", "line": {"delay": 10}}, {"name": "hD1", "kind": "port-restricted", "line": {"delay": 10}}, {"name": "hD2", "kind": "full-cone", "line": {"delay": 10}}, {"name": "hE1", "kind": "adm", "line": {"delay": 10}}, {"name": "hE2", "kind": "full-cone", "line": {"delay": 10}}, {"name": "hF1", "kind": "symmetric", "line": {"delay": 10}}, {"name": "hF2", "kind": "full-cone", "line": {"delay": 10}}], "nodes": [{"name": "a1", "home": "hA1"}, {"name": "a2", "home": "hA2"}, {"name": "b1", "home": "hB1", "relay": false}, {"name": "b2", "home": "hB2", "relay": false}, {"name": "c1", "home": "hC1"}, {"name": "c2", "home": "hC2"}, {"name": "d1", "home": "hD1", "relay": false}, {"name": "d2", "home": "hD2", "relay": false}, {"name": "e1", "home": "hE1"}, {"name": "e2", "home": "hE2"}, {"name": "f1", "home": "hF1"}, {"name": "f2", "home": "hF2"}], "pairs": [{"name": "pA", "a": "a1", "b": "a2"}, {"name": "pB", "a": "b1", "b": "b2"}, {"name": "pC", "a": "c1", "b": "c2"}, {"name": "pD", "a": "d1", "b": "d2"}, {"name": "pE", "a": "e1", "b": "e2"}, {"name": "pF", "a": "f1", "b": "f2"}]}
+{"t": 0, "do": "start", "node": "a2"}
+{"t": 0.5, "do": "start", "node": "a1"}
+{"t": 0.5, "do": "check", "rule": "first", "pairs": ["pA"], "median": 0.5, "easy_only": true}
+{"t": 0.5, "do": "check", "rule": "up", "pairs": ["pA"], "within": 10}
+{"t": 1, "do": "start", "node": "b1"}
+{"t": 1, "do": "start", "node": "b2"}
+{"t": 1, "do": "check", "rule": "up", "pairs": ["pB"], "within": 10}
+{"t": 2, "do": "start", "node": "c1"}
+{"t": 2, "do": "start", "node": "c2"}
+{"t": 2, "do": "start", "node": "d1"}
+{"t": 2, "do": "start", "node": "d2"}
+{"t": 2, "do": "start", "node": "e1"}
+{"t": 2, "do": "start", "node": "e2"}
+{"t": 2, "do": "start", "node": "f1"}
+{"t": 2, "do": "start", "node": "f2"}
+{"t": 2, "do": "check", "rule": "up", "pairs": ["pC", "pD", "pE", "pF"], "within": 10}
+{"t": 14, "do": "probe", "pair": "pC", "every_ms": 20}
+{"t": 14, "do": "probe", "pair": "pD", "every_ms": 20}
+{"t": 20, "do": "move", "node": "c1"}
+{"t": 20, "do": "check", "rule": "probe-back", "pair": "pC", "within": 1}
+{"t": 22, "do": "move", "node": "d1"}
+{"t": 22, "do": "check", "rule": "probe-back", "pair": "pD", "within": 30}
+{"t": 28, "do": "probe", "pair": "pF", "every_ms": 20}
+{"t": 30, "do": "quit", "node": "e1"}
+{"t": 30, "do": "check", "rule": "bye", "within": 0.1}
+{"t": 32, "do": "freeze", "node": "f1"}
+{"t": 32, "do": "check", "rule": "quiet", "within": 0.7}
+{"t": 40, "do": "resume", "node": "f1"}
+{"t": 40, "do": "check", "rule": "wake", "within": 5, "stall_within": 5}
+{"t": 60, "do": "check", "rule": "kind"}
+{"t": 60, "do": "check", "rule": "noreset"}

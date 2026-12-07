@@ -1,0 +1,12 @@
+# SC3 (docs\link-emulation-spec.md 11; INV-6's L-26 emulated, B.14's stall case scaled): a device asleep 60 s, then 10 minutes (its process suspended); after each wake it says STALL and the pair is up on both sides within 15 s (P-I3 with a relay).
+{"scenario": "l26-sleep", "v": 1, "why": "L-26: a device asleep, then awake (the stall case scaled to 60 s and 10 minutes)", "dht": "fast", "stun2": true, "relay": true, "end": 720, "homes": [{"name": "hs", "kind": "port-restricted", "line": {"delay": 10}}, {"name": "hp", "kind": "port-restricted", "line": {"delay": 10}}], "nodes": [{"name": "s", "home": "hs"}, {"name": "p", "home": "hp"}], "pairs": [{"name": "sp", "a": "s", "b": "p"}]}
+{"t": 0, "do": "start", "node": "p"}
+{"t": 0, "do": "start", "node": "s"}
+{"t": 0, "do": "check", "rule": "up", "pairs": ["sp"], "within": 10}
+{"t": 10, "do": "freeze", "node": "s"}
+{"t": 70, "do": "resume", "node": "s"}
+{"t": 70, "do": "check", "rule": "wake", "within": 15, "stall_within": 5}
+{"t": 90, "do": "freeze", "node": "s"}
+{"t": 690, "do": "resume", "node": "s"}
+{"t": 690, "do": "check", "rule": "wake", "within": 15, "stall_within": 5}
+{"t": 720, "do": "check", "rule": "noreset"}

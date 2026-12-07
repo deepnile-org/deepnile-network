@@ -1,0 +1,42 @@
+# The network's build on GitHub: mt-node, mt-card and agg-sim made from the checked-in source by GitHub's own runner,
+# and each one's self-test run (every failure case its spec lists, no network needed).
+# Every action is pinned to the commit of its release (a moved tag cannot change what runs).
+name: build
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: mt-node
+        shell: pwsh
+        run: tools\mt-link\build-msvc.ps1 -Name ci
+      - name: mt-node's self-test
+        shell: pwsh
+        run: |
+          tools\mt-link\out\mt-node-ci.exe --selftest
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: mt-card
+        shell: pwsh
+        run: tools\mt-dir\build.ps1 -Name mt-card-ci
+      - name: mt-card's self-test
+        shell: pwsh
+        run: |
+          tools\mt-dir\out\mt-card-ci.exe selftest
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: agg-sim
+        shell: pwsh
+        run: tools\obs\build-agg-sim.ps1 -Name agg-sim-ci
+      - name: agg-sim's self-test
+        shell: pwsh
+        run: |
+          tools\obs\out\agg-sim-ci.exe --selftest
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

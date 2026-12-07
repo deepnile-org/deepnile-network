@@ -1,0 +1,17 @@
+# SC3 (docs\link-emulation-spec.md 11; INV-6's L-11 emulated): three devices of one network in three homes (one session each two), each restarted in turn: x and y by a kill (a power cut), z by quit (a polite restart); both links of each back within 3 s.
+{"scenario": "l11-three", "v": 1, "why": "L-11: three devices one network, each restarted, both its links back in 3 s or less", "dht": "fast", "stun2": true, "relay": true, "end": 70, "homes": [{"name": "hx", "kind": "r133-hairpin", "line": {"delay": 10}}, {"name": "hy", "kind": "port-restricted", "line": {"delay": 10}}, {"name": "hz", "kind": "port-restricted-nh", "line": {"delay": 10}}], "nodes": [{"name": "x", "home": "hx"}, {"name": "y", "home": "hy"}, {"name": "z", "home": "hz"}], "pairs": [{"name": "xy", "a": "x", "b": "y"}, {"name": "xz", "a": "x", "b": "z"}, {"name": "yz", "a": "y", "b": "z"}]}
+{"t": 0, "do": "start", "node": "x"}
+{"t": 0, "do": "start", "node": "y"}
+{"t": 0, "do": "start", "node": "z"}
+{"t": 0, "do": "check", "rule": "up", "pairs": ["xy", "xz", "yz"], "within": 10}
+{"t": 15, "do": "kill", "node": "x"}
+{"t": 16, "do": "start", "node": "x"}
+{"t": 16, "do": "check", "rule": "back", "pairs": ["xy", "xz"], "within": 3}
+{"t": 30, "do": "kill", "node": "y"}
+{"t": 31, "do": "start", "node": "y"}
+{"t": 31, "do": "check", "rule": "back", "pairs": ["xy", "yz"], "within": 3}
+{"t": 45, "do": "quit", "node": "z"}
+{"t": 46, "do": "start", "node": "z"}
+{"t": 46, "do": "check", "rule": "back", "pairs": ["xz", "yz"], "within": 3}
+{"t": 70, "do": "check", "rule": "kind"}
+{"t": 70, "do": "check", "rule": "noreset"}

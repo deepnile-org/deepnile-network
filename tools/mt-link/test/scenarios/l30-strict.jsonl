@@ -1,0 +1,15 @@
+# SC3 (docs\link-emulation-spec.md 11; INV-6's L-30 emulated): strict routers (port-restricted: eim, apdf, the port kept), no relay, no third party. f1 keeps its port across its restart (MTL_FIXED_PORT): back within 3 s; r1 takes a fresh port: back within 30 s by the DHT alone (P-I3).
+{"scenario": "l30-strict", "v": 1, "why": "L-30: a strict router keeping a device's ports across its restart (the fastest return without any third party)", "dht": "fast", "stun2": true, "relay": false, "end": 80, "homes": [{"name": "hf1", "kind": "port-restricted", "line": {"delay": 10}}, {"name": "hf2", "kind": "port-restricted", "line": {"delay": 10}}, {"name": "hr1", "kind": "port-restricted", "line": {"delay": 10}}, {"name": "hr2", "kind": "port-restricted", "line": {"delay": 10}}], "nodes": [{"name": "f1", "home": "hf1", "fixed_port": true}, {"name": "f2", "home": "hf2"}, {"name": "r1", "home": "hr1"}, {"name": "r2", "home": "hr2"}], "pairs": [{"name": "pf", "a": "f1", "b": "f2"}, {"name": "pr", "a": "r1", "b": "r2"}]}
+{"t": 0, "do": "start", "node": "f2"}
+{"t": 0, "do": "start", "node": "f1"}
+{"t": 0, "do": "start", "node": "r2"}
+{"t": 0, "do": "start", "node": "r1"}
+{"t": 0, "do": "check", "rule": "up", "pairs": ["pf", "pr"], "within": 10}
+{"t": 20, "do": "kill", "node": "f1"}
+{"t": 21, "do": "start", "node": "f1"}
+{"t": 21, "do": "check", "rule": "back", "pairs": ["pf"], "within": 3}
+{"t": 40, "do": "kill", "node": "r1"}
+{"t": 41, "do": "start", "node": "r1"}
+{"t": 41, "do": "check", "rule": "back", "pairs": ["pr"], "within": 30}
+{"t": 80, "do": "check", "rule": "kind"}
+{"t": 80, "do": "check", "rule": "noreset"}

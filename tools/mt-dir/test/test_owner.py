@@ -1,0 +1,160 @@
+# The owner key with real mt-node processes on 127.0.0.1 (docs\directory-spec.md 3b; plan 03's round 03.11). Pairings are made
+# by tools\mt-dir\out\mt-card.exe (`owner new`, `owner pair`: the device's <key file>.owner); a head's node that is its owner's
+# (--owner-key) pairs itself; heads take the members' published cards by `dir feed` (03.2's test switch, MTL_TEST) and dial
+# their routes, then ask each OWNQ:
+#   OW0  the link's pairing: a device (no .owner) and its owner's node as link partners (--peers): `dir owner pair-ask
+#        OWNERHEX` on the device: paired (`dir owner status`: paired=<the owner's 8 hex>) <= 20 s, its .owner file written
+#   OW1  the owner's head: `dir own` says yes for its paired member and no for an unpaired one and for another owner's member
+#        (<= 10 s); the .route's OWN token 1 for the paired one, 0 for the others
+#   OW2  another owner's head: `dir own` says no for the first owner's member (the member answered it the decoy:
+#        decoys >= 1); a captured OWNP replayed elsewhere is refused by its binding (the nonce, the head's link key): the
+#        selftests' cases (mt-card's, mt-node's OW line); the sealed session hides its bytes from this test (named)
+#   OW3  the owner's head revokes its member (`dir owner revoke KEYHEX`): `dir own` no <= 2 s, the .route's OWN 0 <= 2 s
+#   OW4  the paired member's published card has no field 13 (no --dir-show-owner: DIR-I27)
+#   OW5  another owner's head asks (the test switch `dir owner ask`) a paired member and an unpaired one 20 times each: the
+#        answers' lengths equal (197), their median delays within 5 ms of each other, both near 50 ms, neither "own" (DIR-I33)
+#   OW6  a device of the owner, off during a REVOKE of another device, learns it at its first OWNQ (the hash differs: OWNL)
+#        <= 5 s after its route is dialled (`dir owner status`: revokes=1)
+#   python tools\mt-dir\test\test_owner.py [--bin tools\mt-link\out\mt-node-v95j.exe] [--card tools\mt-dir\out\mt-card.exe]
+# Not timing tests, but OW5's delays: ten passes. Ports 45000-45179 (no other test uses them). Written 18 Nov (03.11), NOT RUN.
+# The key files are the test's own throwaway keys in its folder: never printed (CLAUDE.md's secrets rule: sizes only).
+import argparse, os, re, socket, statistics, subprocess, sys, threading, time
+
+HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
+ap = argparse.ArgumentParser()
+ap.add_argument('--bin', default=os.path.join(ROOT, 'tools', 'mt-link', 'out', 'mt-node-v95j.exe'))
+ap.add_argument('--card', default=os.path.join(ROOT, 'tools', 'mt-dir', 'out', 'mt-card.exe'))
+ap.add_argument('--out', default=''); A = ap.parse_args(); BIN, CARD = os.path.abspath(A.bin), os.path.abspath(A.card)
+OUT = os.path.join(os.path.abspath(A.out) if A.out else HERE, 'owner-' + time.strftime('%H%M%S')); os.makedirs(OUT)   # (round 439: --out)
+MODEL = '0e' * 16; RES = []; procs = []
+def F(n): return os.path.join(OUT, n)
+def check(name, ok, detail=''): RES.append(ok); print('%s  %s %s' % ('PASS' if ok else 'FAIL', name, detail), flush=True)
+def ctl(port, line):
+    t_end = time.time() + 10.0   # (round 432, open item G.27 (w)) a dead node's call ends after 10 s of refused connects, not 40 tries (about 82 s)
+    for _ in range(40):
+        if time.time() > t_end: break
+        try:
+            s = socket.create_connection(('127.0.0.1', port), timeout=2); s.sendall((line + '\n').encode()); r = b''
+            while True:
+                d = s.recv(8000)
+                if not d: break
+                r += d
+            s.close(); return r.decode(errors='replace')
+        except OSError: time.sleep(0.1)
+    return ''
+def card(*a): return subprocess.run([CARD] + [str(x) for x in a], capture_output=True, text=True)
+def keys(f):   # (device key, link key) of a key file, by mt-node's own reading
+    o = subprocess.run([BIN, '--device-key', f, '--show-keys'], capture_output=True, text=True).stdout
+    d = re.search(r'device key ([0-9a-f]{64})', o); l = re.search(r'link key ([0-9a-f]{64})', o); return (d.group(1) if d else '', l.group(1) if l else '')
+def fields(b):
+    f = {}; o = 6; end = len(b) - 64
+    while o + 3 <= end: t = b[o]; n = int.from_bytes(b[o + 1:o + 3], 'little'); f[t] = b[o + 3:o + 3 + n]; o += 3 + n
+    return f
+def wait(pred, cap):
+    t0 = time.time()
+    while time.time() - t0 < cap:
+        if pred(): return round(time.time() - t0, 2)
+        time.sleep(0.1)
+    return None
+def start(args, log, env=None):
+    e = dict(os.environ); e.update({'MTL_TEST': '1', 'MTL_TEST_PUBLIC': '1', 'MTL_FIXED_PORT': '1', 'MTL_NO_V6': '1', 'MTL_TEST_LOOPBACK_CARDS': '1'}); e.update(env or {})
+    p = subprocess.Popen(args, stdout=open(log, 'w'), stderr=subprocess.STDOUT, env=e, cwd=OUT); procs.append(p); return p
+def echo_srv(port):
+    srv = socket.socket(); srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); srv.bind(('127.0.0.1', port)); srv.listen(8)
+    def run():
+        while True:
+            c, _ = srv.accept(); threading.Thread(target=lambda c=c: [c.sendall(d) for d in iter(lambda: c.recv(65536), b'')], daemon=True).start()
+    threading.Thread(target=run, daemon=True).start()
+
+class Member:
+    def __init__(s, tag, keyfile, i, extra=None):
+        s.tag, s.key, s.i = tag, keyfile, i; s.udp, s.ctl, s.block = 45010 + i, 45040 + i, 45070 + i; s.d = F(tag + '-dir'); own = F(tag + '-own'); os.makedirs(own, exist_ok=True)
+        echo_srv(s.block)
+        card('make', keyfile, os.path.join(own, '0-15.card'), 0, 'model=' + MODEL, 'split=0', 'last=15', 'width=4096', 'kind=cpu-test', 'free=2', 'jd=0', 'addr=127.0.0.1:%d' % s.block, 'version=95', 'seq=%d' % int(time.time() * 1000))
+        s.p = start([BIN, '--udp', str(s.udp), '--ctl', '127.0.0.1:%d' % s.ctl, '--device-key', keyfile, '--dir', s.d, '--dir-own', own, '--open', '--open-ports', str(s.block),
+                     '--stun', 'none', '--dht-boot', 'off', '--dir-kind', '1', '--dir-dmin', '0'] + (extra or []), F(tag + '.out'))
+        s.dev = keys(keyfile)[0]; s.pub = os.path.join(s.d, 'pub', '0-15.card')
+    def status(s): return ctl(s.ctl, 'dir owner status')
+class Head:
+    def __init__(s, tag, keyfile, ownerkey, i):
+        s.tag = tag; s.udp, s.ctl = 45100 + i, 45140 + i; s.d, s.cards = F(tag + '-hdir'), F(tag + '-cards'); hc = F(tag + '.card')
+        card('make', keyfile, hc, 0, 'link=' + keys(keyfile)[1])   # its observer card (no field 6) to dial with
+        s.p = start([BIN, '--udp', str(s.udp), '--ctl', '127.0.0.1:%d' % s.ctl, '--device-key', keyfile, '--owner-key', ownerkey, '--dir', s.d, '--dir-cards', s.cards, '--card', hc,
+                     '--stun', 'none', '--dht-boot', 'off', '--dir-kind', '1', '--dir-dmin', '0'], F(tag + '.out'))
+        time.sleep(1.0); ctl(s.ctl, 'dir want %s 0 15' % MODEL)
+    def feed(s, m): return ctl(s.ctl, 'dir feed %s' % m.pub)
+    def own(s, m): return ctl(s.ctl, 'dir own %s' % m.dev).strip()
+    def route_own(s, m):
+        f = os.path.join(s.cards, m.dev + '-0-15.route'); t = open(f).read().split() if os.path.exists(f) else []; return t[3] if len(t) == 4 else ''
+
+if not os.path.exists(BIN) or not os.path.exists(CARD): sys.exit('test_owner: %s or %s missing' % (BIN, CARD))
+if 'owner OW' not in subprocess.run([BIN, '--selftest'], capture_output=True, text=True).stdout: print('NOT READY: %s has no owner key (v9.5j or later)' % BIN); sys.exit(2)
+for n in ('owner', 'owner2', 'head', 'head2', 'member', 'member2', 'unpaired', 'stranger', 'dev0'): card('proof', F(n + '.key'), 0)   # (mt-card makes each key file when absent)
+card('owner', 'new', F('owner.key'), F('owner-recovery.key')); card('owner', 'new', F('owner2.key'), F('owner2-recovery.key'))
+O1, O2 = keys(F('owner.key'))[0], keys(F('owner2.key'))[0]
+for dev, ow in (('member', 'owner'), ('member2', 'owner'), ('stranger', 'owner2')): card('owner', 'pair', F(ow + '.key'), keys(F(dev + '.key'))[0], F(dev + '.key') + '.owner')
+try:
+    # ---- OW0: the link's pairing, the device and its owner's node as link partners
+    # (26 Nov, round 379: a seek names a map or an allow since mt-node's seek rule; written without either, OW0's nodes stopped at
+    #  their start on v9.6h as on v9.6j: the device allows 45174, the owner's node maps it)
+    dk0, lk0 = keys(F('dev0.key')); _, lko = keys(F('head.key'))   # (the owner's node runs on the head's device key)
+    open(F('peers-owner'), 'w').write('dev %s\n' % lk0); open(F('peers-dev'), 'w').write('own %s\n' % lko)
+    po = start([BIN, '--udp', '45170', '--ctl', '127.0.0.1:45171', '--device-key', F('head.key'), '--owner-key', F('owner.key'), '--peers', F('peers-owner'), '--seek', 'lab own dev map 127.0.0.1:45175=45174', '--dir', F('ow0-o'),
+                '--stun', 'none', '--dht-boot', 'off', '--dir-kind', '1', '--dir-dmin', '0'], F('ow0-owner.out'))
+    pd = start([BIN, '--udp', '45172', '--ctl', '127.0.0.1:45173', '--device-key', F('dev0.key'), '--peers', F('peers-dev'), '--seek', 'lab dev own allow 45174', '--dir', F('ow0-d'),
+                '--stun', 'none', '--dht-boot', 'off', '--dir-kind', '1', '--dir-dmin', '0'], F('ow0-dev.out'))
+    time.sleep(1.0); ctl(45171, 'hint lab 127.0.0.1:45172'); ctl(45173, 'hint lab 127.0.0.1:45170')   # (no DHT here: each partner's first socket given: the link's `hint`)
+    t_up = wait(lambda: ctl(45173, 'dir owner pair-ask %s' % O1).startswith('ok'), 20)
+    t = wait(lambda: ('paired=' + O1[:16]) in ctl(45173, 'dir owner status'), 20) if t_up is not None else None
+    check('OW0 the link\'s pairing: OWNASK and OWNSIG over the partners\' session: paired <= 20 s, its .owner written', t is not None and os.path.exists(F('dev0.key') + '.owner'), '(partners up after %s s; paired %s s after)' % (t_up, t))
+    for p in (po, pd): p.kill()
+    # ---- the members and the owner's head
+    M, U, S = Member('member', F('member.key'), 0), Member('unpaired', F('unpaired.key'), 1), Member('stranger', F('stranger.key'), 2)
+    wait(lambda: all(os.path.exists(m.pub) for m in (M, U, S)), 15)
+    H = Head('head', F('head.key'), F('owner.key'), 0)
+    for m in (M, U, S): H.feed(m)
+    t = wait(lambda: H.own(M).startswith('yes'), 10)
+    nos = [H.own(U).startswith('no'), H.own(S).startswith('no')]; t2 = wait(lambda: H.route_own(M) == '1', 10)
+    check('OW1 the owner\'s head: own for its paired member <= 10 s, not for an unpaired one nor another owner\'s; .route OWN 1 / 0 / 0', t is not None and all(nos) and t2 is not None and H.route_own(U) == '0' and H.route_own(S) == '0',
+          '(yes after %s s; %s; routes %s %s %s)' % (t, nos, H.route_own(M), H.route_own(U), H.route_own(S)))
+    # ---- OW2: another owner's head
+    H2 = Head('head2', F('head2.key'), F('owner2.key'), 1); H2.feed(M); H2.feed(U); time.sleep(5)
+    dec = re.search(r'decoys=(\d+)', M.status()); dec = int(dec.group(1)) if dec else 0
+    check('OW2 another owner\'s head: not own for the first owner\'s member; the member answered it the decoy', H2.own(M).startswith('no') and dec >= 1, '(%s; decoys %d)' % (H2.own(M), dec))
+    # ---- OW4: no field 13 in the published card
+    check('OW4 the paired member\'s published card has no field 13 (DIR-I27)', 13 not in fields(open(M.pub, 'rb').read()))
+    # ---- OW5: 20 questions each, from another owner's head, to a paired and an unpaired member
+    lens, dl = {M: [], U: []}, {M: [], U: []}
+    for k in range(20):
+        for m in (M, U):
+            ctl(H2.ctl, 'dir owner ask %s' % m.dev); time.sleep(0.4); r = H2.own(m)
+            g = re.search(r'ms=([-0-9.]+) len=(\d+)', r)
+            if g and float(g.group(1)) >= 0: dl[m].append(float(g.group(1))); lens[m].append(int(g.group(2)))
+    ok5 = len(dl[M]) >= 15 and len(dl[U]) >= 15 and set(lens[M]) == {197} and set(lens[U]) == {197} and abs(statistics.median(dl[M]) - statistics.median(dl[U])) <= 5.0 and H2.own(M).startswith('no') and H2.own(U).startswith('no')
+    check('OW5 a paired and an unpaired member, 20 questions each: one length, delays within 5 ms, neither own (DIR-I33)', ok5,
+          '(medians %s ms and %s ms; lengths %s %s)' % (statistics.median(dl[M]) if dl[M] else None, statistics.median(dl[U]) if dl[U] else None, sorted(set(lens[M])), sorted(set(lens[U]))))
+    # ---- OW3: the owner's head revokes its member
+    r = ctl(H.ctl, 'dir owner revoke %s' % M.dev); t = wait(lambda: H.own(M).startswith('no'), 2); t2 = wait(lambda: H.route_own(M) == '0', 2)
+    check('OW3 after a REVOKE: not own <= 2 s, the .route OWN 0 <= 2 s', r.startswith('ok') and t is not None and t2 is not None, '(%s; %s s, %s s)' % (r.strip(), t, t2))
+    # ---- OW6: a device of the owner, off during that REVOKE, learns it at its first OWNQ
+    M2 = Member('member2', F('member2.key'), 3); wait(lambda: os.path.exists(M2.pub), 15); t0 = time.time(); H.feed(M2)
+    t = wait(lambda: 'revokes=1' in M2.status(), 8)
+    check('OW6 a device off during a REVOKE learns it at its first OWNQ (the hash): revokes=1 <= 5 s after it was dialled', t is not None and time.time() - t0 <= 8, '(after %s s)' % t)
+    # ---- OW7 (mt-node v9.6j, link-spec 12, its EV9): the owner's events in the state lines the engine reads
+    if 'state lines EV' in subprocess.run([BIN, '--selftest'], capture_output=True, text=True).stdout:
+        import json
+        def evs(f): return [json.loads(l[4:]) for l in open(F(f), errors='replace') if l.startswith('EV1 ')]
+        time.sleep(1.0)
+        d0 = [e for e in evs('ow0-dev.out') if e.get('ev') == 'owner']; o0 = [e for e in evs('ow0-owner.out') if e.get('ev') == 'owner']
+        m2 = [e for e in evs('member2.out') if e.get('ev') == 'owner']; m1 = [e for e in evs('member.out') if e.get('ev') == 'owner']
+        ok7 = {'ev': 'owner', 'what': 'paired', 'owner': O1[:16]} in d0 and {'ev': 'owner', 'what': 'device_paired', 'device': dk0[:16]} in o0 \
+            and {'ev': 'owner', 'what': 'revoked', 'device': M.dev[:16], 'self': False} in m2
+        check('OW7 the owner\'s events as EV1 lines: "paired" on the device, "device_paired" on the owner\'s node, "revoked" on the device that learnt it',
+              ok7, '(device: %s; owner\'s node: %s; member2: %s; the revoked member itself: %s)' % (d0, o0, m2, m1))
+finally:
+    for p in procs:
+        try: p.kill()
+        except Exception: pass
+k = sum(RES); print('== %d of %d checks pass (out: %s)' % (k, len(RES), OUT))
+if RES and k == len(RES): print('ALL PASS')
+sys.exit(0 if RES and k == len(RES) else 1)
