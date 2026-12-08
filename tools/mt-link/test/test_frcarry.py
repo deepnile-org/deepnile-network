@@ -34,21 +34,31 @@
 #        counted; the other "no answer"; nothing kept
 #   FC11 a home filled to 256 friends (`dir friend test-fill`): a 257th step failed "too many friends" on it, its list still 256;
 #        an FRDEV of 33 devices (`dir friend test-frdev`) sent to a friend: his list keeps the older devices, his `over` count up
-#   python test_frcarry.py BIN [--card-exe ..\..\mt-dir\out\mt-card.exe] [--only main,cut,own,replay,max] [--out DIR] [--json out.json]
+#   FC mend  (mt-node v9.8o, round 957: the early offer kept, 3b.10 rule 1) FC1's step done on both sides and FC2's two homes both
+#        failed "your own code", each side's step (first seen signing to its end, polled every 0.03 s) at most 0.8 s (v9.8n: a dropped
+#        offer came again a second later, and once "no answer" on one home; the search for the code is not in this time); no
+#        frame of either step counted bad (f_bad=0 on the four); f_early (the offers that came before the step began) printed
+#   FC14 (mt-node v9.8p, round 957f: the node's test switch MTL_TEST_FR_EARLY=1 holds back the begin of one side's step by 1.5 s
+#        after its link pairing is done, so the other side's first offers come before it: what round 956 saw by chance) two homes
+#        of two owners, the entering one held back: its f_early at least 1, both done and mutual, f_bad=0 on both
+#   FC15 two homes of one owner key, the showing one held back: its f_early at least 1, BOTH failed "your own code", nothing kept
+#   FC16 the control (MTL_TEST_FR_EARLY=2: held back, and the early offer dropped and counted as v9.8n did): the held home fails
+#        "no answer" where the other says "your own code": the wrong word of round 956, which FC15 shows gone
+#   python test_frcarry.py BIN [--card-exe ..\..\mt-dir\out\mt-card.exe] [--only main,cut,own,replay,max,early] [--out DIR] [--json out.json]
 # Ports 44300-44399 (no other test uses them). About 12 minutes. The key files are the test's own throwaway keys in its folder: never printed.
 import argparse, json, os, re, socket, subprocess, sys, threading, time
 ap = argparse.ArgumentParser(); ap.add_argument('bin')
 HERE = os.path.dirname(os.path.abspath(__file__))
 ap.add_argument('--card-exe', default=os.path.join(HERE, '..', '..', 'mt-dir', 'out', 'mt-card.exe'))
-ap.add_argument('--only', default='main,cut,own,replay,max'); ap.add_argument('--out', default=''); ap.add_argument('--json', default='')
+ap.add_argument('--only', default='main,cut,own,replay,max,early'); ap.add_argument('--out', default=''); ap.add_argument('--json', default='')
 AR = ap.parse_args()
 ONLY = set(w for w in AR.only.split(',') if w)
-if ONLY - {'main', 'cut', 'own', 'replay', 'max'}: sys.exit('--only takes main, cut, own, replay, max: not %s' % AR.only)
+if ONLY - {'main', 'cut', 'own', 'replay', 'max', 'early'}: sys.exit('--only takes main, cut, own, replay, max, early: not %s' % AR.only)
 BIN = os.path.abspath(AR.bin); CARD = os.path.abspath(AR.card_exe)
 OUT = os.path.abspath(os.path.join(AR.out or HERE, 'frcarry-' + time.strftime('%H%M%S'))); os.makedirs(OUT, exist_ok=True)
 DHTP, STUNP = 44301, 44310; HELLO_S = 6
 NAME_F = 'gazelle%20friend'; NAME_2, SYS_2 = 'zebra%20desk', 'Linux'
-procs = []; RES = []; RJ = {}; LOCK = threading.Lock()
+procs = []; RES = []; RJ = {}; LOCK = threading.Lock(); MEND = {}
 def Fp(n): return os.path.join(OUT, n)
 def check(name, ok, detail):
     with LOCK: RES.append((name, bool(ok))); RJ[name] = {'ok': bool(ok), 'detail': str(detail)}; print('%-4s %s  %s' % ('PASS' if ok else 'FAIL', name, detail), flush=True)
@@ -185,9 +195,16 @@ def fshow(H):   # a friend's code with its step
     kn = 'fr-' + rnd(); r = ctl(H.ctl, 'pake show %s friend sign' % kn).strip(); m = re.match(r'code (\d{9}) life (\d+)$', r); return (m.group(1) if m else None), kn, ('ok life %s' % m.group(2) if m else r)
 def fenter(H, N, code, kn, cap=60):   # entered on N; both sides' ends (state, why) and the seconds
     e = ctl(N.ctl, 'pake enter %s - - %s friend sign' % (code, kn)).strip(); t0 = time.time()
-    wait(lambda: N.fpst().get('state') in ('done', 'failed') and H.fpst().get('state') in ('done', 'failed'), cap)
-    pn, ph = N.fpst(), H.fpst()
-    return dict(ok=pn.get('state') == 'done' and ph.get('state') == 'done', enter=e, s=round(time.time() - t0, 1), n=(pn.get('state'), pn.get('why')), h=(ph.get('state'), ph.get('why')))
+    sg = {}; en = {}   # (round 957e) each side: when it was first seen signing, when it was seen ended; polled every 0.03 s
+    while time.time() - t0 < cap and len(en) < 2:
+        for x in (N, H):
+            if x in en: continue
+            st = x.fpst().get('state'); t = time.time()
+            if st == 'signing': sg.setdefault(x, t)
+            elif st in ('done', 'failed'): en[x] = t
+        time.sleep(0.03)
+    pn, ph = N.fpst(), H.fpst(); step = [round(en[x] - sg.get(x, en[x]), 2) if x in en else None for x in (H, N)]
+    return dict(ok=pn.get('state') == 'done' and ph.get('state') == 'done', enter=e, s=round(time.time() - t0, 1), step=step, n=(pn.get('state'), pn.get('why')), h=(ph.get('state'), ph.get('why')))
 def fpair(H, N, cap=60):
     code, kn, r = fshow(H)
     return fenter(H, N, code, kn, cap) if code else dict(ok=False, show=r, n=('-', r), h=('-', r))
@@ -205,7 +222,7 @@ def main_chain():
     code, kn, r = fshow(A); busy = ctl(A.ctl, 'pake show x2 friend sign').strip()
     p1 = pair(A, A2, NAME_2, SYS_2); fa = A.fpst()
     codeb, knb, rb = oshow(B)
-    f1 = fenter(A, B, code, kn) if code else dict(ok=False, n=('-', r), h=('-', r)); time.sleep(0.5)
+    f1 = fenter(A, B, code, kn) if code else dict(ok=False, n=('-', r), h=('-', r)); MEND['FC1'] = (f1.get('s'), f1['h'], f1['n'], A.fpst(), B.fpst(), f1.get('step') or [None]); time.sleep(0.5)
     ka, fa1, da = B.one(); kb, fb1, db = A.one()   # (ka: A's owner key as B lists it; kb: B's as A lists it)
     eva = A.evs('pake', kind='friend'); evb = B.evs('pake', kind='friend'); dna = [e for e in eva if e.get('state') == 'done']; dnb = [e for e in evb if e.get('state') == 'done']
     plain_a = [e for e in A.evs('pake') if e.get('kind') != 'friend']; sb = B.pst()
@@ -309,10 +326,30 @@ def own_chain():   # FC2
           and rc2 == 'err no pairing runs' and rc3 == 'ok' and (sp2.get('state'), sp2.get('why')) == ('failed', 'cancelled'),
           'a pairing code (%s) and a friend\'s code (%s) shown; `pake cancel friend` "%s": the friend\'s slot %s "%s", its failed events %d; the pairing code then %s with %s tries; a second "%s"; `pake cancel` "%s": the pairing code %s' % (
               ro, r1, rc, fp.get('state'), fp.get('why'), len(evc), sp.get('state'), sp.get('tries_left'), rc2, rc3, sp2.get('state')))
-    f = fpair(P, Q, 40); time.sleep(0.5)
+    f = fpair(P, Q, 40); MEND['FC2'] = (f.get('s'), f['h'], f['n'], P.fpst(), Q.fpst(), f.get('step') or [None]); time.sleep(0.5)
     check('FC2', rj.startswith('err friend sign needs --owner-key') and rs.startswith('err friend sign needs --owner-key') and f['h'] == ('failed', 'your own code') and f['n'] == ('failed', 'your own code') and P.fl()[2] == 'ok 0' and Q.fl()[2] == 'ok 0' and not flines(P) and not flines(Q),
           'a computer with no owner key: enter "%s", show "%s"; two homes of one owner key: %s and %s after %s s; their lists "%s" and "%s"; their files\' lines %d and %d' % (rj[:36], rs[:36], f['h'], f['n'], f.get('s'), P.fl()[2], Q.fl()[2], len(flines(P)), len(flines(Q))))
     for n in (P, Q, J): n.stop()
+
+def early_chain():   # FC14-FC16 (round 957f; mt-node v9.8p's MTL_TEST_FR_EARLY)
+    E1 = Node('E1', 19, owner=owner_key(30)); E2 = Node('E2', 20, owner=owner_key(31), env={'MTL_TEST_FR_EARLY': '1'}); ENG.extend([E1, E2])
+    f = fpair(E1, E2, 40); time.sleep(0.5); a, b2 = E1.fpst(), E2.fpst(); s1, s2 = E1.one('state'), E2.one('state')
+    check('FC14', f['ok'] and int(b2.get('f_early') or 0) >= 1 and a.get('f_bad') == '0' and b2.get('f_bad') == '0' and all(x is not None and x <= 3.0 for x in f['step']) and s1 == 'mutual' and s2 == 'mutual',
+          'the entering home held back 1.5 s: the ends %s and %s, %s s after the entering; the step of each side in seconds (the showing one, the entering one; 3.0) %s; f_early on the held side %s, on the other %s; f_bad %s and %s; their lists %s and %s' % (
+              f['h'], f['n'], f.get('s'), f['step'], b2.get('f_early'), a.get('f_early'), a.get('f_bad'), b2.get('f_bad'), s1, s2))
+    E1.stop(); E2.stop(); E1.engine = E2.engine = False
+    G1 = Node('G1', 21, owner=owner_key(32), env={'MTL_TEST_FR_EARLY': '1'}); G2 = Node('G2', 22, owner=owner_key(32)); ENG.extend([G1, G2])
+    f = fpair(G1, G2, 40); time.sleep(0.5); a, b2 = G1.fpst(), G2.fpst()
+    check('FC15', f['h'] == ('failed', 'your own code') and f['n'] == ('failed', 'your own code') and int(a.get('f_early') or 0) >= 1 and a.get('f_bad') == '0' and b2.get('f_bad') == '0' and G1.fl()[2] == 'ok 0' and G2.fl()[2] == 'ok 0' and not flines(G1) and not flines(G2),
+          'two homes of one owner key, the showing one held back 1.5 s: %s and %s, %s s after the entering (the steps %s); f_early on the held side %s; f_bad %s and %s; their lists "%s" and "%s"' % (
+              f['h'], f['n'], f.get('s'), f['step'], a.get('f_early'), a.get('f_bad'), b2.get('f_bad'), G1.fl()[2], G2.fl()[2]))
+    G1.stop(); G2.stop(); G1.engine = G2.engine = False
+    K1 = Node('K1', 23, owner=owner_key(33), env={'MTL_TEST_FR_EARLY': '2'}); K2 = Node('K2', 24, owner=owner_key(33)); ENG.extend([K1, K2])
+    f = fpair(K1, K2, 40); time.sleep(0.5); a, b2 = K1.fpst(), K2.fpst()
+    check('FC16', f['h'] == ('failed', 'no answer') and f['n'] == ('failed', 'your own code') and int(a.get('f_bad') or 0) >= 1 and a.get('f_early') == '0' and K1.fl()[2] == 'ok 0' and K2.fl()[2] == 'ok 0',
+          'the control, the early offer dropped as v9.8n did: the held home %s, the other %s, %s s after the entering; the held home\'s f_bad %s, f_early %s; their lists "%s" and "%s"' % (
+              f['h'], f['n'], f.get('s'), a.get('f_bad'), a.get('f_early'), K1.fl()[2], K2.fl()[2]))
+    K1.stop(); K2.stop(); K1.engine = K2.engine = False
 
 def replay_chain():   # FC5
     C = Node('C', 14, owner=owner_key(21), env={'MTL_TEST_FR_BADHASH': '1'}); D = Node('D', 15, owner=owner_key(22)); ENG.extend([C, D])
@@ -348,12 +385,17 @@ try:
             except Exception as e: check(name, False, 'the test itself failed: %r' % (e,))
         return run
     def small():
-        for key, fn, nm in (('own', own_chain, 'FC2'), ('replay', replay_chain, 'FC5'), ('max', max_chain, 'FC11')):
+        for key, fn, nm in (('own', own_chain, 'FC2'), ('replay', replay_chain, 'FC5'), ('max', max_chain, 'FC11'), ('early', early_chain, 'FC14-FC16')):
             if key in ONLY: guard(fn, nm)()
     side = [threading.Thread(target=small, daemon=True)] + ([threading.Thread(target=guard(cut_chain, 'FC4'), daemon=True)] if 'cut' in ONLY else [])
     for th in side: th.start(); time.sleep(0.5)
     if 'main' in ONLY: guard(main_chain, 'FC main')()
     for th in side: th.join(900)
+    if 'FC1' in MEND and 'FC2' in MEND:   # round 957: the early offer's mend
+        m1, m2 = MEND['FC1'], MEND['FC2']; fb = [x.get('f_bad') for x in (m1[3], m1[4], m2[3], m2[4])]; fe = [x.get('f_early') for x in (m1[3], m1[4], m2[3], m2[4])]
+        sp = list(m1[5]) + list(m2[5])   # (round 957e: each side's step, first seen signing to its end)
+        check('FC mend', all(x is not None and x <= 0.8 for x in sp) and m1[1][0] == 'done' and m1[2][0] == 'done' and m2[1] == ('failed', 'your own code') and m2[2] == ('failed', 'your own code') and fb == ['0'] * 4,
+              'the step of FC1 %s and %s %s s after the entering; the homes of FC2 %s and %s %s s after; the step of each side in seconds (A, B, P, Q; 0.8) %s; f_bad on A, B, P, Q %s; f_early %s' % (m1[1], m1[2], m1[0], m2[1], m2[2], m2[0], sp, fb, fe))
 except SystemExit: pass
 finally:
     ENG_STOP = True
