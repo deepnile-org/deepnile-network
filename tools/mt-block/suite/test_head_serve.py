@@ -200,7 +200,9 @@ def schema(e):
     if ev == 'retract': return set(e) == {'ev', 'n', 'chars'} and nn(e['n']) and nn(e['chars'])
     if ev == 'note': return set(e) == {'ev', 'kind'} and e['kind'] in ('replaced', 'cut', 'relay')
     if ev == 'end':
-        base = {'ev', 'turn', 'reason', 'words', 'ms', 'positions'}
+        base = {'ev', 'turn', 'reason', 'words', 'ms', 'positions'}; rec = e.get('rec')   # round 954: an end's rec (round 481's record, with the open's record: HS19's two-turn piece): an object of v, model, from and steps
+        if 'rec' in e and not (isinstance(rec, dict) and rec.get('v') == 1 and isinstance(rec.get('model'), str) and nn(rec.get('from')) and isinstance(rec.get('steps'), list) and 'code' not in e): return False
+        e = {k: v for k, v in e.items() if k != 'rec'}
         return (set(e) == base or set(e) == base | {'code'}) and nn(e['turn']) and e['reason'] in ('done', 'stopped', 'cut', 'failed') and nn(e['words']) and num(e['ms']) and pos_ok(e['positions']) \
             and e['positions']['used'] <= e['positions']['limit'] and ('code' not in e or e['code'] in ('closed', 'context', 'not_available', 'no_chain', 'lost', 'start', 'internal'))
     if ev == 'refused':
@@ -382,6 +384,31 @@ def cases():
         hr = Head('HS19r'); hr.send(open_msg(addrs(ms), resume=[{'user': T1, 'answer': 'A short answer.'}])); hr.wait(evk('ready'), 240)
         n4 = hr.count(); hr.send({'op': 'continue'}); _, e4 = hr.wait(evk('refused'), 30, n4); hr.close_in(); rc2 = hr.done(10)
         got.append((e4 is not None and e4['op'] == 'continue' and e4['code'] == 'wrong_state') or ('resumed->%s' % e4))
+        # round 954 (7z, HS-O5): the resume's "stopped" mark. Refused bad_field resume: a mark on the first of two entries, a mark "yes";
+        # a continue after a resume marked false refused wrong_state; a turn after a marked resume closes the answer as today (its end
+        # turn 1); a continue after a marked resume is taken (the text path here: its end turn 1, its words the text's and the 5 more)
+        def open_rf(tag, resume):
+            hh = Head(tag); n = hh.count(); hh.send(open_msg(addrs(ms), resume=resume)); _, e = hh.wait(evk('refused'), 60, n); rdy = any(x.get('ev') == 'ready' for x in hh.ev); hh.close_in(); hh.done(10)
+            return (e is not None and e.get('op') == 'open' and e.get('code') == 'bad_field' and e.get('field') == 'resume' and not rdy) or ('%s->%s' % (tag, e))
+        got.append(open_rf('HS19m1', [{'user': T1, 'answer': 'A short answer.', 'stopped': True}, {'user': T2, 'answer': 'Another one.'}]))
+        got.append(open_rf('HS19m2', [{'user': T1, 'answer': 'A short answer.', 'stopped': 'yes'}]))
+        hf = Head('HS19f'); hf.send(open_msg(addrs(ms), resume=[{'user': T1, 'answer': 'A short answer.', 'stopped': False}])); hf.wait(evk('ready'), 240)
+        n5 = hf.count(); hf.send({'op': 'continue'}); _, e5 = hf.wait(evk('refused'), 30, n5); hf.close_in(); hf.done(10)
+        got.append((e5 is not None and e5['op'] == 'continue' and e5['code'] == 'wrong_state') or ('marked false->%s' % e5))
+        ht = Head('HS19t'); ht.send(open_msg(addrs(ms), resume=[{'user': T1, 'answer': 'A short answer.', 'stopped': True}])); ht.wait(evk('ready'), 240)
+        _, e6 = converse(ht, T2, 6); n6 = ht.count(); ht.send({'op': 'continue'}); _, e6r = ht.wait(evk('refused'), 30, n6); ht.close_in(); ht.done(10)
+        got.append((e6 is not None and e6['turn'] == 1 and e6['reason'] == 'done' and 'code' not in e6 and 0 < e6['words'] <= 6 and e6r is not None and e6r['code'] == 'wrong_state') or ('a turn after a mark->%s, %s' % (e6, e6r)))
+        hc = Head('HS19c'); hc.send(open_msg(addrs(ms), resume=[{'user': T1, 'answer': 'A short answer.', 'stopped': True}])); hc.wait(evk('ready'), 240)
+        n7 = hc.count(); hc.send({'op': 'continue', 'max_words': 5}); i7, e7 = hc.wait(evk('end'), 120, n7); t7 = sum(x.get('n', 0) for x in hc.ev[n7:] if x.get('ev') == 'words'); hl7 = hc.text_log()
+        tn7 = sorted(set(x.get('turn') for x in hc.ev[n7:] if x.get('ev') in ('words', 'end'))); hc.close_in(); hc.done(10)
+        got.append((e7 is not None and e7['turn'] == 1 and 'code' not in e7 and tn7 == [1] and 0 < t7 <= 5 and e7['words'] > t7 and 'goes on as turn 1' in hl7 and 'from its text' in hl7) or ('a continue after a mark->%s (told %s, turns %s)' % (e7, t7, tn7)))
+        # two resumed turns, the second marked, record on (the text path): its end's rec starts with its prompt's words (a cut), and the next open's records check
+        rs2 = [{'user': T1, 'answer': 'A short answer.'}, {'user': T2, 'answer': 'It lets in', 'stopped': True}]
+        hd = Head('HS19d'); hd.send(open_msg(addrs(ms), record=True, resume=rs2)); hd.wait(evk('ready'), 240)
+        n8 = hd.count(); hd.send({'op': 'continue', 'max_words': 5}); _, e8 = hd.wait(evk('end'), 120, n8); c8 = ''.join(x['text'] for x in hd.ev[n8:] if x.get('ev') == 'words'); hd.close_in(); hd.done(10)
+        r8 = e8.get('rec') if e8 else None; cut8 = bool(r8) and isinstance(r8.get('steps', [None])[0], dict) and 'cut' in r8['steps'][0]
+        he = Head('HS19e'); he.send(open_msg(addrs(ms), record=True, resume=[rs2[0], {'user': T2, 'answer': 'It lets in' + c8, 'rec': r8}])); _, y9 = he.wait(evk('ready'), 240); hl9 = he.text_log(); he.close_in(); he.done(10)
+        got.append((e8 is not None and e8['turn'] == 1 and 'code' not in e8 and cut8 and y9 is not None and y9['positions']['used'] == e8['positions']['used'] and "the resume's records check" in hl9) or ('two turns, the second marked->%s, a cut %s, the next ready %s, records check %s' % (e8 and (e8['turn'], e8['reason'], e8['words']), cut8, y9 and y9['positions'], "the resume's records check" in hl9)))
         bad = [g for g in got if g is not True]
         ok = not bad and end1 is not None and end1['reason'] == 'stopped' and end2 is not None and end2['reason'] == 'stopped' and end2['turn'] == 2 and end3 is not None and end3['reason'] == 'done' and end3['turn'] == 2 and rc == 0 and rc2 == 0
         result('HS19', ok, '%d refusals as specified%s; stop, continue, stop: %s, %s; continue again: %s (turn %s); exits %s, %s' % (len(got) - len(bad), (' WRONG: %s' % bad) if bad else '', end1 and end1['reason'], end2 and end2['reason'], end3 and end3['reason'], end3 and end3['turn'], rc, rc2))

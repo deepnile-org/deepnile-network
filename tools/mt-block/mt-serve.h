@@ -204,6 +204,7 @@ struct Open {
     int tail = TAIL_ENV;                              // round 383 (7z, N8; D11): the tail's first layer, TAIL_NONE, or TAIL_ENV (not given)
     bool record = false;                              // round 481 (7z, HS-O2 (2a)): every answer's record in its end
     std::vector<J> recs;                              // round 481: each resumed turn's record (J::NUL: none), resume's order
+    bool stopped = false;                             // round 954 (7z, HS-O5): the resume's last entry carries "stopped": true (its answer's last end said stopped with no code)
     std::string modelhex;                             // round 480 (7z, E.17 (a)): the template's model (32 lower-case hex; "" none: the environment's MT_BLOCK_UNITS_MODEL)
     std::string system;                               // round 402 (7z, PJ-R1): the conversation's system text ("" none)
     bool choose = false;                              // round 450 (7z, HS-O1): the head finds members by their cards within the reach
@@ -283,6 +284,8 @@ inline const char * open_check(const J & j, Open & o, std::string & field) {
             for (auto & e : rs->a) { const J * u = e.get("user"), * an = e.get("answer");
                 if (!u || !an || u->t != J::STR || an->t != J::STR || u->s.empty() || u->s.size() > TURN_MAX_BYTES || an->s.size() > TURN_MAX_BYTES) return bad("resume");
                 const J * rc = e.get("rec"); if (rc && rc->t != J::OBJ && rc->t != J::NUL) return bad("resume");   // round 481 (7z, HS-O2 (2a)): its record, an object or null
+                const J * sp = e.get("stopped"); if (sp && sp->t != J::BOOL && sp->t != J::NUL) return bad("resume");   // round 954 (7z, HS-O5): the mark, a boolean or null (false, null or absent: closed)
+                if (sp && sp->t == J::BOOL && sp->b) { if (&e != &rs->a.back()) return bad("resume"); o.stopped = true; }   // round 954 (7z, HS-O5): true on the last entry only
                 o.resume.push_back({ u->s, an->s }); o.recs.push_back(rc && rc->t == J::OBJ ? *rc : J()); }
         } else if (rs->t != J::NUL) return bad("resume");
     }
@@ -555,6 +558,10 @@ inline RecPlan rec_plan(const std::vector<J> & recs, const std::vector<std::stri
 
 // ---- the channel itself: its reader thread, its queue of checked ops, its writer
 enum St { NEW = 0, LOADING, READY, STREAMING, WAITING, CLOSED };
+// round 954 (7z, HS-O5, HS-I39), pure: when a continue is taken: after an end that said stopped with no code (round 401), or in READY
+// when the resume's last entry is marked stopped; and a continued answer's limit: its words so far and `more` words more (round 401's)
+inline bool cont_ok(int s, bool last_stopped, bool resume_stopped) { return (s == WAITING && last_stopped) || (s == READY && resume_stopped); }
+inline int cont_limit(int words_so_far, int more) { return words_so_far - 1 + more; }
 struct Serve {
     std::mutex mu; std::condition_variable cv;
     std::deque<std::pair<int, J>> q;                 // 1 an open, 2 a turn, 3 a continue (round 401) (checked)
@@ -569,6 +576,7 @@ struct Serve {
     std::string last_end;                            // the head's last END line (its code: end_code)
     bool answer_open = false;
     std::atomic<bool> last_stopped{ false };          // round 401 (7z, AT-R1): the last end said stopped with no code (a continue may come)
+    std::atomic<bool> resume_stopped{ false };        // round 954 (7z, HS-O5): READY with the resume's last answer marked stopped (a continue may come before the first turn)
     // its standard output kept for the channel; descriptor 1 turned to standard error (HS-I1). false: not possible
     bool take_stdio() {
 #ifdef _WIN32
@@ -612,7 +620,7 @@ struct Serve {
         }
         if (op->s == "continue") {   // round 401 (7z, AT-R1): the answer that ended stopped goes on
             Turn t; std::string f; const char * no = cont_check(j, t, f); if (no) { refused("continue", no, f.c_str()); return; }
-            if (s != WAITING || !last_stopped.load()) { refused("continue", "wrong_state"); return; }
+            if (!cont_ok(s, last_stopped.load(), resume_stopped.load())) { refused("continue", "wrong_state"); return; }   // round 954 (7z, HS-O5): or in READY after a marked resume
             std::unique_lock<std::mutex> g(mu); for (auto & e : q) if (e.first == 2 || e.first == 3) { refused("continue", "wrong_state"); return; }
             t_op = now_ms(); dr_set++; q.push_back({ 3, j }); cv.notify_all(); g.unlock(); if (auto w = wake_fn.load()) w(); return;   // round 770: as a turn
         }
@@ -665,11 +673,11 @@ struct Serve {
     bool dr_flag() const { return dr_set.load() != dr_clr.load(); }   // round 832 (8q HS3.3d1 (c)): set from his op's queueing until his end
     void dr_clear() { std::lock_guard<std::mutex> g(mu); unsigned w = 0; for (auto & e : q) if (e.first == 2 || e.first == 3) w++; dr_clr = dr_set.load() - w; }   // an op still queued keeps it set
     bool turn_waiting() { std::lock_guard<std::mutex> g(mu); if (closing.load()) return true; for (auto & e : q) if (e.first == 2 || e.first == 3) return true; return false; }   // round 673 (block-layer-spec 8p): his next op came (T_PARK's wait ends)
-    void ready(const std::string & ver, int used0, int lim) { limit = lim; used = used0; st = READY; emit(ev_ready(ver, used0, lim)); }
+    void ready(const std::string & ver, int used0, int lim) { limit = lim; used = used0; resume_stopped = open.stopped; st = READY; emit(ev_ready(ver, used0, lim)); }   // round 954 (7z, HS-O5): the mark before the state
     void card(int ngl, int card_mb, int ram_mb, int more_mb = -1) { emit(ev_card(ngl, card_mb, ram_mb, more_mb)); }   // round 842: more_mb (MORE-I1)   // round 407 (7z, HS-I20): once, in LOADING, before ready
     void want(const std::vector<WantBlock> & b) { emit(ev_want(b)); }   // round 450 (7z, HS-I26): once, with choose, in LOADING, before card
-    void take_turn(int max_words) { stop_req = false; stop_any = false; last_stopped = false; maxw.push_back(answer_limit(max_words)); turn_no++; words = 0; t_turn = now_ms(); answer_open = true; st = STREAMING; }
-    void take_continue() { stop_req = false; stop_any = false; last_stopped = false; t_turn = now_ms(); answer_open = true; st = STREAMING; }   // round 401: the same answer (its turn, its words, its limit the head's)
+    void take_turn(int max_words) { stop_req = false; stop_any = false; last_stopped = false; resume_stopped = false; maxw.push_back(answer_limit(max_words)); turn_no++; words = 0; t_turn = now_ms(); answer_open = true; st = STREAMING; }
+    void take_continue() { stop_req = false; stop_any = false; last_stopped = false; resume_stopped = false; t_turn = now_ms(); answer_open = true; st = STREAMING; }   // round 401: the same answer (its turn, its words, its limit the head's)
     void words_ev(int turn, const std::string & text, int n) { emit(ev_words(turn, text, n, now_ms() - t_turn.load())); }
     void retract(int n, int chars) { emit(ev_retract(n, chars)); }
     void note(const char * kind) { emit(ev_note(kind)); }
@@ -687,6 +695,36 @@ struct Serve {
     }
     Mark mark(const std::string & addr) const { auto it = open.marks.find(addr); return it == open.marks.end() ? Mark() : it->second; }
 };
+
+// round 954 (7z, HS-O5, HS-I39): the mark's open checks, the reader's rule for a continue, a continued answer's limit (pure)
+inline bool selftest_o5(std::string & what) {
+    int bad = 0, n = 0; std::string w;
+    auto ck = [&](bool c, const char * name) { n++; if (!c) { bad++; w += std::string(w.empty() ? "" : ", ") + name; } };
+    const std::string base = "{\"op\":\"open\",\"model\":\"m.gguf\",\"split\":25,\"reach\":\"mine\",\"members\":[\"41001\"],\"resume\":";
+    auto chk = [&](const std::string & rs, bool & stopped, std::string & f) -> const char * { J j; std::string why; Open o; f.clear(); if (!parse(base + rs + "}", j, why)) return "bad_json"; const char * r = open_check(j, o, f); stopped = o.stopped; return r; };
+    bool st = false; std::string f;
+    ck(chk("[{\"user\":\"u\",\"answer\":\"a\",\"stopped\":true}]", st, f) == nullptr && st, "a mark on the only entry");
+    ck(chk("[{\"user\":\"u\",\"answer\":\"a\"},{\"user\":\"v\",\"answer\":\"b\",\"rec\":null,\"stopped\":true}]", st, f) == nullptr && st, "a mark on the last of two");
+    ck(chk("[{\"user\":\"u\",\"answer\":\"a\",\"stopped\":false}]", st, f) == nullptr && !st, "false");
+    ck(chk("[{\"user\":\"u\",\"answer\":\"a\",\"stopped\":null}]", st, f) == nullptr && !st, "null");
+    ck(chk("[{\"user\":\"u\",\"answer\":\"a\"}]", st, f) == nullptr && !st, "absent");
+    ck(chk("[{\"user\":\"u\",\"answer\":\"a\",\"stopped\":false},{\"user\":\"v\",\"answer\":\"b\",\"stopped\":null}]", st, f) == nullptr && !st, "false and null on any entry");
+    ck(chk("null", st, f) == nullptr && !st, "no resume");
+    {   const char * no_[] = { "[{\"user\":\"u\",\"answer\":\"a\",\"stopped\":true},{\"user\":\"v\",\"answer\":\"b\"}]", "[{\"user\":\"u\",\"answer\":\"a\",\"stopped\":true},{\"user\":\"v\",\"answer\":\"b\",\"stopped\":true}]",
+                               "[{\"user\":\"u\",\"answer\":\"a\",\"stopped\":\"yes\"}]", "[{\"user\":\"u\",\"answer\":\"a\",\"stopped\":1}]", "[{\"user\":\"u\",\"answer\":\"a\",\"stopped\":[true]}]",
+                               "[{\"user\":\"u\",\"answer\":\"a\",\"stopped\":\"true\"},{\"user\":\"v\",\"answer\":\"b\"}]" };
+        int nr = 0; for (auto * x : no_) { const char * r = chk(x, st, f); if (r && !strcmp(r, "bad_field") && f == "resume") nr++; }
+        ck(nr == (int) (sizeof no_ / sizeof no_[0]), "the refused marks"); }
+    ck(cont_ok(WAITING, true, false) && cont_ok(READY, false, true) && !cont_ok(READY, false, false) && !cont_ok(READY, true, false) && !cont_ok(WAITING, false, true)
+       && !cont_ok(NEW, true, true) && !cont_ok(LOADING, true, true) && !cont_ok(STREAMING, true, true) && !cont_ok(CLOSED, true, true), "when a continue is taken");
+    ck(cont_limit(12, 40) == 51 && cont_limit(1, 1) == 1 && cont_limit(0, 5) == 4, "a continued answer's limit");
+    {   Serve S; S.open.stopped = true; const bool b0 = !S.resume_stopped.load(); S.ready("v", 9, 2048); const bool b1 = S.resume_stopped.load() && S.st.load() == READY; S.take_turn(5);
+        Serve T; T.open.stopped = true; T.ready("v", 9, 2048); T.take_continue();
+        Serve U; U.ready("v", 9, 2048);
+        ck(b0 && b1 && !S.resume_stopped.load() && !T.resume_stopped.load() && !U.resume_stopped.load(), "the mark from ready to the first op"); }
+    what = std::to_string(n) + " cases" + (bad ? ", wrong: " + w : "");
+    return bad == 0;
+}
 
 // ---- the pure parts' own test (mt-block's selftest line and serve_check.cpp); what: the cases' summary
 inline bool selftest(std::string & what) {

@@ -22,6 +22,13 @@
 #        auto it takes the newest record's k (HP15: answer 2 and its record the uninterrupted head's though its own choice would differ);
 #        a fixed count stays, said (HP15b); a record with no k chosen again, said (HP15c); the binary before (HP15old, --old-exe)
 #   HP16 (round 494, G.37 (b), HS-I38; only with --only naming it) the open's rec_max: the bound the record is sent under, its refusals
+#   HP17, HP17m, HP17b, HP18 (round 954, HS-O5, HS-I39; only with --only naming them) a resumed conversation's stopped answer continued:
+#        an uninterrupted head's turn stopped after its first 12 words and continued 40 more, against a head opened with that turn marked
+#        "stopped": true and sent a continue. HP17 with its record (the continue's words, its end's words count and its rec the
+#        uninterrupted one's; the rec but for its p); HP17m with three guesses a step (HP17f: the same on a fake member); HP17b with a
+#        whole turn before the stopped one;
+#        HP18 without a record (the text path: the plain head's words given the text by MT_BLOCK_PREFIX_FILE), and its own record
+#        checked by the next open. The refusals are test_head_serve.py's HS19
 #   python tools\mt-block\suite\test_restart.py [--exe llama.cpp-mt-r278b\mt-block-r453.exe] [--only HP1,HP2] [--out DIR]
 # Prints one line a case and a summary; writes every process's log under --out.
 import argparse, json, os, re, socket, subprocess, sys, threading, time
@@ -495,10 +502,100 @@ def cases_494():   # round 494 (block-layer-spec 7z's rec_max, G.37 (b), HS-I38)
         e1 and e1['reason'], e1 is not None and 'rec' in e1, l1 and l1.group(0)[:100], e2 and e2['reason'], e2 is not None and 'rec' in e2, e2 and e2.get('rec') and len(json.dumps(e2['rec'])), got, rc1, rc2, rc3))
     stop(a)
 
+def cases_954():   # round 954 (block-layer-spec 7z, HS-O5, HS-I39): a resumed conversation's stopped answer continued
+    names = [x for x in ('HP17', 'HP17m', 'HP17f', 'HP17b', 'HP18') if x in ONLY]
+    if not names: return
+    MTP = {'MT_BLOCK_MTP': '3', 'MT_BLOCK_RS': '8'}
+    def stop_after(h, n0, k_words, limit=240):   # the words events from n0 until k_words words were told, then a stop: its end
+        cnt = 0; i = n0
+        while cnt < k_words:
+            i, e = h.wait(evk('words'), limit, i)
+            if e is None: break
+            cnt += e.get('n', 1); i += 1
+        h.send({'op': 'stop'}); return h.wait(evk('end'), 120, n0)[1]
+    def cont(h, mw, limit=300):   # a continue: (the events' count before it, its end)
+        n0 = h.count(); h.send({'op': 'continue', 'max_words': mw}); return n0, h.wait(evk('end'), limit, n0)[1]
+    def nop(r): return {k: v for k, v in r.items() if k != 'p'} if r else None   # a record but for its process index (round 786: 1 the first head, 2 the resumed one)
+    def told(h, n0): return sum(e.get('n', 0) for e in h.ev[n0:] if e.get('ev') == 'words') - sum(e.get('n', 0) for e in h.ev[n0:] if e.get('ev') == 'retract')
+    def whole(tag, a, env, pre, last, record=True):   # the uninterrupted head: the turns before to their ends, `last` stopped after 12 words and continued 40 more, then T3
+        h = Head(tag, env); h.send(open_msg(addrs([a]), record=record)); h.wait(evk('ready'), 300)
+        es = [converse(h, t, 40)[1] for t in pre]; j = len(pre) + 1
+        n0 = h.count(); h.send({'op': 'turn', 'text': last, 'max_words': 120}); e1 = stop_after(h, n0, 12); wa = answers(h); t1 = wa.get(j, '')
+        _, e2 = cont(h, 40); t2 = answers(h).get(j, '')
+        e3 = converse(h, T3, 30)[1]; t3 = answers(h).get(j + 1, ''); h.close_in(); rc = h.done(30)
+        return {'h': h, 'es': es, 'pre': wa, 'e1': e1, 't1': t1, 'e2': e2, 't2': t2, 'e3': e3, 't3': t3, 'rc': rc}
+    def resumed(tag, a, env, W, pre, last, record=True, with_rec=True, follow=True):   # a head opened with those turns, the last marked stopped; a continue (40 more), then T3
+        rs = []
+        for i, u in enumerate(pre):
+            x = {'user': u, 'answer': W['pre'].get(i + 1, '')}
+            if with_rec: x['rec'] = W['es'][i].get('rec')
+            rs.append(x)
+        x = {'user': last, 'answer': W['t1'], 'stopped': True}
+        if with_rec: x['rec'] = W['e1'].get('rec')
+        h = Head(tag, env); h.send(open_msg(addrs([a]), record=record, resume=rs + [x])); iy, y = h.wait(evk('ready'), 300)
+        n0, f2 = cont(h, 40); c = answers(h).get(1, ''); n1 = h.count(); hl2 = h.text_log()
+        turns2 = sorted(set(e.get('turn') for e in h.ev[(iy or 0):n1] if e.get('ev') in ('words', 'end'))); n_told = told(h, n0)
+        f3 = converse(h, T3, 30)[1] if follow else None; c3 = answers(h).get(2, ''); h.close_in(); rc = h.done(30)
+        return {'h': h, 'y': y, 'f2': f2, 'c': c, 'f3': f3, 'c3': c3, 'rc': rc, 'hl2': hl2, 'turns2': turns2, 'told': n_told}
+    NOPG = {'MT_BLOCK_PAGING_PAGES': '0'}   # a lab switch, named: the member's own paging rule off (A.19 (c): this PC's other programs' page writes lowered its offer to 0 in the first run, and the turn after the continue found no place)
+    def rec_case(name, env, env_m, pre, last, real=True):
+        k = Key(name + '-a'); a = Member(name + '-a', k, dict(NOPG, **(env_m or {})), real=real)
+        W = whole(name + '-whole', a, env, pre, last); e1, e2, e3 = W['e1'], W['e2'], W['e3']
+        if not (e1 and e1['reason'] == 'stopped' and 'code' not in e1 and e1.get('rec') and e2 and e3 and all(x and x.get('rec') for x in W['es'])):
+            result(name, False, 'the uninterrupted head did not run as written: the stopped end %s, its continue\'s end %s, the turn after %s; exit %s' % (e1 and (e1['reason'], e1.get('code'), e1['words'], 'rec' in e1), e2 and e2['reason'], e3 and e3['reason'], W['rc']))
+            stop(a); return
+        R = resumed(name + '-r', a, env, W, pre, last); y, f2, f3 = R['y'], R['f2'], R['f3']; more = W['t2'][len(W['t1']):]; hl = R['h'].text_log()
+        same = R['c'] == more and more != ''; rec2 = f2 is not None and bool(f2.get('rec')) and nop(f2.get('rec')) == nop(e2.get('rec'))
+        same3 = R['c3'] == W['t3'] and W['t3'] != ''; rec3 = f3 is not None and bool(f3.get('rec')) and nop(f3.get('rec')) == nop(e3.get('rec'))
+        no_turn = not re.search(r'(?m)^TURN ', R['hl2'])
+        ok = (y is not None and y['positions']['used'] == e1['positions']['used'] and f2 is not None and f2['turn'] == 1 and 'code' not in f2 and same and R['turns2'] == [1]
+              and f2['reason'] == e2['reason'] and f2['words'] == e2['words'] and f2['positions']['used'] == e2['positions']['used'] and rec2
+              and 'the resume\'s records check' in hl and 'goes on as turn 1' in hl and 'its record replayed' in hl and no_turn and 'does not check' not in R['h'].text_err()
+              and f3 is not None and f3['turn'] == 2 and f3['reason'] == e3['reason'] and same3 and rec3 and W['rc'] == 0 and R['rc'] == 0)
+        g = sum(len(x[2]) for x in e2['rec']['steps'] if isinstance(x, list)); kept = sum(x[0] for x in e2['rec']['steps'] if isinstance(x, list))
+        result(name, ok, 'stopped at %s words (used %s), continued to %s (%s; %d guesses in its record, %d kept); resumed with %d turns, the last marked: ready used %s; its continue: turn %s, end %s at %s words (used %s), its words %s the uninterrupted continue\'s (%d chars), its rec %s but for p (%s against %s; from %s against %s), events of turns %s, no TURN line %s; the turn after: %s, its text %s, its rec %s; exits %s %s' % (
+            e1['words'], e1['positions']['used'], e2['words'], e2['reason'], g, kept, len(pre) + 1, y and y['positions']['used'], f2 and f2['turn'], f2 and f2['reason'], f2 and f2['words'], f2 and f2['positions']['used'],
+            '=' if same else 'DIFFER from', len(more), '=' if rec2 else 'DIFFERS', f2 and (f2.get('rec') or {}).get('p'), e2['rec'].get('p'), f2 and (f2.get('rec') or {}).get('from'), e2['rec'].get('from'), R['turns2'], no_turn,
+            f3 and f3['reason'], '=' if same3 else 'DIFFERS', '=' if rec3 else 'DIFFERS', W['rc'], R['rc']))
+        stop(a)
+    if 'HP17' in names: rec_case('HP17', {}, None, [], T1)
+    if 'HP17m' in names: rec_case('HP17m', MTP, {'MT_BLOCK_RS': '8'}, [], T1)
+    if 'HP17f' in names: rec_case('HP17f', MTP, {'MT_BLOCK_RS': '8', 'MT_BLOCK_DELAY_MS': '100'}, [], T1, real=False)   # HP17m on a fake member (the head with its guesser and a real member did not fit this PC's free memory on 8 Dec)
+    if 'HP17b' in names: rec_case('HP17b', {}, None, [T1], T2)
+    # ======== HP18: no record: the text path (D6). Its reference the plain head given the stopped answer's text (MT_BLOCK_PREFIX_FILE)
+    if 'HP18' in names:
+        k = Key('HP18-a'); a = Member('HP18-a', k, NOPG, real=True)
+        W = whole('HP18-whole', a, {}, [], T1, record=False); e1, e2 = W['e1'], W['e2']
+        if not (e1 and e1['reason'] == 'stopped' and 'code' not in e1 and e2):
+            result('HP18', False, 'the uninterrupted head did not run as written: the stopped end %s, its continue\'s end %s; exit %s' % (e1 and (e1['reason'], e1.get('code'), e1['words']), e2 and e2['reason'], W['rc']))
+            stop(a); return
+        R = resumed('HP18-r', a, {}, W, [], T1, record=False, with_rec=False, follow=False); y, f2 = R['y'], R['f2']; hl = R['h'].text_log()
+        pf, xf, out = F('HP18-ref-prompt.txt'), F('HP18-ref-prefix.txt'), F('HP18-ref.txt')
+        open(pf, 'w', encoding='utf-8', newline='\n').write(T1); open(xf, 'wb').write(W['t1'].encode('utf-8'))
+        e = dict(os.environ); e.update(BASE_ENV); e.update({'MT_BLOCK_PROMPT_FILE': pf, 'MT_BLOCK_TAIL': 'none', 'MT_BLOCK_PREFIX_FILE': xf})
+        guard(5.0, 'head HP18-ref')
+        subprocess.run([ARGS.exe, 'head', ARGS.model, '25', '39', out, str(a.port)], stdout=open(out + '.stdout', 'w'), stderr=open(out + '.err', 'w'), env=e, timeout=900)
+        s = open(out, 'rb').read().replace(b'\r\n', b'\n') if os.path.exists(out) else b''; i = s.find(b'\nTEXT ')
+        ref = ((s[i + 6:-1] if s.endswith(b'\n') else s[i + 6:]).decode('utf-8', 'perbyte')) if i >= 0 else None
+        if ref is not None and ref.startswith(W['t1']) and ref != R['c']: ref = ref[len(W['t1']):]   # a TEXT that holds the prefix too
+        same = ref is not None and R['c'] == ref and ref != ''; as_whole = R['c'] == W['t2'][len(W['t1']):]
+        count = f2 is not None and f2['words'] == e1['words'] + R['told']
+        quiet_ = 'records check' not in hl and 'does not check' not in R['h'].text_err() and 'goes on as turn 1' in hl and 'from its text' in hl
+        # with record on: its rec starts with its prompt's words (a cut); the next open's records check
+        R2 = resumed('HP18-rrec', a, {}, W, [], T1, record=True, with_rec=False, follow=False); g2 = R2['f2']; rc_ = g2.get('rec') if g2 else None
+        h3 = Head('HP18-next'); h3.send(open_msg(addrs([a]), record=True, resume=[{'user': T1, 'answer': W['t1'] + R2['c'], 'rec': rc_}])); _, y3 = h3.wait(evk('ready'), 300); h3.close_in(); rc3 = h3.done(30)
+        next_ok = rec_cut(rc_) and R2['c'] == R['c'] and y3 is not None and g2 is not None   # its rec starts with its prompt's words; what the next open says of it is written down (one turn's cut is no resumed prompt's shape: hs::units)
+        l3 = re.search(r"HEAD-SERVE: the resume's record of turn \d+ does not check \(([^\n]*)\)", h3.text_err()); said3 = 'its records check' if "the resume's records check" in h3.text_log() else ('does not check (%s): its text read again' % l3.group(1)) if l3 else '?'
+        ok = (y is not None and f2 is not None and f2['turn'] == 1 and 'code' not in f2 and 'rec' not in f2 and R['turns2'] == [1] and same and count and quiet_ and next_ok and W['rc'] == 0 and R['rc'] == 0 and R2['rc'] == 0 and rc3 == 0)
+        result('HP18', ok, 'stopped at %s words; resumed with its text marked, no record: ready used %s; its continue: turn %s, end %s at %s words (the stopped end\'s %s and %s told: %s), its words %s the plain head\'s given the text (%d chars; %s the uninterrupted continue\'s), events of turns %s, its lines %s; with record on: its rec starts with a cut %s, its words the first run\'s %s; the next open: %s (ready used %s, that end\'s %s); exits %s %s %s %s' % (
+            e1['words'], y and y['positions']['used'], f2 and f2['turn'], f2 and f2['reason'], f2 and f2['words'], e1['words'], R['told'], 'the count holds' if count else 'ANOTHER COUNT', '=' if same else 'DIFFER from', len(ref or ''),
+            '=' if as_whole else 'not', R['turns2'], quiet_, rec_cut(rc_), R2['c'] == R['c'], said3, y3 and y3['positions']['used'], g2 and g2['positions']['used'], W['rc'], R['rc'], R2['rc'], rc3))
+        stop(a)
+
 if __name__ == '__main__':
     log('round 460 test_restart on %s (the model %s), free RAM %.1f GB, out results\\%s, %s' % (os.path.basename(ARGS.exe), os.path.basename(ARGS.model), avail_gb(), os.path.relpath(ARGS.out, os.path.join(TREE, r'results')), time.strftime('%H:%M:%S')))
     t0 = time.time()
-    try: cases(); cases_467(); cases_481(); cases_482(); cases_490(); cases_494()
+    try: cases(); cases_467(); cases_481(); cases_482(); cases_490(); cases_494(); cases_954()
     finally: _kill_all()
     n_ok = sum(1 for _, ok in RESULTS if ok)
     log('SUMMARY: %d of %d passed in %.0f s' % (n_ok, len(RESULTS), time.time() - t0))
