@@ -198,6 +198,29 @@ static int selftest() {
         { std::string x = rv; x[50] ^= 1; must(!revoke_check(x, a1, a2, u).empty(), "a REVOKE with a byte changed refused"); }
         const std::string rv2 = revoke_make(owner, HD, now + 1);
         must(revokes_hash({ rv, rv2 }) == revokes_hash({ rv2, rv, rv }) && revokes_hash({ rv }) != revokes_hash({ rv, rv2 }) && revokes_hash({}).size() == 16, "the revokes' hash: one list, one hash, in any order");
+        {   // directory-spec 3b.9 (mt-node v9.8m): the device records and a removal that arrived
+            DevRec dr; const std::string nm = "\xd9\x84\xd8\xa7\xd8\xa8", sy = "Windows 11";
+            const std::string d1 = devrec_make(owner, MD, 1, now, 0, nm, sy), dh = devrec_make(owner, HD, 1, now, DEVREC_HOME, "", "");
+            must(d1.size() == DEVREC_MIN_B + nm.size() + sy.size() && devrec_check(d1, dr).empty() && dr.owner == O && dr.device == MD && dr.seq == 1 && dr.since == now && dr.flags == 0 && dr.name == nm && dr.system == sy, "a DEVREC made is the DEVREC read");
+            must(dh.size() == DEVREC_MIN_B && devrec_check(dh, dr).empty() && dr.flags == DEVREC_HOME && dr.name.empty() && dr.system.empty(), "a DEVREC with the home flag and no name: 148 bytes");
+            must(devrec_make(owner, MD, 1, now, 0, std::string(64, 'a'), std::string(32, 'b')).size() == DEVREC_MAX_B, "the longest DEVREC: 244 bytes");
+            { bool all = true; for (size_t i = 0; i < d1.size(); i++) { std::string x = d1; x[i] ^= 1; if (devrec_check(x, dr).empty()) all = false; } must(all && dr.device.empty(), "a DEVREC with any byte changed refused, nothing of it kept"); }
+            must(devrec_check(devrec_make(ow2, MD, 1, now, 0, nm, sy), dr).empty() && dr.owner == O2 && dr.owner != O, "a DEVREC of another owner names that owner (the holder's check)");
+            { std::string x = d1.substr(0, d1.size() - 64); x[81] = 2; must(!devrec_check(x + own_sig(owner, "DNILE-DEVREC1", x), dr).empty() && devrec_make(owner, MD, 1, now, 2, nm, sy).empty(), "a DEVREC with a set flag bit other than 0 refused, though signed"); }
+            { std::string b = "DNOD1"; b.append((const char *) owner.pk, 32); b += MD; put(b, 1, 4); put(b, now, 8); b.push_back('\0'); b.push_back('\3'); b += "a\nb"; b.push_back('\0');
+              must(!devrec_check(b + own_sig(owner, "DNILE-DEVREC1", b), dr).empty() && devrec_make(owner, MD, 1, now, 0, "a\nb", "").empty() && devrec_make(owner, MD, 1, now, 0, "a\x7f", "").empty(), "a DEVREC whose name holds a control byte refused, though signed"); }
+            { std::string b = "DNOD1"; b.append((const char *) owner.pk, 32); b += MD; put(b, 1, 4); put(b, now, 8); b.push_back('\0'); b.push_back((char) 65); b += std::string(65, 'a'); b.push_back('\0');
+              must(!devrec_check(b + own_sig(owner, "DNILE-DEVREC1", b), dr).empty() && devrec_make(owner, MD, 1, now, 0, std::string(65, 'a'), "").empty() && devrec_make(owner, MD, 1, now, 0, "", std::string(33, 'a')).empty(), "65 bytes of name and 33 of system refused, though signed"); }
+            must(devrec_make(owner, MD, 1, now, 0, "\xc0\xaf", "").empty() && devrec_make(owner, MD, 1, now, 0, "\xed\xa0\x80", "").empty() && devrec_make(owner, MD, 1, now, 0, "\xd9", "").empty() && devrec_make(owner, MD, 0, now, 0, "", "").empty(), "a name that is not UTF-8 and the sequence 0 refused");
+            must(devrec_text_fit("a\tb\x7f", 64) == "a b " && devrec_text_fit(std::string(63, 'a') + "\xd9\x84", 64) == std::string(63, 'a') && devrec_text_fit("ab\xc0\xaf" "cd", 64) == "ab" && devrec_text_fit(std::string(40, 'x'), 32).size() == 32, "a name fitted: a control byte a space, cut at the last whole character within the limit");
+            must(devrec_newer(2, 1) == 1 && devrec_newer(2, 2) == 0 && devrec_newer(1, 2) == -1, "of two DEVRECs of one device the higher sequence replaces, the same is kept, a lower is dropped");
+            const std::string h1 = devs_hash({ { MD, 1 }, { HD, 1 } }, {});
+            must(h1.size() == 16 && h1 == devs_hash({ { HD, 1 }, { MD, 1 } }, {}) && h1 != devs_hash({ { MD, 2 }, { HD, 1 } }, {}) && h1 != devs_hash({ { MD, 1 } }, {}) && h1 != devs_hash({ { MD, 1 }, { HD, 1 } }, { MD }) && devs_hash({}, { MD, HD }) == devs_hash({}, { HD, MD, MD }), "devs: equal sets in any order one hash, another after a rename, a record less or a GONE more");
+            const std::string rvd = revoke_make(owner, MD, now), gn = gone_make(member, rvd); std::string go, gd; uint64_t gf = 0;
+            must(gn.size() == GONE_B && gone_check(gn, go, gd, gf).empty() && go == O && gd == MD && gf == now, "a GONE made is the GONE read");
+            { bool all = true; for (size_t i = 0; i < gn.size(); i++) { std::string x = gn; x[i] ^= 1; if (gone_check(x, go, gd, gf).empty()) all = false; } must(all, "a GONE with any byte changed refused"); }
+            must(!gone_check(gone_make(head, rvd), go, gd, gf).empty() && !gone_check(rvd + own_sig(member, "DNILE-REVOKE1", rvd), go, gd, gf).empty() && gone_make(member, rvd.substr(1)).empty(), "a GONE signed by another device than its REVOKE names, or under another domain, refused");
+        }
         const std::string sc = succeed_make(rec, O, O2, now + 5);
         must(succeed_check(sc, orec, a1, u).empty() && a1 == O2 && u == now + 5, "a SUCCEED by the OWNREC's recovery key taken");
         must(!succeed_check(succeed_make(rec2, O, O2, now + 5), orec, a1, u).empty(), "a SUCCEED by another recovery key refused");

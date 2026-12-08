@@ -474,6 +474,17 @@
 //       CPACE-X25519-SHA512 of draft-irtf-cfrg-cpace-21, on Monocypher's X25519 and Elligator map and dn-sign.h's SHA-512)
 //       included; its PK0 (the draft's A.1 and B.1 vectors byte for byte) a NEW selftest line. Nothing calls it yet: no new
 //       message, no wire change
+// v9.8m (round 955; docs\directory-spec.md 3b.9 and link-pake-spec 12.8 rule 4; the program's "My computers", program-spec 132):
+//       every computer of an owner knows the others. tools\mt-dir\mt-card.h's DEVREC (one record a computer, signed by the owner's
+//       node: name, system, since, the home flag) and GONE; D\owner\devrecs and D\owner\gones. In an own pairing's step H sends,
+//       after the OWNSIG and the OWN_HIST, NEW OWN_DEV 0x5F (one a computer that is not removed) and N holds its answers only with
+//       them; `pake show NAME own` refused at 32 computers. One owner's computers then meet over 10.11's path whatever their offer
+//       and wants (FR-I7's last clause no longer holds for them): NEW OWN_SUM 0x62, OWND_ASK 0x63, OWND 0x64, OWN_GONE 0x65 and
+//       OWN_STAT 0x66 over an own session (an FHELLO that checked under a key a held DEVREC names, no REVOKE names and the friends
+//       file holds); a removed computer is told its REVOKE over a session to tell and answers GONE. NEW control words `dir owner
+//       devices | name KEYHEX NAME SYSTEM | look | stat HEX`; `dir owner revoke` refuses the node's own key and a key no record
+//       names; the OWNER line's devrecs= gones= met= sum_out= sum_in= o_bad=; EV1 `owner` `devices`; the selftest's NEW ODV line.
+//       New messages: the six frames; a node with no other computer of its owner sends v9.8l's bytes (ODV-I11)
 // v9.8k (round 874; decision 269): the shared headers' directory-spec 5c.14 rule 4c (round 826, tools\mt-dir\dir-proto.h: an
 //       ALIVE that ends an apart-keeping ends it whole, the kept card's copy no longer kept apart, so a card of that sequence
 //       fetched after it is taken; NodeConf's apart_whole, true) and 5c.15 rule 1b (round 827, tools\mt-dir\mt-view.h: an MPONG
@@ -1025,7 +1036,7 @@ static bool os_random(uint8_t * p, size_t n) { while (n > 0) { const size_t k = 
 // secret; signed cards come with the directory)
 static bool v7 = false; static uint8_t my_sk[32], my_pk[32]; static std::map<std::string, std::string> peer_pk;   // role -> 32 bytes
 static const char V7_PROLOGUE[] = "MTL3 lab";
-static const char * const MT_NODE_VERSION = "mt-node v9.8l";   // v9.0: the one version string (the start line and the selftest)
+static const char * const MT_NODE_VERSION = "mt-node v9.8m";   // v9.0: the one version string (the start line and the selftest)
 static uint64_t own_echo = 0;   // v9.3l (link-security-spec 8b, SEC-I1): our own broadcast come back, dropped before any check
 static uint64_t v7_hs_ok = 0, v7_hs_bad = 0, v7_drops = 0, v7_plain_refused = 0, v7_replays = 0, v7_stale = 0, v7_glare = 0;   // v8.0: sealed packets of an old session number, dropped; v8.1: crossing first messages left unanswered
 // v8.8 (docs\link-security-spec.md 9a): WireGuard's cookie under load. First messages 'J' carry mac1 (keyed with the
@@ -7088,6 +7099,97 @@ static std::vector<std::string> dir_hex_lines(const std::string & s) {   // hex 
     auto take = [&]() { if (!l.empty() && l.size() % 2 == 0) { std::string b(l.size() / 2, '\0'); if (mtid::unhex(l, (uint8_t *) &b[0], b.size())) v.push_back(b); } l.clear(); };
     for (char ch : s) { if (ch == '\n' || ch == '\r') take(); else if (ch != ' ') l.push_back(ch); } take(); return v;
 }
+// ======== v9.8m (docs\directory-spec.md 3b.9; round 955): every computer of an owner knows the others. The owner's node signs one
+// record a computer (mt-card.h's DEVREC); every computer keeps the records of its own owner (D\owner\devrecs), and the GONE of a
+// removed computer that was told (D\owner\gones). The newest seq wins (ODV-I1); only the owner's node makes one (ODV-I2). No name,
+// system or device key of these goes to a log, a status line or an event: `dir owner devices` alone gives them (ODV-I6)
+enum : uint8_t { OWN_DEV = 0x5F, OWN_SUM = 0x62, OWND_ASK = 0x63, OWND = 0x64, OWN_GONE = 0x65, OWN_STAT = 0x66 };   // the directory's datagrams (user 1): type | 8 zero bytes | body (v9.8l drops them as unknown)
+static const size_t ODV_MAX = 32, ODV_HELD_MAX = 256, ODV_STAT_MAX = 512; static const int ODV_TELL_MAX = 10; static const uint64_t ODV_TELL_S = 30 * 86400;
+static const double ODV_MEET_S = 300, ODV_LOOK_MEET_S = 30, ODV_LOOK_S = 600, ODV_SEEN_S = 660, ODV_LOOK_SEEN_S = 90, ODV_GETS_FAST_S = 600;
+struct OdvRec { std::string raw; mtcard::DevRec r; };
+static std::map<std::string, OdvRec> odv_recs;        // the DEVRECs of this device's owner, by device key
+static std::map<std::string, std::string> odv_gones;  // the GONEs held, by device key
+struct OdvRev { uint64_t from = 0; std::string raw; };
+static std::map<std::string, OdvRev> odv_revd; static size_t odv_revd_n = (size_t) -1; static std::string odv_revd_owner;   // the held REVOKEs of our owner by device (read again when the list grows)
+struct OdvPeer { double t_seen = -1e18, t_gets0 = -1e18; bool up = false, fresh = false, stat_have = false; int fails = 0; uint32_t stat_seq = 0; std::string stat; };
+static std::map<std::string, OdvPeer> odv_peers;      // what this node knows of each other computer: its last sign of life, its session, the engine's words (memory only)
+static std::string odv_stat; static uint32_t odv_stat_seq = 0;   // rule 7: our engine's own words for the owner's other computers
+static double odv_t_look = -1e18, odv_t_ev = -1e18; static bool odv_ev_due = false;
+static uint64_t odv_n_bad = 0, odv_n_met = 0, odv_n_sum_out = 0, odv_n_sum_in = 0;
+static std::string odv_owner() { return dir_owner_ok ? std::string((const char *) dir_owner.pk, 32) : dir_my_owner(); }   // the owner whose records this device takes: its .owner's, or its --owner-key
+static std::string odv_self() { return dir_key_ok ? std::string((const char *) dir_key.pk, 32) : std::string(); }
+static bool odv_rev(const std::string & dev, uint64_t * from = nullptr) {   // a held REVOKE of our owner names that device (from the moment it is held: ODV-I7)
+    const std::string ow = odv_owner();
+    if (odv_revd_n != dir_revokes.size() || odv_revd_owner != ow) { odv_revd.clear(); odv_revd_n = dir_revokes.size(); odv_revd_owner = ow;
+        for (auto & r : dir_revokes) { std::string o, d; uint64_t f = 0; if (ow.empty() || !mtcard::revoke_check(r, o, d, f).empty() || o != ow) continue; auto it = odv_revd.find(d); if (it == odv_revd.end() || f < it->second.from) { odv_revd[d].from = f; odv_revd[d].raw = r; } } }
+    auto it = odv_revd.find(dev); if (it == odv_revd.end()) return false; if (from) *from = it->second.from; return true;
+}
+static bool odv_live() { return dir_key_ok && !odv_owner().empty() && !odv_rev(odv_self()); }   // paired, and not removed itself
+static size_t odv_unrevoked() { size_t n = 0; for (auto & kv : odv_recs) if (!odv_rev(kv.first)) n++; return n; }
+static std::string odv_devs() {   // `devs`: what this device holds, named without sending it
+    std::vector<std::pair<std::string, uint32_t>> v; std::vector<std::string> g; for (auto & kv : odv_recs) v.push_back({ kv.first, kv.second.r.seq }); for (auto & kv : odv_gones) g.push_back(kv.first);
+    return mtcard::devs_hash(v, g);
+}
+static void odv_save(bool gones) {   // one record a line, lower-case hex, sorted by device key; a file renamed over the old one
+    if (dir_d.empty()) return;   // (no --dir: the selftest)
+    std::string s; if (gones) for (auto & kv : odv_gones) s += dir_hexs(kv.second) + "\n"; else for (auto & kv : odv_recs) s += dir_hexs(kv.second.raw) + "\n";
+    dir_mkdir(dir_d + "/owner"); dir_write(dir_d + "/owner/" + (gones ? "gones" : "devrecs"), s, false);
+}
+static int odv_take(const std::string & raw) {   // a DEVREC: 1 taken (new, or a higher seq), 0 the same or a lower one (dropped, no error), -1 refused (ODV-I1)
+    mtcard::DevRec r; const std::string ow = odv_owner();
+    if (ow.empty() || !mtcard::devrec_check(raw, r).empty() || r.owner != ow) return -1;
+    auto it = odv_recs.find(r.device); if (it != odv_recs.end() && mtcard::devrec_newer(r.seq, it->second.r.seq) <= 0) return 0;
+    if (it == odv_recs.end() && odv_recs.size() >= ODV_HELD_MAX) return -1;   // (bounded: an owner's removed computers' records stay held)
+    OdvRec & x = odv_recs[r.device]; x.raw = raw; x.r = r; odv_save(false); odv_ev_due = true; return 1;
+}
+static int odv_gone_take(const std::string & g) {   // a GONE: 1 kept, 0 held already, -1 refused (its REVOKE not held, another owner's, or not signed by the device it names)
+    std::string o, d; uint64_t f = 0; const std::string ow = odv_owner(); if (ow.empty() || !mtcard::gone_check(g, o, d, f).empty() || o != ow) return -1;
+    bool held = false; for (auto & r : dir_revokes) if (g.compare(0, mtcard::REVOKE_B, r) == 0) held = true; if (!held) return -1;
+    if (odv_gones.count(d)) return 0;
+    odv_gones[d] = g; odv_save(true); odv_ev_due = true; return 1;
+}
+static bool odv_make(const std::string & dev, const std::string * name, const std::string * sys) {   // the owner's node alone (ODV-I2): a first record seq 1 and since now, a later one seq + 1 with the same since and flags
+    if (!dir_owner_ok || dev.size() != 32) return false;
+    auto it = odv_recs.find(dev); const bool have = it != odv_recs.end();
+    const uint32_t seq = have ? it->second.r.seq + 1 : 1; const uint64_t since = have ? it->second.r.since : dir_unix_s();
+    const uint8_t fl = have ? it->second.r.flags : (dev == odv_self() ? mtcard::DEVREC_HOME : (uint8_t) 0);
+    const std::string nm = name ? mtcard::devrec_text_fit(*name, mtcard::DEVREC_NAME_MAX) : have ? it->second.r.name : std::string();   // (a name out of form is cut and its control bytes made spaces: the record is always made)
+    const std::string sy = sys ? mtcard::devrec_text_fit(*sys, mtcard::DEVREC_SYS_MAX) : have ? it->second.r.system : std::string();
+    const std::string raw = mtcard::devrec_make(dir_owner, dev, seq, since, fl, nm, sy);
+    return !raw.empty() && odv_take(raw) == 1;
+}
+static void odv_load() {   // at the start, once the owner is known: the files read (a line that does not check dropped, said once), the owner's node's own records made
+    odv_recs.clear(); odv_gones.clear(); odv_revd_n = (size_t) -1; const std::string ow = odv_owner(); if (ow.empty()) return;
+    int bad = 0;
+    auto lines = [&](const char * name, size_t cap) { std::vector<std::string> v; std::string l; const std::string s = dc_read(dir_d + "/owner/" + name, cap);
+        auto take = [&]() { if (l.empty()) return; std::string x(l.size() / 2, '\0'); if (l.size() % 2 == 0 && mtid::unhex(l, (uint8_t *) &x[0], x.size())) v.push_back(x); else bad++; l.clear(); };
+        for (char ch : s) { if (ch == '\n' || ch == '\r') take(); else if (ch != ' ') l.push_back(ch); } take(); return v; };
+    for (auto & raw : lines("devrecs", 1u << 20)) { mtcard::DevRec r; if (!mtcard::devrec_check(raw, r).empty() || r.owner != ow) { bad++; continue; }
+        auto it = odv_recs.find(r.device); if (it == odv_recs.end() || r.seq > it->second.r.seq) { odv_recs[r.device].raw = raw; odv_recs[r.device].r = r; } }
+    for (auto & g : lines("gones", 1u << 20)) { std::string o, d; uint64_t f = 0; bool held = false; for (auto & r : dir_revokes) if (g.size() == mtcard::GONE_B && g.compare(0, mtcard::REVOKE_B, r) == 0) held = true;
+        if (!held || !mtcard::gone_check(g, o, d, f).empty() || o != ow) { bad++; continue; } odv_gones[d] = g; }
+    if (bad) { tlog("DIR: %d line(s) of the owner's device records do not check: dropped, the rest kept (directory-spec 3b.9)\n", bad); fflush(stdout); }
+    if (dir_owner_ok) {   // rule 1: the home's own record, and one for every device paired before v9.8m
+        if (dir_key_ok && !odv_recs.count(odv_self())) odv_make(odv_self(), nullptr, nullptr);
+        for (auto & d : dir_owner_devices) if (!odv_recs.count(d)) odv_make(d, nullptr, nullptr);
+    }
+    odv_ev_due = false;
+}
+static std::string odv_pct(const std::string & s) { std::string o; char b[4]; for (const unsigned char ch : s) { if (isalnum(ch) || ch == '.' || ch == '_' || ch == '-') o += (char) ch; else { snprintf(b, sizeof b, "%%%02X", ch); o += b; } } return o; }   // (link-pake-spec 12.2's encoding)
+static bool odv_unpct(const std::string & w, size_t mx, std::string & o) {   // a control line's NAME or SYSTEM: percent-encoded, `-` for empty; in a record's form
+    o.clear(); if (w == "-") return true;
+    auto hx = [](char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; };
+    for (size_t i = 0; i < w.size(); i++) { unsigned char ch = (unsigned char) w[i];
+        if (ch == '%') { if (i + 2 >= w.size()) return false; const int a = hx(w[i + 1]), b2 = hx(w[i + 2]); if (a < 0 || b2 < 0) return false; ch = (unsigned char) (a * 16 + b2); i += 2; }
+        o += (char) ch; if (o.size() > mx) return false; }
+    return !o.empty() && mtcard::devrec_text_ok(o, mx);
+}
+static double odv_period(int misses, double since_gets, bool looking) {   // rule 3 (pure): the gap after a get that found nothing: 5, 10, 20, then 30 s for 10 minutes, then every 300 s (30 s while the program looks)
+    if (misses < 4) return std::min(30.0, 5.0 * (double) (1 << (std::max(1, misses) - 1)));
+    return since_gets < ODV_GETS_FAST_S || looking ? 30.0 : 300.0;
+}
+static void odv_in(Session & s, uint8_t ty, const std::string & body);   // (below, with the friends' sessions)
+static void odv_gone_answer(Session & s, const std::string & revoke);
 static bool dir_revoked(const std::string & dev) {   // a REVOKE of that device by our owner, from its time on
     for (auto & r : dir_revokes) { std::string o, d2; uint64_t f = 0; if (mtcard::revoke_check(r, o, d2, f).empty() && o == dir_my_owner() && d2 == dev && (uint64_t) dir_unix_s() >= f) return true; }
     return false;
@@ -7099,7 +7201,7 @@ static void dir_own_save_list(const char * name, const std::vector<std::string> 
 static bool dir_revoke_take(const std::string & r) {   // a REVOKE of our owner (checked), kept once
     std::string o, d2; uint64_t f = 0; if (!mtcard::revoke_check(r, o, d2, f).empty() || o != dir_my_owner() || o.empty()) return false;
     for (auto & x : dir_revokes) if (x == r) return false;
-    dir_revokes.push_back(r); dir_own_save_list("revokes", dir_revokes); dir_n_revokes_in++;
+    dir_revokes.push_back(r); dir_own_save_list("revokes", dir_revokes); dir_n_revokes_in++; odv_ev_due = true;   // (v9.8m, 3b.9: the `devices` event)
     ev_emit("\"ev\":\"owner\",\"what\":\"revoked\",\"device\":\"" + hex_of((const uint8_t *) d2.data(), 8) + "\",\"self\":" + ((dir_key_ok && d2 == std::string((const char *) dir_key.pk, 32)) ? "true" : "false"));   // v9.6j (EV1)
     tlog("DIR: a REVOKE of device %s.. by our owner (from %llu)%s\n", hex_of((const uint8_t *) d2.data(), 8).c_str(), (unsigned long long) f, dir_key_ok && d2 == std::string((const char *) dir_key.pk, 32) ? ": this device is revoked: it answers no OWNQ as own" : ""); fflush(stdout);
     return true;
@@ -7130,7 +7232,9 @@ static std::string dir_own_take_sig(const std::string & body, const std::string 
     if (!cur.empty() && cur != asked && !dir_succeeded(cur, asked)) return "this device is paired to another owner (a SUCCEED of it would let the new owner in)";
     const std::string file = dir_dev_key_file + ".owner";
     if (dir_dev_key_file.empty() || !dir_write(file, dir_hexs(f13) + "\n" + dir_hexs(rec) + "\n", true)) return "its .owner file cannot be written";
-    dir_my_f13 = f13; dir_my_ownrec = rec; dir_n_paired++; return "";
+    dir_my_f13 = f13; dir_my_ownrec = rec; dir_n_paired++;
+    if (cur != asked && !dir_owner_ok && !(odv_recs.empty() && odv_gones.empty())) { odv_recs.clear(); odv_gones.clear(); odv_save(false); odv_save(true); odv_ev_due = true; }   // v9.8m (3b.9): another owner than before: the old owner's records are no longer held
+    return "";
 }
 static std::string dir_own_answer(const std::string & q, const std::string & head_link32, std::string * revokes_out) {   // a member's answer to an OWNQ: an OWNP, or the decoy
     std::string hd, rv, nonce;
@@ -7143,13 +7247,15 @@ static bool dir_own_of(const std::string & key) { auto it = dir_ownq.find(key); 
 namespace pk { static void own_frame(Session & s, uint8_t ty, const std::string & body); }   // v9.8j (12.8, 3b.8): the owner's step (the PAKE's namespace, below)
 static void dir_own_in(Session & s, const std::string & b) {   // an OWN frame from a session
     if (b.size() < 9) return; const uint8_t ty = (uint8_t) b[0]; const std::string body = b.substr(9), from_link = dc_link_of(s);
-    if (s.keys_only || ty >= OWN_OFFER) { pk::own_frame(s, ty, body); return; }   // v9.8j (3b.8, OWS-I1): a keys-only session's OWN frames, and the step's three, the own pairing's alone
+    if (!s.keys_only && ty >= OWN_SUM && ty <= OWN_STAT) { odv_in(s, ty, body); return; }   // v9.8m (3b.9, ODV-I5): the device records' frames: an own session's, a session to tell's GONE; any other dropped and counted
+    if (s.keys_only || ty >= OWN_OFFER) { pk::own_frame(s, ty, body); return; }   // v9.8j (3b.8, OWS-I1): a keys-only session's OWN frames, and the step's three (v9.8m: and OWN_DEV), the own pairing's alone
     switch (ty) {
     case OWN_ASK: {   // the owner's node: a device of a link partner asks to be paired (the link's pairing is the owner's consent)
         if (!dir_owner_ok || s.dk != 0) return; std::string dev;
         if (!mtcard::ownask_check(body, std::string((const char *) dir_owner.pk, 32), dev).empty()) return;
         dir_owner_devices.insert(dev); { std::vector<std::string> v(dir_owner_devices.begin(), dir_owner_devices.end()); dir_own_save_list("devices", v); }
         dir_own_send(s, OWN_SIG, mtcard::owner_field(dir_owner, (const uint8_t *) dev.data()) + dir_ownrec_mine);
+        if (!odv_recs.count(dev)) odv_make(dev, nullptr, nullptr);   // v9.8m (3b.9 rule 1, as built): its record now, as the next start would make it (no name: 3b.2's ask carries none)
         tlog("DIR: device %s.. paired to this owner (OWNSIG sent)\n", hex_of((const uint8_t *) dev.data(), 8).c_str()); fflush(stdout);
         ev_emit("\"ev\":\"owner\",\"what\":\"device_paired\",\"device\":\"" + hex_of((const uint8_t *) dev.data(), 8) + "\"");   // v9.6j (EV1)
         return;
@@ -7181,7 +7287,7 @@ static void dir_own_in(Session & s, const std::string & b) {   // an OWN frame f
     case OWN_LASK: dir_own_list_to(s, OWN_L); return;
     case OWN_L: case OWN_REV: {
         if (body.empty()) return; const size_t n = (uint8_t) body[0]; if (n > 8 || body.size() != 1 + n * mtcard::REVOKE_B) return;
-        for (size_t i = 0; i < n; i++) dir_revoke_take(body.substr(1 + i * mtcard::REVOKE_B, mtcard::REVOKE_B)); return;
+        for (size_t i = 0; i < n; i++) { const std::string r = body.substr(1 + i * mtcard::REVOKE_B, mtcard::REVOKE_B); dir_revoke_take(r); odv_gone_answer(s, r); } return;   // (v9.8m, 3b.9 rule 6: a REVOKE of this device itself answered with OWN_GONE, each copy)
     }
     default: return;
     }
@@ -7205,6 +7311,7 @@ static std::string dir_own_load() {   // at the start: "" or why the start is re
             const std::string sg = mtcard::owner_field(dir_owner, dir_key.pk) + dir_ownrec_mine; const std::string e2 = dir_own_take_sig(sg, std::string((const char *) dir_owner.pk, 32)); if (!e2.empty()) return "the owner's node cannot pair itself: " + e2; }
         dir_owner_devices.insert(std::string((const char *) dir_key.pk, 32));
     }
+    odv_load();   // v9.8m (3b.9): the device records and the GONEs of this device's owner
     return "";
 }
 static void dir_owner_tick(double t) {   // (v9.5a's dir_own_tick is the hand-over's)
@@ -7245,10 +7352,19 @@ static std::string dir_own_control(const std::vector<std::string> & w) {
     if (w.size() == 4 && w[1] == "owner" && w[2] == "revoke") {   // the owner's node: a REVOKE of one of its devices, kept and pushed at once
         if (!dir_owner_ok) return "bad: this node runs without --owner-key\n";
         std::string k(32, '\0'); if (!mtid::unhex(w[3], (uint8_t *) &k[0], 32)) return "bad: a key is 64 lower-case hex characters\n";
+        if (k == odv_self()) return "bad: the owner's computer cannot remove itself\n";   // v9.8m (3b.9 rule 5)
+        if (!odv_recs.count(k)) return "bad: not one of this owner's computers\n";
         const std::string r = mtcard::revoke_make(dir_owner, k, dir_unix_s());
         if (!dir_my_owner().empty() && dir_my_owner() == std::string((const char *) dir_owner.pk, 32)) dir_revoke_take(r); else { dir_revokes.push_back(r); dir_own_save_list("revokes", dir_revokes); }
+        odv_ev_due = true;
         for (auto & sp : sessions) if (sp->dk == 0 && sp->up && !sp->keys_only) dir_own_list_to(*sp, OWN_REV);   // (v9.8j: never a keys-only session, 3b.8)
         return "ok\n";
+    }
+    if (getenv("MTL_TEST") && w.size() == 5 && w[1] == "owner" && w[2] == "test-frame") {   // a test switch (named, 3b.9's OD7-OD9 and OD12): a directory datagram of that type and body over every session that is up and not keys-only
+        std::string ty(1, '\0'), v; if (!mtid::unhex(w[3], (uint8_t *) &ty[0], 1)) return "bad: the type as 2 hex characters\n";
+        if (w[4] != "-") { v.assign(w[4].size() / 2, '\0'); if (w[4].size() % 2 || !mtid::unhex(w[4], (uint8_t *) &v[0], v.size())) return "bad: the body as lower-case hex, - for none\n"; }
+        int n = 0; for (auto & sp : sessions) if (sp->up && !sp->keys_only && !sp->dc_closing && dc_dgram_ok(*sp, 1)) { dir_own_send(*sp, (uint8_t) ty[0], v); n++; }
+        return "ok " + std::to_string(n) + "\n";
     }
     if (getenv("MTL_TEST") && w.size() == 4 && w[1] == "owner" && w[2] == "ask") {   // a test switch (named): this head asks that member again at once (OW5's 20 questions)
         std::string k(32, '\0'); if (!mtid::unhex(w[3], (uint8_t *) &k[0], 32)) return "bad: a key is 64 lower-case hex characters\n";
@@ -7260,9 +7376,38 @@ static std::string dir_own_control(const std::vector<std::string> & w) {
         for (auto & x : dir_succeeds) if (x == v[0]) return "ok (held already)\n";
         dir_succeeds.push_back(v[0]); dir_own_save_list("succeeds", dir_succeeds); return "ok\n";
     }
+    if (w.size() == 3 && w[1] == "owner" && w[2] == "devices") {   // v9.8m (3b.9): the engine alone is told (ODV-I6): one line a held record, then ok N
+        if (!dir_key_ok || odv_owner().empty()) return "ok 0\n";
+        std::string o; const std::string self = odv_self(); const double t = now(); uint64_t f = 0; size_t n = 0;
+        if (odv_rev(self, &f)) o += "REVOKED from=" + std::to_string((unsigned long long) f) + "\n";
+        for (auto & kv : odv_recs) { const mtcard::DevRec & r = kv.second.r; const bool me = kv.first == self; uint64_t rf = 0; const bool rv = odv_rev(kv.first, &rf);
+            auto p = odv_peers.find(kv.first); const bool have = p != odv_peers.end(); const bool up = me || (have && p->second.up);
+            const long long seen = me ? 0 : !have || p->second.t_seen < -1e17 ? -1 : (long long) (t - p->second.t_seen);
+            const std::string st = me ? odv_stat : have && p->second.stat_have ? p->second.stat : std::string();
+            o += "DEVICE " + dir_hexs(kv.first) + " seq=" + std::to_string(r.seq) + " since=" + std::to_string((unsigned long long) r.since) + " home=" + ((r.flags & mtcard::DEVREC_HOME) ? "1" : "0") + " self=" + (me ? "1" : "0")
+               + " revoked=" + (rv ? std::to_string((unsigned long long) rf) : std::string("0")) + " gone=" + (odv_gones.count(kv.first) ? "1" : "0") + " up=" + (up ? "1" : "0") + " seen=" + std::to_string(seen)
+               + " name=" + odv_pct(r.name) + " system=" + odv_pct(r.system) + " stat=" + (st.empty() ? std::string("-") : dir_hexs(st)) + "\n"; n++; }
+        return o + "ok " + std::to_string(n) + "\n";
+    }
+    if (w.size() >= 3 && w[1] == "owner" && w[2] == "name") {   // v9.8m (3b.9 rule 1): the owner's node signs a new name (the program's rename; the home's own name at its engine's first start)
+        if (!dir_owner_ok) return "bad: this node runs without --owner-key\n";
+        if (w.size() != 6) return "bad: dir owner name KEYHEX NAME SYSTEM (each percent-encoded, - for empty)\n";
+        std::string k(32, '\0'), nm, sy; if (!mtid::unhex(w[3], (uint8_t *) &k[0], 32)) return "bad: a key is 64 lower-case hex characters\n";
+        if (!odv_recs.count(k)) return "bad: not one of this owner's computers\n";
+        if (odv_rev(k)) return "bad: a removed computer is not renamed\n";
+        if (!odv_unpct(w[4], mtcard::DEVREC_NAME_MAX, nm) || !odv_unpct(w[5], mtcard::DEVREC_SYS_MAX, sy)) return "bad: NAME (64 bytes at most) and SYSTEM (32) percent-encoded UTF-8, no control byte, - for empty\n";
+        return odv_make(k, &nm, &sy) ? "ok\n" : "bad: the record was not made\n";
+    }
+    if (w.size() == 3 && w[1] == "owner" && w[2] == "look") { odv_t_look = now(); return "ok\n"; }   // v9.8m (3b.9 rule 3): the program is looking: the meetings' short periods for 600 s
+    if (w.size() == 4 && w[1] == "owner" && w[2] == "stat") {   // v9.8m (3b.9 rule 7): the engine's own words for the owner's other computers, opaque here, in memory only
+        std::string v; if (w[3] != "-") { if (w[3].size() % 2 || w[3].size() > 2 * ODV_STAT_MAX) return w[3].size() > 2 * ODV_STAT_MAX ? "bad: over 512 bytes\n" : "bad: the bytes as lower-case hex, - for none\n";
+            v.assign(w[3].size() / 2, '\0'); if (!mtid::unhex(w[3], (uint8_t *) &v[0], v.size())) return "bad: the bytes as lower-case hex, - for none\n"; }
+        if (odv_stat_seq == 0 || v != odv_stat) { odv_stat = v; odv_stat_seq = odv_stat_seq ? odv_stat_seq + 1 : std::max<uint32_t>(1, (uint32_t) dir_unix_s()); }   // (as built: the first seq is the clock's, so a restarted node's words are newer than the ones the others hold)
+        return "ok\n";
+    }
     if (w.size() == 3 && w[1] == "owner" && w[2] == "status") {
-        char b[400]; snprintf(b, sizeof b, "OWNER paired=%s owner_node=%s devices=%zu revokes=%zu succeeds=%zu asked=%llu own=%llu not=%llu answered=%llu decoys=%llu shown=%d held=%llu\n", dir_my_owner().empty() ? "no" : hex_of((const uint8_t *) dir_my_owner().data(), 8).c_str(),
-                 dir_owner_ok ? "yes" : "no", dir_owner_devices.size(), dir_revokes.size(), dir_succeeds.size(), (unsigned long long) dir_n_ownq, (unsigned long long) dir_n_own_yes, (unsigned long long) dir_n_own_no, (unsigned long long) dir_n_ownp, (unsigned long long) dir_n_decoy, dir_show_owner ? 1 : 0, (unsigned long long) dir_n_ownq_held);   // (round 437: held=)
+        char b[640]; snprintf(b, sizeof b, "OWNER paired=%s owner_node=%s devices=%zu revokes=%zu succeeds=%zu asked=%llu own=%llu not=%llu answered=%llu decoys=%llu shown=%d held=%llu devrecs=%zu gones=%zu met=%llu sum_out=%llu sum_in=%llu o_bad=%llu\n", dir_my_owner().empty() ? "no" : hex_of((const uint8_t *) dir_my_owner().data(), 8).c_str(),
+                 dir_owner_ok ? "yes" : "no", dir_owner_devices.size(), dir_revokes.size(), dir_succeeds.size(), (unsigned long long) dir_n_ownq, (unsigned long long) dir_n_own_yes, (unsigned long long) dir_n_own_no, (unsigned long long) dir_n_ownp, (unsigned long long) dir_n_decoy, dir_show_owner ? 1 : 0, (unsigned long long) dir_n_ownq_held, odv_recs.size(), odv_gones.size(), (unsigned long long) odv_n_met, (unsigned long long) odv_n_sum_out, (unsigned long long) odv_n_sum_in, (unsigned long long) odv_n_bad);   // (round 437: held=; v9.8m, 3b.9: devrecs= to o_bad=)
         return b;
     }
     return std::string();
@@ -7934,11 +8079,34 @@ static std::vector<uint32_t> fr_days(uint64_t un) {   // the record's days: toda
     if (sec < (uint64_t) FR_EDGE_S) v.push_back(d - 1); if (sec >= 86400 - (uint64_t) FR_EDGE_S) v.push_back(d + 1); return v;
 }
 static int fr_core_room(size_t friends) { return 512 - (int) friends; }
+// v9.8m (directory-spec 3b.9): one owner's computers use this path among themselves whatever their offer and wants. An own key: a
+// held DEVREC of this device's owner names it, no held REVOKE names it, and the friends file holds it (FR-I1 stays: the records
+// make no key trusted, ODV-I10); on a device that is paired and not removed itself. A key to tell: a held REVOKE of our owner
+// names it, no GONE of it is held, and the REVOKE is under 30 days old; it stays untrusted and is met to say that one thing
+static bool odv_own_key(const std::string & k) { return fr_on && odv_live() && k != odv_self() && odv_recs.count(k) > 0 && !odv_rev(k) && fr_keys.count(k) > 0; }
+static bool odv_tell_key(const std::string & k) { uint64_t f = 0; return fr_on && odv_live() && k != odv_self() && odv_rev(k, &f) && !odv_gones.count(k) && dir_unix_s() < f + ODV_TELL_S; }
+static bool odv_handles(const std::string & k) { return odv_own_key(k) || odv_tell_key(k); }
+static std::set<std::string> odv_keys_own, odv_keys_tell;   // as of the last look (every 0.5 s)
+static bool odv_sets() {   // true when either set changed
+    std::set<std::string> o, tl; if (fr_on && odv_live()) { for (auto & kv : odv_recs) if (odv_own_key(kv.first)) o.insert(kv.first); odv_rev(std::string()); for (auto & kv : odv_revd) if (odv_tell_key(kv.first)) tl.insert(kv.first); }
+    if (o == odv_keys_own && tl == odv_keys_tell) return false; odv_keys_own.swap(o); odv_keys_tell.swap(tl); return true;
+}
+static bool odv_part_on() { return fr_on && dir_on && dir_key_ok && !(odv_keys_own.empty() && odv_keys_tell.empty()); }   // rule 3: replaces FR-I7's last clause for one owner's own computers only
+static bool odv_looking(double t) { return t - odv_t_look < ODV_LOOK_S; }
+static double odv_meet_s(double t) { return odv_looking(t) ? ODV_LOOK_MEET_S : ODV_MEET_S; }
+static void odv_hello(Session & s, const std::string & k, bool tell, double t);   // (below)
 // ---- the file (mt-block's friends_look: its time and size, looked at every 0.5 s)
+static void fr_handle();
 static void fr_set(const std::set<std::string> & hx) {
     const std::string own = dir_key_ok ? std::string((const char *) dir_key.pk, 32) : std::string();
     fr_keys.clear(); for (auto & h : hx) { std::string k(32, '\0'); if (!mtid::unhex(h, (uint8_t *) &k[0], 32) || k == own) continue; fr_keys.insert(k); }
-    std::vector<std::pair<std::string, std::string>> ord; for (auto & k : fr_keys) ord.push_back({ dirmeet::b2b("DNILE-FRIEND-ORD1" + own + k, 16), k }); std::sort(ord.begin(), ord.end());
+    odv_sets();   // v9.8m (3b.9): the own keys follow the file (requirement 3 of an own session)
+    fr_handle();
+}
+static void fr_handle() {   // v9.8m (3b.9): which keys are handled: one owner's own computers first, then the removed ones to tell, then friends by 10.11's order (with no own computer: 10.11's order exactly)
+    const std::string own = dir_key_ok ? std::string((const char *) dir_key.pk, 32) : std::string();
+    std::set<std::string> all = fr_keys; for (auto & k : odv_keys_tell) all.insert(k);
+    std::vector<std::pair<std::string, std::string>> ord; for (auto & k : all) ord.push_back({ std::string(1, odv_keys_own.count(k) ? '\0' : odv_keys_tell.count(k) ? '\1' : '\2') + dirmeet::b2b("DNILE-FRIEND-ORD1" + own + k, 16), k }); std::sort(ord.begin(), ord.end());
     std::set<std::string> handled; for (size_t i = 0; i < ord.size() && i < FR_MAX; i++) handled.insert(ord[i].second);
     { static bool said = false; if (ord.size() > FR_MAX && !said) { said = true; tlog("FRIENDS: more than 64 trusted keys: the first 64 by our order are handled (directory-spec 10.11)\n"); fflush(stdout); } }
     for (auto it = fr_peers.begin(); it != fr_peers.end();) { if (!handled.count(it->first)) { crypto_wipe(it->second.S, 32); it = fr_peers.erase(it); } else ++it; }
@@ -7997,9 +8165,13 @@ static void fr_in(Session & s, const std::string & b) {   // FHELLO and FCARD (t
         double & hin = fr_hin_t[&s]; if (t - hin < 1.0) { fr_n_hello_bad++; return; } hin = t;   // at most one a second a session
         if (fr_hin_t.size() > 4096) fr_hin_t.clear();
         const std::string k = fr_hello_check(b, link, std::string((const char *) my_pk, 32));
-        if (k.empty() || !fr_keys.count(k)) { fr_n_hello_bad++; return; }   // a stranger, a bad signature: silence (as v9.6l, PRV-I6)
-        fr_n_hello_in++; FrMark & m = fr_marks[&s]; if (m.t_up != s.t_up) { m = FrMark(); m.t_up = s.t_up; } m.key = k;
+        const bool tell = !k.empty() && odv_tell_key(k);   // v9.8m (3b.9 rule 6): a removed computer of our owner, not told yet
+        if (k.empty() || (!fr_keys.count(k) && !tell)) { fr_n_hello_bad++; return; }   // a stranger, a bad signature: silence (as v9.6l, PRV-I6)
+        fr_n_hello_in++;
+        if (tell) { odv_hello(s, k, true, t); return; }   // (a session to tell: no mark, no FCARD, no sync: the key is not trusted, ODV-I10)
+        FrMark & m = fr_marks[&s]; if (m.t_up != s.t_up) { m = FrMark(); m.t_up = s.t_up; } m.key = k;
         if (!pv_pub && t - m.t_ans >= 1.0) { m.t_ans = t; fr_send_cards(s); }   // a PRIVATE device's cards to its trusted key (FR-I3: only here)
+        if (odv_own_key(k)) odv_hello(s, k, false, t);   // v9.8m (3b.9 rule 3): one of our owner's computers: a meeting
         return;
     }
     if (b.size() < 11) { fr_n_card_bad++; return; }
@@ -8054,6 +8226,7 @@ static void fr_got(FrPeer & p, double t) {   // a get done: its record taken whe
     if (!done && !took && !waits) return;   // round 390: a copy that does not open or check: the lookup read again at its end
     p.get_id = 0; if (took) p.t_life = t;   // round 390 (10.12a (l)): a newer record taken is a sign of life
     p.misses = took ? 0 : std::min(p.misses + 1, 4); p.t_get = t + fr_period(p.misses, took, t - p.t_life, fr_life_scale());
+    if (!took && !fr_part_on() && odv_handles(p.key)) p.t_get = t + odv_period(p.misses, t - odv_peers[p.key].t_gets0, odv_looking(t));   // v9.8m (3b.9 rule 3): an own computer's gets by its own periods
 }
 static void fr_tick(double t) {
     static double t_next = 0; if (!fr_on || t < t_next) return; t_next = t + 0.5;
@@ -8072,12 +8245,15 @@ static void fr_tick(double t) {
         tlog("FRIENDS: a trusted device's card of %u-%u left the view (%s)\n", (unsigned) mtcard::get(blk, 16, 2), (unsigned) mtcard::get(blk, 18, 2), why); fflush(stdout);
         if (dv != dir_view.end() && !dir_vk_held(vk)) dir_view.erase(dv);
     }
-    { static bool was = false; const bool on = fr_part_on(); if (on && !was) for (auto & kv : fr_peers) kv.second.t_life = t; was = on; }   // round 390 (10.12a (l)): the part's start is a sign of life
-    if (!fr_part_on()) return;
+    if (odv_sets()) fr_handle();   // v9.8m (3b.9): the own computers and the removed ones to tell, as the records, the REVOKEs, the GONEs and the file say now
+    const bool part = fr_part_on(), opart = odv_part_on();   // (opart: the part runs for one owner's own computers alone, whatever the offer and wants: rule 3)
+    { static bool was = false; const bool on = part || opart; if (on && !was) for (auto & kv : fr_peers) kv.second.t_life = t; was = on; }   // round 390 (10.12a (l)): the part's start is a sign of life
+    if (!part && !opart) return;
     fr_contact_tick(t);
     for (auto & kv : fr_peers) { FrPeer & p = kv.second; if (!p.link.empty() && fr_sess(p.link, true)) p.t_life = t; }   // round 390: a session with its link key up is a sign of life
     const uint64_t un = dir_unix_s(); const std::vector<uint32_t> days = fr_days(un); const std::string own((const char *) dir_key.pk, 32);
-    for (auto & kv : fr_peers) { FrPeer & p = kv.second; if (!fr_secret(p)) continue;
+    for (auto & kv : fr_peers) { FrPeer & p = kv.second; const bool oh = odv_handles(p.key); if (!part && !oh) continue;   // (v9.8m: a friend of another owner gets nothing of this while 10.11's own rule is off)
+        if (!fr_secret(p)) continue;
         if (p.get_id) fr_got(p, t);
         if (p.put_id) { bool pd = false; std::string pgv; int64_t pgs = -1; int pan = 0; const bool pex = gb_op_view(p.put_id, pd, pgv, pgs, pan); if (!pex || pd) {   // round 392: its own lookup, or the go-between's answer   // a put that reached no node (the DHT not ready yet): that day's put again, 5 and then 10 s apart (round 385's run 1: it waited for the next contact card or 10 minutes)
             const bool none = pex && pan == 0; p.put_id = 0;
@@ -8094,12 +8270,29 @@ static void fr_tick(double t) {
                     if (r != DC_DEFER && r.compare(0, 2, "ok") != 0) { tlog("FRIENDS: the dial of a trusted device's contact: %s", r.c_str()); fflush(stdout); } } }
             else p.contact.clear();   // (its time ran out: the next record)
         }
+        if (oh) {   // v9.8m (3b.9 rule 3): an own computer (or a removed one to tell) is met whatever this device wants: a meeting due 300 s after its last sign of life (30 s while the program looks); the lower key dials at once, the higher 10 s later
+            OdvPeer & op = odv_peers[p.key]; const bool need = p.contact.empty() || t - p.t_took >= FR_CONTACT_S;   // (a contact taken under 30 minutes ago is dialled without a new get)
+            if (!need) op.t_gets0 = -1e18; else if (op.t_gets0 < -1e17) { op.t_gets0 = t; if (!part) { p.misses = 0; if (p.t_get > t) p.t_get = t; } }
+            if (!p.contact.empty() && !fr_sess(p.link, false) && t - p.t_dial >= FR_DIAL_GAP) {
+                const double due = op.t_seen < -1e17 ? -1e18 : op.t_seen + odv_meet_s(t); const bool low = own < p.key;
+                if (op.fails >= 3) { p.contact.clear(); op.fails = 0; }   // a dial that failed three times drops it: the gets begin again
+                else if (t >= due + (low ? 0.0 : FR_DIAL_LATE) && (low || t - p.t_took >= FR_DIAL_LATE)) {
+                    mtcard::Card c; if (mtcard::parse(p.contact, c).empty() && (double) un < (double) mtcard::get(mtcard::fld(c, mtcard::F_TIME), 0, 8) + (double) mtcard::get(mtcard::fld(c, mtcard::F_TIME), 8, 4)) {
+                        const std::string mine = dir_own_card(); p.t_dial = t; op.fails++;
+                        if (!mine.empty()) { dc_wait_last = -1; const std::string r = dc_dial_go(c, mine, 0, true, false, nullptr); dc_wait_last = -1; fr_n_dial++;
+                            if (r != DC_DEFER && r.compare(0, 2, "ok") != 0) { tlog("FRIENDS: the dial of an own computer's contact: %s", r.c_str()); fflush(stdout); } } }
+                    else p.contact.clear();
+                }
+            }
+        }
     }
     // one DHT operation every 0.5 s at most, puts and gets in turn when both wait (a get due: none while a session with its link key is up)
     if (dht_on && t >= fr_t_op) {
         static bool last_put = false; FrPeer * pw = nullptr, * pg = nullptr;
         for (auto & kv : fr_peers) { FrPeer & p = kv.second; if (p.s_st == 1 && !p.put_days.empty() && !p.put_id && t >= p.t_put_next) { pw = &p; break; } }
-        for (auto & kv : fr_peers) { FrPeer & p = kv.second; if (p.s_st != 1 || p.get_id || t < p.t_get) continue; if (!p.link.empty() && fr_sess(p.link, true)) continue; pg = &p; break; }
+        for (auto & kv : fr_peers) { FrPeer & p = kv.second; if (p.s_st != 1 || p.get_id || t < p.t_get) continue; if (!p.link.empty() && fr_sess(p.link, true)) continue;
+            if (!part && (!odv_handles(p.key) || odv_peers[p.key].t_gets0 < -1e17)) continue;   // v9.8m (3b.9 rule 3): with 10.11's own rule off, an own computer's gets alone, and only while its contact is missing or over 30 minutes old
+            pg = &p; break; }
         const bool put = pw && (!pg || !last_put); FrPeer * pp = put ? pw : pg; if (pp) last_put = put;
         if (pp && put) {
             const uint32_t d = pp->put_days.back(); pp->put_days.pop_back(); pp->put_day = d; const FrRec r = fr_rec_keys(pp->S, own, d); const int64_t seq = fr_seq_next(); const std::string v = fr_rec_seal(r, seq, pp->put_contact);
@@ -8112,10 +8305,10 @@ static void fr_tick(double t) {
         }
     }
     // FHELLO: at once on a friends' session and every period (a trusted key's last record's link key, or a link partner by key's)
-    std::map<std::string, bool> links; for (auto & kv : fr_peers) if (!kv.second.link.empty()) links[kv.second.link] = true;
+    std::map<std::string, bool> links; for (auto & kv : fr_peers) if (!kv.second.link.empty() && (part || odv_handles(kv.first))) links[kv.second.link] = true;   // (v9.8m: with 10.11's own rule off, the own computers' sessions alone)
     for (auto & sp : sessions) { Session & s = *sp; if (s.dc_closing || !s.up || !dc_dgram_ok(s, 1)) continue; const std::string l = dc_link_of(s); if (l.size() != 32) continue;
-        if (!links.count(l) && !(s.dk == 0 && s.seek)) continue;
-        auto & sd = fr_said[sp.get()]; if (sd.first == s.t_up && t - sd.second < fr_hello_s()) continue;
+        if (!links.count(l) && !(part && s.dk == 0 && s.seek)) continue;
+        auto & sd = fr_said[sp.get()]; if (sd.first == s.t_up && (!part || t - sd.second < fr_hello_s())) continue;   // (v9.8m, 3b.9 rule 3: with 10.11's own rule off, once a session: the short contact then closes by itself when idle, DC-I4)
         uint8_t nn[16]; os_random(nn, 16); const std::string m = fr_hello_make(dir_key.sk, dir_key.pk, std::string((const char *) nn, 16), std::string((const char *) my_pk, 32), l);
         if (s.send_dgram(1, m.data(), m.size())) { fr_n_hello_out++; if (s.dk) s.dc_t_used = t; } sd = { s.t_up, t }; }
 }
@@ -8126,6 +8319,148 @@ static std::string fr_status() {
                           fr_file.empty() ? "off" : "on", fr_keys.size(), fr_peers.size(), fr_skipped, fr_bad ? 1 : 0, fr_part_on() ? 1 : 0, (unsigned long long) fr_n_put, (unsigned long long) fr_n_get, (unsigned long long) fr_n_found, (unsigned long long) fr_n_dial,
                           (unsigned long long) fr_n_hello_out, (unsigned long long) fr_n_hello_in, (unsigned long long) fr_n_hello_bad, marked, (unsigned long long) fr_n_card_out, (unsigned long long) fr_n_card_in, (unsigned long long) fr_n_card_bad, fr_view.size(), slow, (unsigned long long) fr_n_early);
     return b;
+}
+// ======== v9.8m (docs\directory-spec.md 3b.9; round 955): the meetings of one owner's computers, over the friends' sessions.
+// An own session: a session whose FHELLO checked under an own key (above). It carries OWN_SUM (what each side holds, as two
+// hashes), OWND_ASK and its answer (every held DEVREC, 4 a frame, then every held GONE), OWN_STAT (the engine's words) and 3b.2's
+// OWNL_ASK and OWNL. A session to tell: its FHELLO checked under a removed computer's key; it carries that computer's REVOKE (at
+// the FHELLO and once a second, 10 times at most) and the OWN_GONE that answers it, nothing else. Every other session: dropped and
+// counted (o_bad), nothing answered (ODV-I5, PRV-I6)
+struct OdvSess { double t_up = 0, t_meet = 0; std::string key, sum_out; bool asked = false, echoed = false; uint32_t stat_out = 0; double t_asked_in = -1e18; };
+static std::map<const void *, OdvSess> odv_sess;   // the own sessions (a session's address, checked against its t_up)
+struct OdvTell { double t_up = 0, t_last = -1e18; std::string key; int n = 0; };
+static std::map<const void *, OdvTell> odv_tells;   // the sessions to tell
+static void odv_seen(const std::string & k, double t) { OdvPeer & p = odv_peers[k]; p.t_seen = t; p.fails = 0; auto f = fr_peers.find(k); if (f != fr_peers.end()) f->second.t_life = t; }   // a sign of life: an FHELLO that checked, or a frame of this section taken over its own session
+static void odv_sum_to(Session & s, OdvSess & o) { o.sum_out = odv_devs() + mtcard::revokes_hash(dir_revokes); dir_own_send(s, OWN_SUM, o.sum_out); odv_n_sum_out++; }
+static void odv_stat_to(Session & s, OdvSess & o) { std::string b; put32le(b, odv_stat_seq); b += odv_stat; dir_own_send(s, OWN_STAT, b); o.stat_out = odv_stat_seq; }
+static void odv_meet(Session & s, OdvSess & o, double t) { o.asked = o.echoed = false; o.t_meet = t; odv_sum_to(s, o); if (odv_stat_seq) odv_stat_to(s, o); }   // what a meeting says first: OWN_SUM, and OWN_STAT when there is one
+static void odv_tell_send(Session & s, OdvTell & x, double t) {   // the removed computer's REVOKE alone (0x56, one REVOKE)
+    auto it = odv_revd.find(x.key); if (it == odv_revd.end()) return; dir_own_send(s, OWN_REV, std::string(1, '\x01') + it->second.raw); x.n++; x.t_last = t;
+}
+static void odv_hello(Session & s, const std::string & k, bool tell, double t) {   // an FHELLO that checked under an own key, or under a key to tell (fr_in)
+    { auto & sd = fr_said[&s]; if (sd.first != s.t_up && dc_link_of(s).size() == 32) {   // FHELLO both ways: the dialled side may hold no record of the dialler, so it answers the FHELLO it took
+        uint8_t nn[16]; os_random(nn, 16); const std::string m = fr_hello_make(dir_key.sk, dir_key.pk, std::string((const char *) nn, 16), std::string((const char *) my_pk, 32), dc_link_of(s));
+        if (s.send_dgram(1, m.data(), m.size())) { fr_n_hello_out++; if (s.dk) s.dc_t_used = t; } sd = { s.t_up, t }; } }
+    odv_seen(k, t);
+    if (tell) { OdvTell & x = odv_tells[&s]; if (x.t_up != s.t_up || x.key != k) { x = OdvTell(); x.t_up = s.t_up; x.key = k; } if (x.n < ODV_TELL_MAX) odv_tell_send(s, x, t); return; }
+    OdvSess & o = odv_sess[&s]; if (o.t_up == s.t_up && o.key == k) return;   // (a later FHELLO of a lasting session: a sign of life; its next meeting is odv_tick's)
+    o = OdvSess(); o.t_up = s.t_up; o.key = k; odv_n_met++; odv_meet(s, o, t);
+}
+static void odv_gone_answer(Session & s, const std::string & revoke) {   // rule 6: the removed computer answers each copy of its own REVOKE, over a session whose FHELLO proved a computer its records name (ODV-I5)
+    std::string o, d; uint64_t f = 0; if (!dir_key_ok || !mtcard::revoke_check(revoke, o, d, f).empty() || d != odv_self() || o.empty() || o != odv_owner()) return;
+    auto m = fr_marks.find(&s); if (m == fr_marks.end() || m->second.t_up != s.t_up || !odv_recs.count(m->second.key)) return;
+    dir_own_send(s, OWN_GONE, mtcard::gone_make(dir_key, revoke));
+}
+static void odv_in(Session & s, uint8_t ty, const std::string & body) {   // 0x62-0x66 from a session that is not keys-only
+    const double t = now(); std::string key; bool own = false, tell = false;
+    { auto m = fr_marks.find(&s); if (m != fr_marks.end() && m->second.t_up == s.t_up && odv_own_key(m->second.key)) { own = true; key = m->second.key; } }
+    if (!own) { auto x = odv_tells.find(&s); if (x != odv_tells.end() && x->second.t_up == s.t_up) { tell = true; key = x->second.key; } }
+    if (ty == OWN_GONE) {
+        if ((!own && !tell) || body.size() != mtcard::GONE_B || (tell && body.compare(37, 32, key) != 0)) { odv_n_bad++; return; }
+        if (odv_gone_take(body) < 0) { odv_n_bad++; return; }   // (its REVOKE not held, or not signed by the device it names)
+        if (own) odv_seen(key, t); return;
+    }
+    if (!own) { odv_n_bad++; return; }   // a stranger, a friend of another owner, a removed computer: dropped, counted, nothing answered: it learns no name, record or count
+    OdvSess & o = odv_sess[&s]; if (o.t_up != s.t_up || o.key != key) { o = OdvSess(); o.t_up = s.t_up; o.key = key; o.t_meet = t; }
+    switch (ty) {
+    case OWN_SUM: {
+        if (body.size() != 32) { odv_n_bad++; return; } odv_n_sum_in++; odv_seen(key, t);
+        const std::string mine = odv_devs() + mtcard::revokes_hash(dir_revokes); if (body == mine) return;
+        if (body.compare(16, 16, mine, 16, 16) != 0) dir_own_send(s, OWN_LASK, std::string());   // its REVOKEs differ: 3b.2's list (asked first: a GONE is kept only once its REVOKE is held)
+        if (body.compare(0, 16, mine, 0, 16) != 0 && !o.asked) { o.asked = true; dir_own_send(s, OWND_ASK, std::string()); }   // its records differ: asked, once a meeting (ODV-I9)
+        if (!o.echoed) { o.echoed = true; odv_sum_to(s, o); }   // (as built: ours once more, so that the other side asks too when its own first OWN_SUM came before our FHELLO was checked)
+        return;
+    }
+    case OWND_ASK: {
+        if (!body.empty()) { odv_n_bad++; return; } odv_seen(key, t); if (t - o.t_asked_in < 1.0) return; o.t_asked_in = t;   // (answered once a second a session at most)
+        std::string f; int n = 0;
+        for (auto & kv : odv_recs) { f.push_back((char) kv.second.raw.size()); f += kv.second.raw; if (++n == 4) { dir_own_send(s, OWND, std::string(1, (char) n) + f); f.clear(); n = 0; } }
+        if (n) dir_own_send(s, OWND, std::string(1, (char) n) + f);
+        for (auto & kv : odv_gones) dir_own_send(s, OWN_GONE, kv.second);
+        return;
+    }
+    case OWND: {
+        if (body.empty()) { odv_n_bad++; return; } const size_t n = (uint8_t) body[0]; if (n < 1 || n > 4) { odv_n_bad++; return; }
+        std::vector<std::string> recs; size_t p = 1; for (size_t i = 0; i < n; i++) { if (p >= body.size()) { odv_n_bad++; return; } const size_t l = (uint8_t) body[p]; if (p + 1 + l > body.size()) { odv_n_bad++; return; } recs.push_back(body.substr(p + 1, l)); p += 1 + l; }
+        if (p != body.size()) { odv_n_bad++; return; }
+        odv_seen(key, t); for (auto & r : recs) if (odv_take(r) < 0) odv_n_bad++;   // (another owner's, a bad signature, a bad form: that record dropped and counted)
+        return;
+    }
+    case OWN_STAT: {
+        if (body.size() < 4 || body.size() > 4 + ODV_STAT_MAX) { odv_n_bad++; return; } odv_seen(key, t);
+        const uint32_t seq = (uint32_t) mtcard::get(body, 0, 4); OdvPeer & p = odv_peers[key]; if (p.stat_have && seq <= p.stat_seq) return;   // (not higher than the one held: dropped; the same comes at every meeting)
+        p.stat_have = true; p.stat_seq = seq; p.stat = body.substr(4); odv_ev_due = true; return;
+    }
+    default: odv_n_bad++; return;
+    }
+}
+static void odv_tick(double t) {   // every 0.5 s: the own sessions' meetings, the sessions to tell, which computers are on, the `devices` event (once a second at most)
+    static double t_next = 0; if (t < t_next) return; t_next = t + 0.5;
+    for (auto it = odv_sess.begin(); it != odv_sess.end();) { if (!fr_live(it->first, it->second.t_up)) it = odv_sess.erase(it); else ++it; }
+    for (auto it = odv_tells.begin(); it != odv_tells.end();) { if (!fr_live(it->first, it->second.t_up)) it = odv_tells.erase(it); else ++it; }
+    std::set<std::string> upk;
+    if (fr_on && !fr_marks.empty()) for (auto & sp : sessions) { Session & s = *sp; auto m = fr_marks.find(sp.get()); if (m == fr_marks.end() || m->second.t_up != s.t_up || !s.up || s.dc_closing) continue; const std::string k = m->second.key;
+        if (odv_tell_key(k)) {   // rule 5: a REVOKE of it is held now: its own session becomes a session to tell (ODV-I7)
+            OdvTell & x = odv_tells[sp.get()]; if (x.t_up != s.t_up || x.key != k) { x = OdvTell(); x.t_up = s.t_up; x.key = k; } odv_sess.erase(sp.get()); fr_marks.erase(m); continue; }
+        if (!odv_own_key(k)) { odv_sess.erase(sp.get()); continue; }
+        OdvSess & o = odv_sess[sp.get()]; const bool fresh = o.t_up != s.t_up || o.key != k; if (fresh) { o = OdvSess(); o.t_up = s.t_up; o.key = k; }
+        upk.insert(k);
+        if (fresh || t - o.t_meet >= odv_meet_s(t)) { if (fresh) odv_n_met++; odv_meet(s, o, t); continue; }   // a meeting due over a session that is up (a head's or a private device's lasting one): said again
+        if (o.sum_out != odv_devs() + mtcard::revokes_hash(dir_revokes)) odv_sum_to(s, o);   // OWN_SUM again whenever our lists change while the session is up
+        if (odv_stat_seq && o.stat_out != odv_stat_seq) odv_stat_to(s, o);   // and the engine's words when they change
+    }
+    for (auto & sp : sessions) { auto x = odv_tells.find(sp.get()); if (x == odv_tells.end() || x->second.t_up != sp->t_up || !sp->up || sp->dc_closing) continue;
+        if (odv_tell_key(x->second.key) && x->second.n < ODV_TELL_MAX && t - x->second.t_last >= 1.0) odv_tell_send(*sp, x->second, t); }   // once a second until its GONE, 10 times a session at most
+    const std::string self = odv_self(); const double thr = odv_looking(t) ? ODV_LOOK_SEEN_S : ODV_SEEN_S;
+    for (auto & kv : odv_recs) { if (kv.first == self) continue; auto pi = odv_peers.find(kv.first); const bool up = upk.count(kv.first) > 0; if (pi == odv_peers.end() && !up) continue;
+        OdvPeer & p = odv_peers[kv.first]; const bool fresh = up || (p.t_seen > -1e17 && t - p.t_seen <= thr);
+        if (up != p.up || fresh != p.fresh) { p.up = up; p.fresh = fresh; odv_ev_due = true; } }   // rule 4: a computer's `up` changed, or its `seen` crossed the line
+    if (odv_ev_due && t - odv_t_ev >= 1.0) { odv_ev_due = false; odv_t_ev = t; ev_emit("\"ev\":\"owner\",\"what\":\"devices\""); }   // (no key and no name: the engine then asks `dir owner devices`, EV-I2)
+}
+// ---- the selftest's ODV (no socket, no file: dir_d empty): the records' form and order, `devs`, GONE, the node's own rules
+static bool odv_selftest(std::string & why) {
+    const mtid::DevKey k0 = dir_key, o0 = dir_owner; const bool ko0 = dir_key_ok, oo0 = dir_owner_ok, fo0 = fr_on; const std::string f0 = dir_my_f13, d0 = dir_d; const auto rv0 = dir_revokes; const auto fk0 = fr_keys; const auto rc0 = odv_recs; const auto gn0 = odv_gones; const bool ev0 = odv_ev_due;
+    auto done = [&](bool ok, const char * w) { dir_key = k0; dir_owner = o0; dir_key_ok = ko0; dir_owner_ok = oo0; fr_on = fo0; dir_my_f13 = f0; dir_d = d0; dir_revokes = rv0; fr_keys = fk0; odv_recs = rc0; odv_gones = gn0; odv_revd_n = (size_t) -1; odv_ev_due = ev0; if (!ok) why = w; return ok; };
+    mtid::DevKey owner, owner2, home, dev, dev2; for (mtid::DevKey * x : { &owner, &owner2, &home, &dev, &dev2 }) mtid::load_key(nullptr, *x);
+    const std::string O((const char *) owner.pk, 32), HM((const char *) home.pk, 32), DV((const char *) dev.pk, 32), D2((const char *) dev2.pk, 32); const uint64_t un = dir_unix_s();
+    dir_d.clear(); dir_revokes.clear(); odv_recs.clear(); odv_gones.clear(); odv_revd_n = (size_t) -1; fr_keys.clear();
+    // the messages (mt-card.h)
+    mtcard::DevRec r; const std::string nm = "\xd9\x84\xd8\xa7\xd8\xa8", a = mtcard::devrec_make(owner, DV, 1, un, 0, nm, "Windows 11");
+    if (a.size() != mtcard::DEVREC_MIN_B + nm.size() + 10 || !mtcard::devrec_check(a, r).empty() || r.owner != O || r.device != DV || r.seq != 1 || r.since != un || r.flags != 0 || r.name != nm || r.system != "Windows 11") return done(false, "a DEVREC made is not the DEVREC read");
+    { std::string x = a; x[90] ^= 1; if (mtcard::devrec_check(x, r).empty()) return done(false, "a DEVREC with a changed byte taken"); }
+    { std::string x = a.substr(0, a.size() - 64); x[81] = 2; if (mtcard::devrec_check(x + mtcard::own_sig(owner, "DNILE-DEVREC1", x), r).empty()) return done(false, "a DEVREC with a set flag bit other than 0 taken"); }
+    if (!mtcard::devrec_make(owner, DV, 1, un, 0, "a\nb", "").empty() || !mtcard::devrec_make(owner, DV, 1, un, 0, std::string(65, 'a'), "").empty() || mtcard::devrec_make(owner, DV, 1, un, 0, std::string(64, 'a'), std::string(32, 'b')).size() != mtcard::DEVREC_MAX_B) return done(false, "a name with a control byte or 65 bytes of name made");
+    { std::string b = "DNOD1" + O + DV; mtcard::put(b, 1, 4); mtcard::put(b, un, 8); b.push_back('\0'); b.push_back((char) 65); b += std::string(65, 'a'); b.push_back('\0'); if (mtcard::devrec_check(b + mtcard::own_sig(owner, "DNILE-DEVREC1", b), r).empty()) return done(false, "65 bytes of name taken"); }
+    if (mtcard::devs_hash({ { DV, 1 }, { HM, 1 } }, {}) != mtcard::devs_hash({ { HM, 1 }, { DV, 1 } }, {}) || mtcard::devs_hash({ { DV, 1 }, { HM, 1 } }, {}) == mtcard::devs_hash({ { DV, 2 }, { HM, 1 } }, {}) || mtcard::devs_hash({ { DV, 1 } }, {}) == mtcard::devs_hash({ { DV, 1 } }, { DV })) return done(false, "devs: equal sets in any order, another after a rename or a GONE");
+    // the node's rules: the owner's node makes, a device takes only its owner's, the newest seq wins
+    dir_owner = owner; dir_owner_ok = true; dir_key = home; dir_key_ok = true; dir_my_f13 = mtcard::owner_field(owner, home.pk);
+    if (!odv_make(HM, nullptr, nullptr) || !(odv_recs[HM].r.flags & mtcard::DEVREC_HOME) || odv_recs[HM].r.seq != 1) return done(false, "the home's own record not made with the home flag and seq 1");
+    { const std::string n1 = "lap\ttop", s1 = std::string(40, 'x'); if (!odv_make(DV, &n1, &s1) || odv_recs[DV].r.name != "lap top" || odv_recs[DV].r.system.size() != 32 || odv_recs[DV].r.flags != 0) return done(false, "a new computer's record not made (a control byte a space, the system cut at 32 bytes)"); }
+    { const uint64_t since = odv_recs[DV].r.since; const std::string n2 = "desk"; if (!odv_make(DV, &n2, nullptr) || odv_recs[DV].r.seq != 2 || odv_recs[DV].r.since != since || odv_recs[DV].r.name != "desk" || odv_recs[DV].r.system.size() != 32) return done(false, "a rename is not seq + 1 with the same since and system"); }
+    const std::string h2 = odv_devs(), dv2 = odv_recs[DV].raw, hm1 = odv_recs[HM].raw;
+    dir_owner_ok = false; dir_key = dev; odv_recs.clear(); dir_my_f13 = mtcard::owner_field(owner, dev.pk);   // a joined computer of that owner
+    if (odv_make(D2, nullptr, nullptr)) return done(false, "ODV-I2: a record made by a node without the owner key");
+    if (odv_take(a) != 1 || odv_take(a) != 0 || odv_take(dv2) != 1 || odv_take(a) != 0 || odv_recs[DV].r.name != "desk" || odv_take(hm1) != 1) return done(false, "ODV-I1: the higher seq does not replace, or the same or a lower one is not dropped");
+    if (odv_devs() != h2) return done(false, "ODV-I4: two computers holding the same records do not say the same devs");
+    if (odv_take(mtcard::devrec_make(owner2, D2, 9, un, 0, "x", "")) != -1 || odv_recs.count(D2)) return done(false, "ODV-I1: a DEVREC of another owner taken");
+    { std::string x = dv2; x[x.size() - 1] ^= 1; if (odv_take(x) != -1) return done(false, "a DEVREC with a bad signature taken"); }
+    // own keys, a removal, its GONE
+    fr_on = true; fr_keys.insert(HM);
+    if (!odv_own_key(HM) || odv_own_key(D2) || odv_own_key(DV) || odv_tell_key(HM)) return done(false, "an own key: named by a record, not removed, in the friends file, never this device itself");
+    fr_keys.clear(); if (odv_own_key(HM)) return done(false, "ODV-I10: a key the friends file does not name treated as own");
+    fr_keys.insert(HM); fr_keys.insert(D2); if (odv_own_key(D2)) return done(false, "ODV-I5: a trusted key no record names (a friend's) treated as own");
+    const std::string rvh = mtcard::revoke_make(owner, HM, un - 10), g = mtcard::gone_make(home, rvh);
+    if (odv_gone_take(g) != -1) return done(false, "a GONE whose REVOKE is not held taken");
+    dir_revokes.push_back(rvh);
+    if (odv_own_key(HM) || !odv_tell_key(HM)) return done(false, "ODV-I7: a removed computer still own, or not a key to tell, once its REVOKE is held");
+    if (odv_gone_take(mtcard::gone_make(dev2, rvh)) != -1 || odv_gone_take(g) != 1 || odv_gone_take(g) != 0 || odv_tell_key(HM) || odv_devs() == h2) return done(false, "a GONE: another device's signature refused, the device's own kept once, the key told, devs changed");
+    { dir_revokes.clear(); dir_revokes.push_back(mtcard::revoke_make(owner, HM, un - ODV_TELL_S - 5)); odv_gones.clear(); odv_revd_n = (size_t) -1; if (odv_tell_key(HM) || odv_own_key(HM)) return done(false, "a removed computer still told after 30 days"); }
+    { dir_revokes.push_back(mtcard::revoke_make(owner, DV, un)); if (odv_live() || odv_own_key(D2) || odv_tell_key(HM)) return done(false, "a removed computer treats a key as own"); }
+    // the bounds and the periods
+    if (odv_period(1, 0, false) != 5 || odv_period(2, 0, false) != 10 || odv_period(3, 0, false) != 20 || odv_period(4, 599, false) != 30 || odv_period(4, 600, false) != 300 || odv_period(4, 600, true) != 30) return done(false, "the gets' gaps: 5, 10, 20, 30 s for 10 minutes, then 300 s (30 s while the program looks)");
+    { std::string o1; if (!odv_unpct("-", 64, o1) || !o1.empty() || !odv_unpct("%D9%84ap", 64, o1) || o1 != "\xd9\x84" "ap" || odv_unpct("a%0Ab", 64, o1) || odv_unpct(std::string(65, 'a'), 64, o1) || odv_unpct("%C0%AF", 64, o1) || odv_pct("a b") != "a%20b") return done(false, "a control line's name: percent-encoded, - for empty, a control byte, 65 bytes and an overlong form refused"); }
+    if (ODV_MAX != 32 || ODV_STAT_MAX != 512 || ODV_TELL_MAX != 10 || ODV_MEET_S != 300 || ODV_SEEN_S != 660 || OWN_DEV != 0x5F || OWN_SUM != 0x62 || OWN_STAT != 0x66) return done(false, "ODV-I9: the bounds and the frames' numbers");
+    return done(true, "");
 }
 // round 390 (directory-spec 10.12a): FRP, the gets' periods (FR-I10) and the known nodes' drop (DHT-K1), every rule found broken listed
 static bool frp_selftest(std::string & why) {
@@ -8747,7 +9082,7 @@ static bool gb_selftest(std::string & why) {
 static bool dir_dgram_in(Session & s, const char * p, size_t n) {   // user 1 (DC-I5: in-process only): by the frame's swarm id; a WHO by the block it names
     if (!dir_on) return false;
     if (n < dir::HDR) { dir_n_dg_unknown++; return true; }
-    if (((uint8_t) p[0] >= OWN_ASK && (uint8_t) p[0] <= OWN_REV) || ((uint8_t) p[0] >= OWN_OFFER && (uint8_t) p[0] <= OWN_FIN)) { dir_own_in(s, std::string(p, n)); return true; }   // v9.5j (3b): the owner key's frames (v9.8j: and 3b.8's three)
+    if (((uint8_t) p[0] >= OWN_ASK && (uint8_t) p[0] <= OWN_REV) || ((uint8_t) p[0] >= OWN_OFFER && (uint8_t) p[0] <= OWN_DEV) || ((uint8_t) p[0] >= OWN_SUM && (uint8_t) p[0] <= OWN_STAT)) { dir_own_in(s, std::string(p, n)); return true; }   // v9.5j (3b): the owner key's frames (v9.8j: and 3b.8's three; v9.8m: and 3b.9's six)
     if (fr_on && ((uint8_t) p[0] == FR_HELLO || (uint8_t) p[0] == FR_CARD)) { fr_in(s, std::string(p, n)); return true; }   // v9.6m (directory-spec 10.11): the friends' frames (without --friends: unknown, as v9.6l)
     if ((uint8_t) p[0] == GB_OP) { gb_in_op(s, std::string(p, n)); return true; }   // round 392 (directory-spec 10.13): a GOP, served by a go-between, 2 from any other (PRV-I6)
     if ((uint8_t) p[0] == GB_RES) { if (gb_client) gb_in_res(s, std::string(p, n), now()); else gb_n_badres++; return true; }   // round 392: a GRES, to a client's operation
@@ -9555,7 +9890,7 @@ static std::string dir_control(const std::vector<std::string> & w) {
             if (mtcard::fld(it->second.c, mtcard::F_KEY) == k && std::to_string(mtcard::get(b, 16, 2)) == w[3] && std::to_string(mtcard::get(b, 18, 2)) == w[4]) { it = dir_view.erase(it); n++; } else ++it; }
         return n ? "ok\n" : "bad: no such card in the view\n";
     }
-    return "bad: dir want|drop MODELHEX FIRST LAST | dir invite FILE | dir relays | dir own KEYHEX | dir owner pair-ask OWNERHEX|revoke KEYHEX|succeed FILE|status | dir region next|status|drop MODELHEX FIRST LAST | dir load-ask MODELHEX FIRST LAST | dir status\n";
+    return "bad: dir want|drop MODELHEX FIRST LAST | dir invite FILE | dir relays | dir own KEYHEX | dir owner pair-ask OWNERHEX|revoke KEYHEX|succeed FILE|status|devices|name KEYHEX NAME SYSTEM|look|stat HEX | dir region next|status|drop MODELHEX FIRST LAST | dir load-ask MODELHEX FIRST LAST | dir status\n";
 }
 // ======== v9.5p (docs\directory-spec.md 14.1): D\units.txt read again within 2 s of a change; the wants and the published
 // runs resolved again (their cores let go and made), the view pruned
@@ -10563,6 +10898,12 @@ enum OSt { OS_NONE = 0, OS_UP, OS_OFFER, OS_ASK, OS_DONE, OS_FAILED };
 static bool own_on = false, os_sig_ok = false, os_hist_ok = false, hist_have = false; static int ost = OS_NONE;
 static double os_t0 = 0, os_t_up = 0, os_t_first = 0, os_t_last = -1e18;
 static std::string peer_key_s, os_dev, os_owner, os_offer, os_ask, os_sig, os_fin, hist_out, hist_in;   // (peer_key_s: `pake key`'s; hist_out H's, hist_in N's)
+static std::vector<std::string> os_devs_out; static std::map<std::string, std::string> os_devs_in; static size_t os_devs_n = 0;   // v9.8m (3b.9 rule 2): H's OWN_DEVs (the same bytes at each ask); N's, by device key, and the count H said
+static bool os_devs_ok() {   // N holds `count` records (2 at least), its own among them and one with the home flag
+    if (os_devs_n < 2 || os_devs_in.size() < os_devs_n || !os_devs_in.count(odv_self())) return false;
+    for (auto & kv : os_devs_in) if (kv.second.size() >= mtcard::DEVREC_MIN_B && ((uint8_t) kv.second[81] & mtcard::DEVREC_HOME)) return true;
+    return false;
+}
 static void wipe_s(std::string & x) { if (!x.empty()) crypto_wipe(&x[0], x.size()); x.clear(); }
 static struct OsWipe { ~OsWipe() { wipe_s(hist_out); wipe_s(hist_in); } } os_wipe_at_exit;   // (12.8 rule 8: the history's bytes wiped at the node's exit too)
 static std::string own_fin(const std::string & sig, const std::string & hist) {   // 3b.8: BLAKE2b-256("DNILE-OWNFIN1" | the OWNSIG | the OWN_HIST's body)
@@ -10770,11 +11111,15 @@ static void own_frame(Session & s, uint8_t ty, const std::string & body) {   // 
             if (ost == OS_OFFER) {   // the first: the device kept (3b.2), the answers made once (the same bytes at each ask)
                 os_dev = dev; ost = OS_ASK; os_t_first = t;
                 dir_owner_devices.insert(dev); { std::vector<std::string> v(dir_owner_devices.begin(), dir_owner_devices.end()); dir_own_save_list("devices", v); }
+                odv_make(dev, &conf_name, &conf_sys);   // v9.8m (3b.9 rule 1): the new computer's record, with the name and system the owner saw at `confirm` (paired again: seq + 1, its since kept)
+                os_devs_out.clear(); for (auto & kv : odv_recs) if (!odv_rev(kv.first)) os_devs_out.push_back(kv.second.raw);   // (rule 2: one for each computer no held REVOKE names)
                 os_sig = mtcard::owner_field(dir_owner, (const uint8_t *) dev.data()) + dir_ownrec_mine; os_fin = own_fin(os_sig, hist_out);
                 tlog("DIR: device %s.. paired to this owner in its own pairing's step (OWNSIG and the history's bytes sent; link-pake-spec 12.8)\n", hex_of((const uint8_t *) dev.data(), 8).c_str()); fflush(stdout);
                 ev_emit("\"ev\":\"owner\",\"what\":\"device_paired\",\"device\":\"" + hex_of((const uint8_t *) dev.data(), 8) + "\"");
             }
-            dir_own_send(s, OWN_SIG, os_sig); dir_own_send(s, OWN_HIST, hist_out); os_n_out += 2; return;
+            dir_own_send(s, OWN_SIG, os_sig); dir_own_send(s, OWN_HIST, hist_out); os_n_out += 2;
+            for (auto & r : os_devs_out) { dir_own_send(s, OWN_DEV, std::string(1, (char) os_devs_out.size()) + r); os_n_out++; }   // v9.8m (3b.9 rule 2): after the OWNSIG and the OWN_HIST, at each ask
+            return;
         }
         if (ty == OWN_FIN && ost == OS_ASK && body.size() == 32 && body == os_fin) { os_n_in++; tlog("PAKE: N's OWN_FIN matches what was sent: the owner's step done (OWS-I4)\n"); fflush(stdout); finish("done", ""); return; }
         os_n_bad++; return;
@@ -10788,13 +11133,18 @@ static void own_frame(Session & s, uint8_t ty, const std::string & body) {   // 
         os_ask = mtcard::ownask_make(dir_key, ow); ost = OS_ASK; dir_own_send(s, OWN_ASK, os_ask); os_n_out++; os_t_last = t; return;
     }
     if (ost != OS_ASK) { os_n_bad++; return; }
-    if (ty == OWN_SIG) {
+    if (ty == OWN_DEV) {   // v9.8m (3b.9 rule 2): taken only here, in N's step, when its record is of the offered owner
+        mtcard::DevRec r; const size_t cnt = body.empty() ? 0 : (uint8_t) body[0];
+        if (cnt < 2 || cnt > ODV_MAX || !mtcard::devrec_check(body.substr(1), r).empty() || r.owner != os_owner || (!os_devs_in.count(r.device) && os_devs_in.size() >= ODV_MAX)) { os_n_bad++; return; }
+        if (!os_devs_in.count(r.device)) os_n_in++; os_devs_in[r.device] = body.substr(1); os_devs_n = cnt;
+        if (os_sig_ok) odv_take(body.substr(1));   // (kept once this device is the offered owner's: its OWNSIG taken)
+    } else if (ty == OWN_SIG) {
         if (os_sig_ok) { if (body != os_sig) os_n_bad++; return; }
         const std::string e = dir_own_take_sig(body, os_owner);   // OWS-I2: the offered owner's, over this device's key; .owner written whole
         if (!e.empty()) {
             ev_emit("\"ev\":\"owner\",\"what\":\"pair_refused\",\"why\":" + ev_str(e)); tlog("DIR: an OWNSIG refused in the owner's step: %s\n", e.c_str()); fflush(stdout);
             finish("failed", "owner refused"); return; }
-        os_n_in++; os_sig = body; os_sig_ok = true;
+        os_n_in++; os_sig = body; os_sig_ok = true; for (auto & kv : os_devs_in) odv_take(kv.second);   // (v9.8m: the records that came before the OWNSIG)
         ev_emit("\"ev\":\"owner\",\"what\":\"paired\",\"owner\":\"" + hex_of((const uint8_t *) os_owner.data(), 8) + "\"");
         tlog("DIR: an OWNSIG taken in the owner's step: this device is paired to owner %s..\n", hex_of((const uint8_t *) os_owner.data(), 8).c_str()); fflush(stdout);
     } else if (ty == OWN_HIST) {
@@ -10802,7 +11152,7 @@ static void own_frame(Session & s, uint8_t ty, const std::string & body) {   // 
         if (body.size() > OWN_HIST_MAX) { os_n_bad++; return; }
         os_n_in++; hist_in = body; os_hist_ok = true;
     } else { os_n_bad++; return; }
-    if (os_sig_ok && os_hist_ok) {   // OWS-I4: both held: done; OWN_FIN at once, again each second (ko_tick) until the session ends
+    if (os_sig_ok && os_hist_ok && os_devs_ok()) {   // OWS-I4: both held (v9.8m, ODV-I3: and the records of every computer H holds that is not removed): done; OWN_FIN at once, again each second (ko_tick) until the session ends
         s.ko_fin = own_fin(os_sig, hist_in); s.ko_t_fin = t; dir_own_send(s, OWN_FIN, s.ko_fin); os_n_out++; hist_have = true;
         finish("done", "");
     }
@@ -10899,6 +11249,7 @@ static void reset_counts() {
     gone.clear(); waiting.clear(); ops.clear(); run_from.clear(); my_n.clear(); lim_src.clear(); lim_all.clear(); ev_last.clear(); why_word.clear(); conf_name.clear(); conf_sys.clear(); role_peer.clear();
     own_on = false; ost = OS_NONE; os_sig_ok = os_hist_ok = hist_have = false; os_t0 = os_t_up = os_t_first = 0; os_t_last = -1e18; os_n_out = os_n_in = os_n_bad = 0;   // v9.8j (12.8): the step's state; the history's bytes wiped at the next pairing's start
     wipe_s(hist_out); wipe_s(hist_in); wipe_s(os_ask); wipe_s(os_sig); wipe_s(os_fin); wipe_s(os_offer); peer_key_s.clear(); os_dev.clear(); os_owner.clear();
+    os_devs_out.clear(); os_devs_in.clear(); os_devs_n = 0;
 }
 static double life_of(bool fr) {
     if (getenv("MTL_TEST") && getenv("MTL_PAKE_LIFE_S")) { const double v = atof(getenv("MTL_PAKE_LIFE_S")); if (v >= 1 && v <= 86400) return v; }   // a test switch, named (12.5: PK7)
@@ -10950,6 +11301,7 @@ static std::string control_pk(const std::vector<std::string> & w) {   // 12.2
     if (k < w.size() && w[k] == "own") { ow = true; k++; if (k < w.size()) return "err own is the last word: no friend and no TAIL with it (link-pake-spec 12.8)\n"; }   // v9.8j (12.8 rule 1)
     if (k < w.size() && w[k] == "friend") { fr = true; k++; }
     if (ow && show && !dir_owner_ok) return "err own needs --owner-key (the owner's home device)\n";
+    if (ow && show && odv_unrevoked() >= ODV_MAX) return "err own: 32 computers already\n";   // v9.8m (3b.9 rule 1, ODV-I9): a 33rd computer refused before a code is shown
     if (ow && enter && (!dir_on || !dir_key_ok || dir_dev_key_file.empty())) return "err own needs --dir and --device-key\n";
     std::string tl; for (; k < w.size(); k++) { if (!tl.empty()) tl += " "; tl += w[k]; }
     const std::string tw = tail_check(nm, tl); if (!tw.empty()) return "err " + tw + "\n";
@@ -12678,6 +13030,8 @@ int main(int argc, char ** argv) {
             st_line("selftest: identity ID %s%s\n", idok ? "ok (3a: the weights' formula, mask and young keys, the file read back and a damaged line skipped, the trust file by key; a TWICE of two real cards taken by the node's check, two sequences refused; the day card an observer card that checks; D\\proven written and read back)" : "WRONG at ", idok ? "" : idwhy.c_str());
             std::string owwhy; const bool owok = ow_selftest(owwhy);   // v9.5j (directory-spec 3b)
             st_line("selftest: owner OW %s%s\n", owok ? "ok (3b: an owner pairs a device by OWNASK and OWNSIG, a stranger's OWNSIG refused; a member of the same owner answers an OWNQ with an OWNP that opens, another owner's member and a revoked one with the decoy of one length; an OWNP replayed to another head refused; a REVOKE of another owner not taken; v9.8j (3b.8): OWS-I8, an OWNSIG of another owner than asked refused by an unpaired device)" : "WRONG at ", owok ? "" : owwhy.c_str());
+            std::string odvwhy; const bool odvok = odv_selftest(odvwhy);   // v9.8m (directory-spec 3b.9)
+            st_line("selftest: device records ODV %s%s\n", odvok ? "ok (3b.9: a DEVREC made and checked, a changed byte, a set flag bit other than 0, a name with a control byte and 65 bytes of name refused; only the owner's node makes one, the home's with the home flag, a rename seq + 1 with the same since; a device takes its own owner's only, the higher seq replaces, the same and a lower dropped; devs equal for equal sets in any order, another after a rename or a GONE; an own key needs a record, no REVOKE and the friends file; a removed computer is a key to tell for 30 days until its GONE, signed by itself and of a held REVOKE; the gets' gaps; a control line's name)" : "WRONG at ", odvok ? "" : odvwhy.c_str());
             std::string dbwhy; const bool dbok = dialback::selftest(dbwhy);   // v9.5i (directory-spec 13)
             st_line("selftest: dial-back DB %s%s\n", dbok ? "ok (13: an open asker reachable by 3 of 3, the 'B' from the third node only; asked again within 10 minutes: ignored, the verdict stands; a filtered asker, three 'B's sent and none arrived: not reachable; a 'B' from an address it sent to a void vote; an M holding the asker's ticket refuses, no verdict; a verdict ends after 30 minutes; 13.7: witnesses of one network no verdict, of two reachable by strangers with the round's own unchanged, a NOT REACHABLE round forgets them (DIR-I80), two new networks again, 30 minutes on not, 64 networks held)" : "WRONG at ", dbok ? "" : dbwhy.c_str());
             const bool prok = dir_partner_route_rule(false, true, 31002) == 0 && dir_partner_route_rule(true, true, 31002) == 1 && dir_partner_route_rule(true, false, 31002) == 2 && dir_partner_route_rule(true, true, 0) == 3 && dir_partner_route_rule(true, false, 0) == 3 && dir_route_due(0, true);   // v9.7d (round 531; 10.15)
@@ -12931,7 +13285,7 @@ int main(int argc, char ** argv) {
             st_line("selftest: the suspicion's try SQ %s%s\n", sqok ? "ok (5a.23: (A) a SUSPECT taken from another's accusation, no ticket of its key held, tried once 2.25-3.75 s later with that record, to its subject alone; (B) the subject's ALIVE ends it, no second try; (C) a ticket holder makes none; (D) one DEAD before its due time never tried by it; (E) under the shared cap (stry_gap_s 0) due with a DEAD's try it goes first, both inside the 5-s cap; (F) a subject refuting its voided accuser's record sent by another node sends that node the three flags, once in 60 s; (G) susp_try_s 0 makes none; 5a.24: (I) two taken together both tried within 6 s, 1 s apart at least, their own cap; (J) one untried at its lone accuser's DEAD tried at once, and with stry_at_dead false not before 5a.22's first age)" : "WRONG at ", sqok ? "" : sqwhy.c_str());
             std::string atwhy; const bool atok = swarm::answer_selftest(atwhy);   // v9.6h (directory-spec 5a.17, DIR-I68; round 372)
             st_line("selftest: answer time AT %s%s\n", atok ? "ok (5a.17: a neighbour 2.05 s late is SUSPECT at its first probe and its late ACKs teach its answer time; its next probe is answered by its first PING's ACK, no SUSPECT; an ACK from another key or of a seq never sent, and one 3.5 s late, teach nothing; on-time answers forget it at the fourth; a crash with the time held is SUSPECT 2.75 s after the first PING; a LEAVE and a wake forget it)" : "WRONG at ", atok ? "" : atwhy.c_str());
-            return ok && bok && sok && cok && rok && dcok && stok && mtok && seok && sjok && dkok && paok && d6ok && s6ok && dlok && dmok && swok && spok && hvok && idok && avok && dbok && owok && rkok && adok && agok && rgok && tmok && rwok && jnok && bkok && rrok && sp6ok && v7ok && mfok && hdok && asok && pwok && kpok && unok && thok && dskok && cjok && haok && tnok && syok && rvok && vwok && afok && xvok && gbok && l2ok && dsok && srok && j3ok && snok && cuok && g2ok && ftok && siok && dfok && rfok && ngok && chok && enok && sgok && daok && oaok && csok && cfok && xdok && vnok && ovok && wiok && rnok && maok && rpok && fjok && olok && brok && bwok && ptok && ldok && ofok && atok && krok && evok && ctok && msok && pv6ok && rk6ok && sr6ok && op6ok && lvok && frpok && gwok && smok && iaok && vdok && rtok && sqok && taok && kaok && kcok && pkok && pkrok && pknok && ljok && lbok && tkok && st_wrong == 0 ? 0 : 1;   // (v9.6c: MA, RP and the three new ones named; and no line said WRONG)
+            return ok && bok && sok && cok && rok && dcok && stok && mtok && seok && sjok && dkok && paok && d6ok && s6ok && dlok && dmok && swok && spok && hvok && idok && avok && dbok && owok && odvok && rkok && adok && agok && rgok && tmok && rwok && jnok && bkok && rrok && sp6ok && v7ok && mfok && hdok && asok && pwok && kpok && unok && thok && dskok && cjok && haok && tnok && syok && rvok && vwok && afok && xvok && gbok && l2ok && dsok && srok && j3ok && snok && cuok && g2ok && ftok && siok && dfok && rfok && ngok && chok && enok && sgok && daok && oaok && csok && cfok && xdok && vnok && ovok && wiok && rnok && maok && rpok && fjok && olok && brok && bwok && ptok && ldok && ofok && atok && krok && evok && ctok && msok && pv6ok && rk6ok && sr6ok && op6ok && lvok && frpok && gwok && smok && iaok && vdok && rtok && sqok && taok && kaok && kcok && pkok && pkrok && pknok && ljok && lbok && tkok && st_wrong == 0 ? 0 : 1;   // (v9.6c: MA, RP and the three new ones named; and no line said WRONG)
         }
         else { fprintf(stderr, "unknown: %s\n", a.c_str()); return 2; }
     }
@@ -13415,6 +13769,7 @@ int main(int argc, char ** argv) {
         meter_tick(t);   // v9.3l (section 20): the addresses' map, the ceiling, the uplink, the file every 60 s
         pv_tick(t);   // v9.6l (directory-spec 10.10): the offer's public, every 0.5 s
         fr_tick(t);   // v9.6m (directory-spec 10.11): the friends file, the records, the friends' sessions and entries, every 0.5 s
+        if (dir_on) odv_tick(t);   // v9.8m (directory-spec 3b.9): one owner's computers' meetings, which are on, the `devices` event
         gb_tick(t);   // round 392 (directory-spec 10.13): the go-between, both sides
         lmv_read_file(t);   // v9.6l (update-trust-spec 3d): the statement's file every 60 s whatever the sessions (it was an up session's tick only)
         rs_tick(t);   // v9.2 (section 8d)

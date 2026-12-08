@@ -76,9 +76,11 @@ class Member:
         s.dev = keys(keyfile)[0]; s.pub = os.path.join(s.d, 'pub', '0-15.card')
     def status(s): return ctl(s.ctl, 'dir owner status')
 class Head:
-    def __init__(s, tag, keyfile, ownerkey, i):
+    def __init__(s, tag, keyfile, ownerkey, i, devices=None):
         s.tag = tag; s.udp, s.ctl = 45100 + i, 45140 + i; s.d, s.cards = F(tag + '-hdir'), F(tag + '-cards'); hc = F(tag + '.card')
         card('make', keyfile, hc, 0, 'link=' + keys(keyfile)[1])   # its observer card (no field 6) to dial with
+        if devices:   # v9.8m (directory-spec 3b.9 rule 5): a home removes only a computer it holds a record of; mt-card's pairing writes none, so the home's list is given as a pairing through the node leaves it
+            os.makedirs(os.path.join(s.d, 'owner'), exist_ok=True); open(os.path.join(s.d, 'owner', 'devices'), 'wb').write(''.join(d + chr(10) for d in devices).encode())
         s.p = start([BIN, '--udp', str(s.udp), '--ctl', '127.0.0.1:%d' % s.ctl, '--device-key', keyfile, '--owner-key', ownerkey, '--dir', s.d, '--dir-cards', s.cards, '--card', hc,
                      '--stun', 'none', '--dht-boot', 'off', '--dir-kind', '1', '--dir-dmin', '0'], F(tag + '.out'))
         time.sleep(1.0); ctl(s.ctl, 'dir want %s 0 15' % MODEL)
@@ -111,7 +113,7 @@ try:
     # ---- the members and the owner's head
     M, U, S = Member('member', F('member.key'), 0), Member('unpaired', F('unpaired.key'), 1), Member('stranger', F('stranger.key'), 2)
     wait(lambda: all(os.path.exists(m.pub) for m in (M, U, S)), 15)
-    H = Head('head', F('head.key'), F('owner.key'), 0)
+    H = Head('head', F('head.key'), F('owner.key'), 0, devices=[M.dev])
     for m in (M, U, S): H.feed(m)
     t = wait(lambda: H.own(M).startswith('yes'), 10)
     nos = [H.own(U).startswith('no'), H.own(S).startswith('no')]; t2 = wait(lambda: H.route_own(M) == '1', 10)
