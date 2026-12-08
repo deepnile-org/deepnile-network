@@ -29,6 +29,7 @@ LIST = [
     ('memberstun', ['test_memberstun.py', BIN], {}, 900),
     ('private', ['test_private.py', BIN], {}, 900),   # v9.6l (round 384; directory-spec 10.10, O-R1's mt-node half): the offer's public: no swarm, no relay for others, the partners' WHO (PV1-PV8, PVF ten flips)
     ('openports', ['test_openports.py', BIN], {}, 600),   # v9.6n (round 386; link-spec 15, the program's N-R5): the members' doors changed on the control port with no restart (OP0-OP9, OPF ten flips)
+    ('frcarry', ['test_frcarry.py', BIN], {}, 900),   # v9.8n (round 956; directory-spec 3b.10): a friendship carried, FC1-FC13
     ('owndev', ['test_owndev.py', BIN], {}, 900),   # v9.8m (round 955; directory-spec 3b.9): the owner's computers' records and meetings, OD1-OD14
     ('friends', ['test_friends.py', BIN], {}, 2400),   # (round 700: 2,400 s: round 650's was stopped 7 s into FG5 at 1,500)   # v9.6m (round 385; directory-spec 10.11, B.52 (a)): the friends' path: a trusted device's card in a head's view (FD1-FD7, FDF ten passes)
     ('startrules', ['test_startrules.py', BIN, '--old', os.path.join(os.path.dirname(HERE), 'out', 'mt-node-v96k.exe')], {}, 900),   # v9.6l (round 384; link-spec 13, 14, update-trust-spec 3d): exit 4, --dir, MTL_TEST's commands, the switches removed, the release keys   # v9.6k (link-path-spec 22b; N-R2, decision 207): our address from the members, the public server a fallback (MS1-MS7)
@@ -68,10 +69,10 @@ want = set(sys.argv[3:])
 # (round 709) the tests that take --out make their folders under this list's folder, never under tools\: the folder itself to those
 # that make NAME-HHMMSS inside it, a NAME-HHMMSS folder of their own to those that use the folder given as theirs. The others take no
 # --out and still write here (named in the open items).
-OUT_PARENT = {'pake', 'pake-own', 'private', 'openports', 'friends', 'owndev', 'startrules', 'invite', 'filesig', 'birthday', 'freshdoor', 'relayoffer', 'minver', 'meter', 'ipv6first', 'advice'}
+OUT_PARENT = {'pake', 'pake-own', 'private', 'openports', 'friends', 'owndev', 'frcarry', 'startrules', 'invite', 'filesig', 'birthday', 'freshdoor', 'relayoffer', 'minver', 'meter', 'ipv6first', 'advice'}
 OUT_SELF = {'paths', 'scenarios', 'memberstun'}
 # (17 Nov) an entry may need a newer node than BIN: (name -> the lowest version), read from BIN's selftest ("mt-node v9.1")
-NEEDS = {'owndev': (9, 8, 'm'), 'pake': (9, 8, 'a'), 'pake-own': (9, 8, 'j'), 'beacon': (9, 7, 'k'), 'unsend': (9, 7, 'l'), 'relayoffer': (9, 2, ''), 'relaydoor': (9, 3, 'e'), 'minver': (9, 3, 'f'), 'dial': (9, 3, 'j'), 'strangers': (9, 3, 'k'), 'meter': (9, 3, 'l'), 'keystore': (9, 3, 'l'), 'bcast-echo': (9, 3, 'l'), 'forgedj': (9, 3, 'm'), 'devicekey': (9, 3, 'm'), 'ipv6first': (9, 4, ''), 'region': (9, 5, 'n'), 'k4recv': (9, 5, 'o'), 'ipv6flood': (9, 5, 'o'), 'partnerword': (9, 5, 'o'), 'keepport': (9, 5, 'o'), 'heads': (9, 5, 'p'), 'memberstun': (9, 6, 'k'), 'private': (9, 6, 'l'), 'startrules': (9, 6, 'l'), 'friends': (9, 6, 'm'), 'openports': (9, 6, 'n'), 'paths': (9, 6, 'g'), 'filesig': (9, 6, 'r'), 'invite': (9, 6, 's')}   # (17 Nov, round 303) the letter too
+NEEDS = {'frcarry': (9, 8, 'n'), 'owndev': (9, 8, 'm'), 'pake': (9, 8, 'a'), 'pake-own': (9, 8, 'j'), 'beacon': (9, 7, 'k'), 'unsend': (9, 7, 'l'), 'relayoffer': (9, 2, ''), 'relaydoor': (9, 3, 'e'), 'minver': (9, 3, 'f'), 'dial': (9, 3, 'j'), 'strangers': (9, 3, 'k'), 'meter': (9, 3, 'l'), 'keystore': (9, 3, 'l'), 'bcast-echo': (9, 3, 'l'), 'forgedj': (9, 3, 'm'), 'devicekey': (9, 3, 'm'), 'ipv6first': (9, 4, ''), 'region': (9, 5, 'n'), 'k4recv': (9, 5, 'o'), 'ipv6flood': (9, 5, 'o'), 'partnerword': (9, 5, 'o'), 'keepport': (9, 5, 'o'), 'heads': (9, 5, 'p'), 'memberstun': (9, 6, 'k'), 'private': (9, 6, 'l'), 'startrules': (9, 6, 'l'), 'friends': (9, 6, 'm'), 'openports': (9, 6, 'n'), 'paths': (9, 6, 'g'), 'filesig': (9, 6, 'r'), 'invite': (9, 6, 's')}   # (17 Nov, round 303) the letter too
 import re
 try: _st = subprocess.run([BIN, '--selftest'], capture_output=True, text=True, timeout=60).stdout
 except Exception: _st = ''

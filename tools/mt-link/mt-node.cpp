@@ -474,6 +474,15 @@
 //       CPACE-X25519-SHA512 of draft-irtf-cfrg-cpace-21, on Monocypher's X25519 and Elligator map and dn-sign.h's SHA-512)
 //       included; its PK0 (the draft's A.1 and B.1 vectors byte for byte) a NEW selftest line. Nothing calls it yet: no new
 //       message, no wire change
+// v9.8n (round 956; docs\directory-spec.md 3b.10; economy-protocol-spec 2.1's messages; the program's "Friends", program-spec 133):
+//       a friendship carried. tools\mt-dir\mt-card.h's FRIEND, UNFRIEND, FRDEV and the owner's own name for a friend (FRLAB);
+//       D\owner\friends. `pake show NAME friend sign` and `pake enter CODE - - NAME friend sign` run in a slot of their own beside
+//       the pairing code's (its own life, tries, status and `pake cancel friend`; its events carry "kind":"friend"), and their
+//       keys-only session carries the friend's step: NEW FR_OFFER 0x67, FR_SIGN 0x68, FR_DONE 0x69. The two owners' computers then
+//       meet over 10.11's path (NEW FR_SUM 0x6B, FRMSG 0x6A), an owner's own computers share his friendships over 3b.9's own
+//       sessions (NEW OWN_FSUM 0x6C, OWN_FLIST 0x6D), an ending is told for 30 days. NEW control words `dir friend list | name |
+//       end | look | status`; EV1 `friend`; the selftest's NEW FRC line. New messages: the seven frames, and the friend's slot's
+//       own tag in its PKQ, PKP and PKH (the pairing code's bytes are v9.8m's)
 // v9.8m (round 955; docs\directory-spec.md 3b.9 and link-pake-spec 12.8 rule 4; the program's "My computers", program-spec 132):
 //       every computer of an owner knows the others. tools\mt-dir\mt-card.h's DEVREC (one record a computer, signed by the owner's
 //       node: name, system, since, the home flag) and GONE; D\owner\devrecs and D\owner\gones. In an own pairing's step H sends,
@@ -1036,7 +1045,7 @@ static bool os_random(uint8_t * p, size_t n) { while (n > 0) { const size_t k = 
 // secret; signed cards come with the directory)
 static bool v7 = false; static uint8_t my_sk[32], my_pk[32]; static std::map<std::string, std::string> peer_pk;   // role -> 32 bytes
 static const char V7_PROLOGUE[] = "MTL3 lab";
-static const char * const MT_NODE_VERSION = "mt-node v9.8m";   // v9.0: the one version string (the start line and the selftest)
+static const char * const MT_NODE_VERSION = "mt-node v9.8n";   // v9.0: the one version string (the start line and the selftest)
 static uint64_t own_echo = 0;   // v9.3l (link-security-spec 8b, SEC-I1): our own broadcast come back, dropped before any check
 static uint64_t v7_hs_ok = 0, v7_hs_bad = 0, v7_drops = 0, v7_plain_refused = 0, v7_replays = 0, v7_stale = 0, v7_glare = 0;   // v8.0: sealed packets of an old session number, dropped; v8.1: crossing first messages left unanswered
 // v8.8 (docs\link-security-spec.md 9a): WireGuard's cookie under load. First messages 'J' carry mac1 (keyed with the
@@ -1820,6 +1829,8 @@ static bool echo_both_ways(int path_sock, const sockaddr_in & path_a, int in_soc
 struct Session {
     std::string name; sockaddr_in addr{}; bool listen_role = true; sockaddr_in target{}; SOCKET L = INVALID_SOCKET;
     bool keys_only = false, ko_home = false; double ko_t_made = -1e18, ko_t_paired = -1e18; const char * ko_end = nullptr;   // v9.8e (link-pake-spec 12.7): a session for the link pairing alone
+    bool ko_fr = false; std::vector<std::string> hs_hh;   // v9.8n (directory-spec 3b.10): a friend's pairing's session; the first 32 bytes of its last handshakes' hashes (4 at most: a first message sent again makes a new one)
+    void hh_add(const uint8_t * h) { hs_hh.push_back(std::string((const char *) h, 32)); if (hs_hh.size() > 4) hs_hh.erase(hs_hh.begin()); }
     bool ko_own = false; const char * ko_now = nullptr; double ko_t_step = -1e18, ko_t_fin = -1e18; std::string ko_fin;   // v9.8j (link-pake-spec 12.8): an own pairing's session: ended at its step's end (H at once, N 10 s after its done); N's OWN_FIN repeated
     uint32_t sid = 0; bool up = false; int ev_via = -1; double created = now(), t_hello = 0, t_keep = 0, last_rx = 0, last_heard_flag = 0;
     bool they_hear = false; bool warned = false; double t_up = 0, t_reply = 0; uint64_t resets = 0;
@@ -7190,6 +7201,7 @@ static double odv_period(int misses, double since_gets, bool looking) {   // rul
 }
 static void odv_in(Session & s, uint8_t ty, const std::string & body);   // (below, with the friends' sessions)
 static void odv_gone_answer(Session & s, const std::string & revoke);
+static bool ko_due_fr(const Session & s, double t);   // (v9.8n: a friend's pairing's session's end, below with the keys-only sessions)
 static bool dir_revoked(const std::string & dev) {   // a REVOKE of that device by our owner, from its time on
     for (auto & r : dir_revokes) { std::string o, d2; uint64_t f = 0; if (mtcard::revoke_check(r, o, d2, f).empty() && o == dir_my_owner() && d2 == dev && (uint64_t) dir_unix_s() >= f) return true; }
     return false;
@@ -7244,9 +7256,163 @@ static std::string dir_own_answer(const std::string & q, const std::string & hea
     dir_n_decoy++; return mtcard::ownp_decoy();
 }
 static bool dir_own_of(const std::string & key) { auto it = dir_ownq.find(key); return it != dir_ownq.end() && it->second.state == 1 && !dir_revoked(key); }   // (a REVOKE taken later ends it at once)
+// ======== v9.8n (docs\directory-spec.md 3b.10; round 956): a friendship carried. A FRIEND both owner keys signed (made in the
+// friend's step, below in the PAKE's namespace), each friend's FRDEV (his computers), the newest UNFRIEND, the owner's own FRLAB
+// (his name for the friend), and this owner's own FRDEV: kept in D\owner\friends, one line a message (its kind, its hex). Only a
+// node that holds the owner key makes one (FRC-I8). No owner key, device key or name of a friend goes to a log, a status line or
+// an event: `dir friend list` alone gives them (FRC-I6)
+enum : uint8_t { FR_OFFER = 0x67, FR_SIGN = 0x68, FR_DONE = 0x69, FR_MSG = 0x6A, FR_SUM = 0x6B, OWN_FSUM = 0x6C, OWN_FLIST = 0x6D };   // the directory's datagrams (user 1): type | 8 zero bytes | body (v9.8m drops them as unknown)
+static const size_t FRC_MAX = 256, FRC_DEV_MAX = 32, FRC_ORPH_MAX = 64; static const int FRC_MEET_MAX = 8;
+static const uint64_t FRC_KEEP_S = 30 * 86400, FRC_UNCONF_S = 86400, FRC_CLOCK_S = 600;
+static const double FRC_MEET_S = 1800, FRC_LOOK_MEET_S = 30, FRC_LOOK_S = 120, FRC_SEEN_S = 660, FRC_LOOK_SEEN_S = 90;
+struct FrcFriend { std::string fr, unf, dev, lab, one, name; bool conf = false, said = false; uint64_t made = 0, t_unf = 0, t_held = 0; uint32_t dev_seq = 0, lab_seq = 0; std::vector<std::string> devs; std::set<std::string> told; int up = -1; };   // (one: rule 5's one known device, its device key from the step's FR_OFFER; told: his devices that answered our UNFRIEND's time, memory only)
+static std::map<std::string, FrcFriend> frc_fr;   // by the friend's owner key
+static std::string frc_mydev; static uint32_t frc_mydev_seq = 0; static std::vector<std::string> frc_mydev_list;   // this owner's own FRDEV (the home makes it; his other computers hold it)
+struct FrcPeer { double t_seen = -1e18; };
+static std::map<std::string, FrcPeer> frc_peers;   // a friend's device: its last FHELLO that checked (memory only; told to nobody)
+static std::set<std::string> frc_urgent;           // devices to meet at once (a new FRDEV of our owner, an UNFRIEND)
+static std::vector<std::pair<int, std::string>> frc_orph;   // messages of a friend whose FRIEND has not come yet (an own session's datagrams in any order)
+static double frc_t_look = -1e18, frc_t_ev = -1e18; static bool frc_loading = false, frc_ev_due = false;
+static uint64_t frc_n_bad = 0, frc_n_met = 0, frc_n_sum_out = 0, frc_n_sum_in = 0, frc_n_msg_out = 0, frc_n_msg_in = 0, frc_n_over = 0;
+static int frc_state(const FrcFriend & f) { return f.fr.empty() ? 0 : (!f.unf.empty() && f.t_unf > f.made) ? 3 : f.conf ? 1 : 2; }   // 1 mutual, 2 unconfirmed, 3 ended (FRC-I1, FRC-I3)
+static void frc_ev(const char * what) { if (!frc_loading) ev_emit(std::string("\"ev\":\"friend\",\"what\":\"") + what + "\""); }   // (no key and no name: the engine then asks `dir friend list`)
+static bool frc_looking(double t) { return t - frc_t_look < FRC_LOOK_S; }
+static double frc_meet_s(double t) { return frc_looking(t) ? FRC_LOOK_MEET_S : FRC_MEET_S; }
+static size_t frc_count() { size_t n = 0; for (auto & kv : frc_fr) if (!kv.second.fr.empty()) n++; return n; }
+static const FrcFriend * frc_of_dev(const std::string & k, std::string * fk = nullptr) {   // the friend whose held FRDEV lists that device (a mutual one before any other), or whose one known device it is while not confirmed
+    const FrcFriend * best = nullptr;
+    for (auto & kv : frc_fr) { const int st = frc_state(kv.second); if (!st) continue; if (st == 2 ? kv.second.one != k : std::find(kv.second.devs.begin(), kv.second.devs.end(), k) == kv.second.devs.end()) continue;
+        if (!best || st == 1) { best = &kv.second; if (fk) *fk = kv.first; if (st == 1) break; } }
+    return best;
+}
+static void frc_save() {   // written whole to a new file and renamed
+    if (dir_d.empty() || frc_loading) return;   // (no --dir: the selftest)
+    std::string s; if (!frc_mydev.empty()) s += "3 " + dir_hexs(frc_mydev) + "\n";
+    for (auto & kv : frc_fr) { const FrcFriend & f = kv.second; if (f.fr.empty()) continue;
+        if (f.conf) s += "1 " + dir_hexs(f.fr) + "\n"; else { std::string x = f.fr + (f.one.size() == 32 ? f.one : std::string(32, '\0')); mtcard::put(x, f.t_held, 8); s += "5 " + dir_hexs(x) + "\n"; }   // (5: a FRIEND not confirmed yet, its one known device's link key, when it was kept)
+        if (!f.unf.empty()) s += "2 " + dir_hexs(f.unf) + "\n"; if (!f.dev.empty()) s += "3 " + dir_hexs(f.dev) + "\n"; if (!f.lab.empty()) s += "4 " + dir_hexs(f.lab) + "\n"; }
+    dir_mkdir(dir_d + "/owner"); dir_write(dir_d + "/owner/friends", s, false);
+}
+static void frc_orph_retry();
+static int frc_take_friend(const std::string & raw, bool confirmed, const std::string & one = std::string()) {   // 1 taken, 0 the same or an older one (dropped silently), -1 refused
+    std::string a, b2; uint64_t made = 0; const std::string ow = odv_owner();
+    if (ow.empty() || !mtcard::friend_check(raw, a, b2, made).empty() || (a != ow && b2 != ow)) return -1;
+    const std::string fk = a == ow ? b2 : a; auto it = frc_fr.find(fk);
+    if ((it == frc_fr.end() || it->second.fr.empty()) && frc_count() >= FRC_MAX) { frc_n_over++; return -1; }   // a 257th friend
+    FrcFriend & f = frc_fr[fk];
+    if (!f.fr.empty() && made < f.made) return 0;
+    if (!f.fr.empty() && made == f.made) { if (!confirmed || f.conf) return 0; f.conf = true; f.one.clear(); frc_save(); if (frc_state(f) == 1) frc_ev(f.said ? "confirmed" : "made"); f.said = true; return 1; }
+    if (!confirmed && frc_state(f) == 1) return 0;   // (as built: a new step's FRIEND not confirmed yet never replaces a mutual one; the other side's newer FRIEND comes at the step's end or at a meeting)
+    f.fr = raw; f.made = made; f.conf = confirmed; f.one = confirmed ? std::string() : one; f.t_held = dir_unix_s(); f.told.clear(); f.said = confirmed; frc_save();
+    if (confirmed && frc_state(f) == 1) frc_ev("made");
+    if (confirmed) frc_orph_retry();
+    return 1;
+}
+static int frc_take_unf(const std::string & raw) {   // 1 taken, 0 not newer, -1 refused (signed by neither of the FRIEND's two keys), -2 no FRIEND of that key held
+    std::string sg, ot; uint64_t t = 0; const std::string ow = odv_owner(); if (ow.empty() || !mtcard::unfriend_check(raw, sg, ot, t).empty() || (sg != ow && ot != ow)) return -1;
+    auto it = frc_fr.find(sg == ow ? ot : sg); if (it == frc_fr.end() || it->second.fr.empty()) return -2;
+    FrcFriend & f = it->second; if (!f.unf.empty() && t <= f.t_unf) return 0;
+    const int st0 = frc_state(f); f.unf = raw; f.t_unf = t; f.told.clear(); frc_save(); if (frc_state(f) == 3 && st0 != 3) frc_ev("ended"); return 1;
+}
+static int frc_take_dev(const std::string & raw) {   // an FRDEV of a friend, or our owner's own: 1 taken, 0 not a higher seq, -1 refused (33 devices: the older list stays), -2 no FRIEND of its owner held
+    std::string o; uint32_t seq = 0; std::vector<std::string> dv; uint64_t t = 0; const std::string ow = odv_owner(); if (ow.empty() || !mtcard::frdev_check(raw, o, seq, dv, t).empty()) return -1;
+    if (dv.size() > FRC_DEV_MAX) { frc_n_over++; return -1; }
+    if (o == ow) { if (seq <= frc_mydev_seq) return 0; frc_mydev = raw; frc_mydev_seq = seq; frc_mydev_list = dv; frc_save(); return 1; }
+    auto it = frc_fr.find(o); if (it == frc_fr.end() || it->second.fr.empty()) return -2;
+    FrcFriend & f = it->second; if (seq <= f.dev_seq) return 0;
+    f.dev = raw; f.dev_seq = seq; f.devs = dv; frc_save(); if (frc_state(f) == 1) frc_ev("devices"); return 1;
+}
+static int frc_take_lab(const std::string & raw) {   // our owner's own name for a friend: 1, 0, -1, -2 as above
+    std::string o, fk, nm; uint32_t seq = 0; const std::string ow = odv_owner(); if (ow.empty() || !mtcard::frlab_check(raw, o, fk, seq, nm).empty() || o != ow) return -1;
+    auto it = frc_fr.find(fk); if (it == frc_fr.end() || it->second.fr.empty()) return -2;
+    FrcFriend & f = it->second; if (seq <= f.lab_seq) return 0;
+    f.lab = raw; f.lab_seq = seq; f.name = nm; frc_save(); frc_ev("name"); return 1;
+}
+static int frc_msg_take(int kind, const std::string & m, const std::string & only) {   // an FRMSG's message; only: the friend a friends' session is with (a message about another is refused), empty over an own session
+    if (!only.empty()) {
+        if (kind == 1) { std::string a, b2; uint64_t t = 0; if (!mtcard::friend_check(m, a, b2, t).empty() || (a != only && b2 != only)) return -1; }
+        else if (kind == 2) { std::string a, b2; uint64_t t = 0; if (!mtcard::unfriend_check(m, a, b2, t).empty() || (a != only && b2 != only)) return -1; }
+        else if (kind == 3) { if (m.size() < 37 || m.compare(5, 32, only) != 0) return -1; }
+        else return -1;   // (an FRLAB never comes from a friend: FRC-I5)
+    }
+    return kind == 1 ? frc_take_friend(m, true) : kind == 2 ? frc_take_unf(m) : kind == 3 ? frc_take_dev(m) : kind == 4 ? frc_take_lab(m) : -1;
+}
+static void frc_orph_retry() { if (frc_orph.empty()) return; std::vector<std::pair<int, std::string>> v; v.swap(frc_orph); for (auto & x : v) if (frc_msg_take(x.first, x.second, std::string()) == -2 && frc_orph.size() < FRC_ORPH_MAX) frc_orph.push_back(x); }
+static void frc_mydev_sync(bool force) {   // the home alone (FRC-I8): a new FRDEV (seq + 1) whenever its unremoved computers change while it has a friend
+    if (!dir_owner_ok || !dir_key_ok) return; bool any = force; for (auto & kv : frc_fr) { const int st = frc_state(kv.second); if (st == 1 || st == 2) any = true; } if (!any) return;
+    std::vector<std::string> l; for (auto & kv : odv_recs) if (!odv_rev(kv.first) && l.size() < FRC_DEV_MAX) l.push_back(kv.first);
+    if (!frc_mydev.empty() && l == frc_mydev_list) return;
+    const std::string raw = mtcard::frdev_make(dir_owner, frc_mydev_seq + 1, l, dir_unix_s()); if (raw.empty()) return;
+    frc_mydev = raw; frc_mydev_seq++; frc_mydev_list = l; frc_save();
+    for (auto & kv : frc_fr) if (frc_state(kv.second) == 1) for (auto & d : kv.second.devs) frc_urgent.insert(d);   // told at once
+}
+static void frc_load() {   // at the start, after the device records: a line that does not check dropped and said once (it heals at the next meeting)
+    frc_fr.clear(); frc_mydev.clear(); frc_mydev_seq = 0; frc_mydev_list.clear(); frc_orph.clear(); if (odv_owner().empty() || dir_d.empty()) return;
+    std::vector<std::pair<int, std::string>> ls; int bad = 0; { const std::string s = dc_read(dir_d + "/owner/friends", 4u << 20); size_t i = 0;
+        while (i < s.size()) { size_t j = s.find('\n', i); if (j == std::string::npos) j = s.size(); std::string l = s.substr(i, j - i); i = j + 1; while (!l.empty() && (l.back() == '\r' || l.back() == ' ')) l.pop_back(); if (l.empty()) continue;
+            std::string x((l.size() > 2 ? l.size() - 2 : 0) / 2, '\0'); if (l.size() < 4 || l[1] != ' ' || l[0] < '1' || l[0] > '5' || (l.size() - 2) % 2 || !mtid::unhex(l.substr(2), (uint8_t *) &x[0], x.size())) { bad++; continue; } ls.push_back({ l[0] - '0', x }); } }
+    frc_loading = true;
+    for (auto & x : ls) { if (x.first == 1) { if (frc_take_friend(x.second, true) < 0) bad++; }
+        else if (x.first == 5) { if (x.second.size() != mtcard::FRIEND_B + 40 || frc_take_friend(x.second.substr(0, mtcard::FRIEND_B), false, x.second.substr(mtcard::FRIEND_B, 32)) != 1) { bad++; continue; }
+            std::string a, b2; uint64_t md = 0; mtcard::friend_check(x.second.substr(0, mtcard::FRIEND_B), a, b2, md); FrcFriend & f = frc_fr[a == odv_owner() ? b2 : a]; f.t_held = mtcard::get(x.second, mtcard::FRIEND_B + 32, 8); f.said = true; } }
+    for (auto & x : ls) if (x.first >= 2 && x.first <= 4 && frc_msg_take(x.first, x.second, std::string()) < 0) bad++;
+    for (auto it = frc_fr.begin(); it != frc_fr.end();) { if (it->second.fr.empty()) it = frc_fr.erase(it); else ++it; }
+    frc_loading = false;
+    if (bad) { tlog("DIR: %d line(s) of the owner's friends do not check: dropped, the rest kept (directory-spec 3b.10)\n", bad); fflush(stdout); }
+}
+static std::string frc_control(const std::vector<std::string> & w) {   // `dir friend ...` (the program's token)
+    const double t = now();
+    if (w.size() == 3 && w[2] == "list") {   // the engine alone is told (FRC-I6): a line a friend, a line a device of a mutual friend, then ok N
+        if (!dir_key_ok || odv_owner().empty()) return "ok 0\n";
+        std::string o; size_t n = 0; const double thr = frc_looking(t) ? FRC_LOOK_SEEN_S : FRC_SEEN_S;
+        for (auto & kv : frc_fr) { const FrcFriend & f = kv.second; const int st = frc_state(f); if (!st) continue; int up = 0; double last = -1e18;
+            if (st == 1) for (auto & d : f.devs) { auto p = frc_peers.find(d); if (p == frc_peers.end()) continue; if (t - p->second.t_seen <= thr) up++; last = std::max(last, p->second.t_seen); }
+            o += "FRIEND " + dir_hexs(kv.first) + " state=" + (st == 1 ? "mutual" : st == 2 ? "unconfirmed" : "ended") + " made=" + std::to_string((unsigned long long) f.made) + " ended=" + std::to_string((unsigned long long) (st == 3 ? f.t_unf : 0))
+               + " ndev=" + std::to_string(st == 1 ? f.devs.size() : (size_t) 0) + " up=" + std::to_string(up) + " seen=" + std::to_string(last < -1e17 ? -1LL : (long long) (t - last)) + " name=" + (f.name.empty() ? std::string("-") : odv_pct(f.name)) + "\n"; n++;
+            if (st == 1) for (auto & d : f.devs) o += "FDEV " + dir_hexs(kv.first) + " " + dir_hexs(d) + "\n"; }
+        return o + "ok " + std::to_string(n) + "\n";
+    }
+    if (w.size() >= 3 && (w[2] == "name" || w[2] == "end")) {   // the home alone (FRC-I8)
+        if (!dir_owner_ok) return "err not the home\n";
+        if (w.size() != (w[2] == "name" ? 5u : 4u)) return "err dir friend name KEYHEX NAME | dir friend end KEYHEX\n";
+        std::string k(32, '\0'); if (!mtid::unhex(w[3], (uint8_t *) &k[0], 32)) return "err a key is 64 lower-case hex characters\n";
+        auto it = frc_fr.find(k); if (it == frc_fr.end() || !frc_state(it->second)) return "err no such friend\n";
+        FrcFriend & f = it->second;
+        if (w[2] == "name") { std::string nm; if (!odv_unpct(w[4], mtcard::FRLAB_NAME_MAX, nm)) return "err NAME: 64 bytes at most, percent-encoded UTF-8, no control byte, - for none\n";
+            const std::string raw = mtcard::frlab_make(dir_owner, k, f.lab_seq + 1, nm); return !raw.empty() && frc_take_lab(raw) == 1 ? "ok\n" : "err the name was not made\n"; }
+        if (frc_state(f) == 3) return "ok\n";
+        const std::string raw = mtcard::unfriend_make(dir_owner, k, std::max<uint64_t>(dir_unix_s(), f.made + 1)); if (raw.empty() || frc_take_unf(raw) != 1) return "err the ending was not made\n";
+        for (auto & d : f.devs) frc_urgent.insert(d);   // told at once
+        return "ok\n";
+    }
+    if (w.size() == 3 && w[2] == "look") { frc_t_look = t; return "ok\n"; }   // the meetings' short period for 120 s
+    if (w.size() == 3 && w[2] == "status") {   // (as built: counts only, no key and no name)
+        size_t n1 = 0, n2 = 0, n3 = 0; for (auto & kv : frc_fr) { const int st = frc_state(kv.second); if (st == 1) n1++; else if (st == 2) n2++; else if (st == 3) n3++; }
+        char b2[400]; snprintf(b2, sizeof b2, "FRC home=%s mutual=%zu unconfirmed=%zu ended=%zu mydev=%u met=%llu sum_out=%llu sum_in=%llu msg_out=%llu msg_in=%llu bad=%llu over=%llu\n", dir_owner_ok ? "yes" : "no", n1, n2, n3, (unsigned) frc_mydev_seq,
+            (unsigned long long) frc_n_met, (unsigned long long) frc_n_sum_out, (unsigned long long) frc_n_sum_in, (unsigned long long) frc_n_msg_out, (unsigned long long) frc_n_msg_in, (unsigned long long) frc_n_bad, (unsigned long long) frc_n_over);
+        return b2;
+    }
+    if (getenv("MTL_TEST") && w.size() == 4 && w[2] == "test-fill" && dir_owner_ok) {   // a test switch (named, FC11): that many friends of throwaway owner keys, each FRIEND signed by both
+        const int want = atoi(w[3].c_str()); const std::string me((const char *) dir_owner.pk, 32); int n = 0; frc_loading = true;
+        for (int i = 0; i < want && i < 300; i++) { mtid::DevKey k; mtid::load_key(nullptr, k); const std::string K((const char *) k.pk, 32); const bool lo = me < K; const std::string body = mtcard::friend_body(me, K, dir_unix_s());
+            const std::string full = mtcard::friend_sign2(lo ? k : dir_owner, mtcard::friend_sign1(lo ? dir_owner : k, body)); crypto_wipe(k.sk, 64); if (frc_take_friend(full, true) == 1) n++; }
+        frc_loading = false; frc_save(); return "ok " + std::to_string(n) + "\n";
+    }
+    if (getenv("MTL_TEST") && w.size() == 4 && w[2] == "test-frdev" && dir_owner_ok) {   // a test switch (named, FC11): this owner's FRDEV made with that many devices (throwaway keys after its own)
+        std::vector<std::string> l; for (auto & kv : odv_recs) if (!odv_rev(kv.first)) l.push_back(kv.first); const std::vector<std::string> real = l;
+        while ((int) l.size() < atoi(w[3].c_str()) && l.size() < 256) { std::string k(32, '\0'); os_random((uint8_t *) &k[0], 32); l.push_back(k); }
+        const std::string raw = mtcard::frdev_make(dir_owner, frc_mydev_seq + 1, l, dir_unix_s()); if (raw.empty()) return "err not made\n";
+        frc_mydev = raw; frc_mydev_seq++; frc_mydev_list = real; frc_save(); for (auto & kv : frc_fr) if (frc_state(kv.second) == 1) for (auto & d : kv.second.devs) frc_urgent.insert(d);
+        return "ok " + std::to_string(l.size()) + "\n";
+    }
+    return "err dir friend list | name KEYHEX NAME | end KEYHEX | look | status\n";
+}
+static void frc_in(Session & s, uint8_t ty, const std::string & body);   // (below, with the friends' sessions)
+namespace pk { static void fr_frame(Session & s, uint8_t ty, const std::string & body); }   // the friend's step (the PAKE's namespace, below)
 namespace pk { static void own_frame(Session & s, uint8_t ty, const std::string & body); }   // v9.8j (12.8, 3b.8): the owner's step (the PAKE's namespace, below)
 static void dir_own_in(Session & s, const std::string & b) {   // an OWN frame from a session
     if (b.size() < 9) return; const uint8_t ty = (uint8_t) b[0]; const std::string body = b.substr(9), from_link = dc_link_of(s);
+    if (ty >= FR_OFFER && ty <= OWN_FLIST) { if (s.keys_only || ty <= FR_DONE) pk::fr_frame(s, ty, body); else frc_in(s, ty, body); return; }   // v9.8n (3b.10, FRC-I9): the friend's step's frames over its pairing's keys-only session alone; the others over a friends' session or an own session
     if (!s.keys_only && ty >= OWN_SUM && ty <= OWN_STAT) { odv_in(s, ty, body); return; }   // v9.8m (3b.9, ODV-I5): the device records' frames: an own session's, a session to tell's GONE; any other dropped and counted
     if (s.keys_only || ty >= OWN_OFFER) { pk::own_frame(s, ty, body); return; }   // v9.8j (3b.8, OWS-I1): a keys-only session's OWN frames, and the step's three (v9.8m: and OWN_DEV), the own pairing's alone
     switch (ty) {
@@ -7312,6 +7478,7 @@ static std::string dir_own_load() {   // at the start: "" or why the start is re
         dir_owner_devices.insert(std::string((const char *) dir_key.pk, 32));
     }
     odv_load();   // v9.8m (3b.9): the device records and the GONEs of this device's owner
+    frc_load();   // v9.8n (3b.10): the friendships of this device's owner
     return "";
 }
 static void dir_owner_tick(double t) {   // (v9.5a's dir_own_tick is the hand-over's)
@@ -7405,6 +7572,7 @@ static std::string dir_own_control(const std::vector<std::string> & w) {
         if (odv_stat_seq == 0 || v != odv_stat) { odv_stat = v; odv_stat_seq = odv_stat_seq ? odv_stat_seq + 1 : std::max<uint32_t>(1, (uint32_t) dir_unix_s()); }   // (as built: the first seq is the clock's, so a restarted node's words are newer than the ones the others hold)
         return "ok\n";
     }
+    if (w.size() >= 3 && w[1] == "friend") return frc_control(w);   // v9.8n (3b.10): dir friend list | name | end | look | status
     if (w.size() == 3 && w[1] == "owner" && w[2] == "status") {
         char b[640]; snprintf(b, sizeof b, "OWNER paired=%s owner_node=%s devices=%zu revokes=%zu succeeds=%zu asked=%llu own=%llu not=%llu answered=%llu decoys=%llu shown=%d held=%llu devrecs=%zu gones=%zu met=%llu sum_out=%llu sum_in=%llu o_bad=%llu\n", dir_my_owner().empty() ? "no" : hex_of((const uint8_t *) dir_my_owner().data(), 8).c_str(),
                  dir_owner_ok ? "yes" : "no", dir_owner_devices.size(), dir_revokes.size(), dir_succeeds.size(), (unsigned long long) dir_n_ownq, (unsigned long long) dir_n_own_yes, (unsigned long long) dir_n_own_no, (unsigned long long) dir_n_ownp, (unsigned long long) dir_n_decoy, dir_show_owner ? 1 : 0, (unsigned long long) dir_n_ownq_held, odv_recs.size(), odv_gones.size(), (unsigned long long) odv_n_met, (unsigned long long) odv_n_sum_out, (unsigned long long) odv_n_sum_in, (unsigned long long) odv_n_bad);   // (round 437: held=; v9.8m, 3b.9: devrecs= to o_bad=)
@@ -8079,19 +8247,39 @@ static std::vector<uint32_t> fr_days(uint64_t un) {   // the record's days: toda
     if (sec < (uint64_t) FR_EDGE_S) v.push_back(d - 1); if (sec >= 86400 - (uint64_t) FR_EDGE_S) v.push_back(d + 1); return v;
 }
 static int fr_core_room(size_t friends) { return 512 - (int) friends; }
+// v9.8n (directory-spec 3b.10): a friend's device. A key to work with: a mutual friend's held FRDEV lists it and the friends file
+// holds it (FR-I1 stays, FRC-I4). A key to tell: an ended friend's device that has not answered our owner's UNFRIEND's time yet,
+// for 30 days, or rule 5's one known device of a friendship not confirmed yet: it is met for FR_SUM and what it lacks alone (no
+// mark, no FCARD, no view; the key stays untrusted)
+static bool frc_work(const std::string & k) { if (!fr_on || !odv_live() || k == odv_self() || !fr_keys.count(k)) return false; const FrcFriend * f = frc_of_dev(k); return f && frc_state(*f) == 1; }
+static bool frc_tellk(const std::string & k) {
+    if (!fr_on || !odv_live() || k == odv_self()) return false; const FrcFriend * f = frc_of_dev(k); if (!f) return false;
+    if (frc_state(*f) == 2) return true;   // rule 5's one known device, until its FR_SUM confirms (24 hours at most)
+    return frc_state(*f) == 3 && f->unf.compare(5, 32, odv_owner()) == 0 && !f->told.count(k) && dir_unix_s() < f->t_unf + FRC_KEEP_S;
+}
+static bool frc_handles(const std::string & k) { return frc_work(k) || frc_tellk(k); }
+static std::set<std::string> frc_keys_work, frc_keys_tell;   // as of the last look (every 0.5 s)
+static bool frc_sets() {   // true when either set changed
+    std::set<std::string> wk, tl; if (fr_on && odv_live()) for (auto & kv : frc_fr) { for (auto & d : kv.second.devs) { if (frc_work(d)) wk.insert(d); else if (frc_tellk(d)) tl.insert(d); } if (kv.second.one.size() == 32 && frc_tellk(kv.second.one)) tl.insert(kv.second.one); }
+    if (wk == frc_keys_work && tl == frc_keys_tell) return false; frc_keys_work.swap(wk); frc_keys_tell.swap(tl); return true;
+}
+static int frc_quiet(const std::string & k);   // (below)
+static void frc_hello(Session & s, const std::string & k, bool quiet, double t);
+static size_t frc_meets();
 // v9.8m (directory-spec 3b.9): one owner's computers use this path among themselves whatever their offer and wants. An own key: a
 // held DEVREC of this device's owner names it, no held REVOKE names it, and the friends file holds it (FR-I1 stays: the records
 // make no key trusted, ODV-I10); on a device that is paired and not removed itself. A key to tell: a held REVOKE of our owner
 // names it, no GONE of it is held, and the REVOKE is under 30 days old; it stays untrusted and is met to say that one thing
 static bool odv_own_key(const std::string & k) { return fr_on && odv_live() && k != odv_self() && odv_recs.count(k) > 0 && !odv_rev(k) && fr_keys.count(k) > 0; }
 static bool odv_tell_key(const std::string & k) { uint64_t f = 0; return fr_on && odv_live() && k != odv_self() && odv_rev(k, &f) && !odv_gones.count(k) && dir_unix_s() < f + ODV_TELL_S; }
-static bool odv_handles(const std::string & k) { return odv_own_key(k) || odv_tell_key(k); }
+static bool odv_handles(const std::string & k) { return odv_own_key(k) || odv_tell_key(k) || frc_handles(k); }   // (v9.8n, 3b.10: and a friend's device)
 static std::set<std::string> odv_keys_own, odv_keys_tell;   // as of the last look (every 0.5 s)
 static bool odv_sets() {   // true when either set changed
     std::set<std::string> o, tl; if (fr_on && odv_live()) { for (auto & kv : odv_recs) if (odv_own_key(kv.first)) o.insert(kv.first); odv_rev(std::string()); for (auto & kv : odv_revd) if (odv_tell_key(kv.first)) tl.insert(kv.first); }
-    if (o == odv_keys_own && tl == odv_keys_tell) return false; odv_keys_own.swap(o); odv_keys_tell.swap(tl); return true;
+    const bool fc = frc_sets();   // v9.8n (3b.10): the friends' devices, by the same look
+    if (o == odv_keys_own && tl == odv_keys_tell) return fc; odv_keys_own.swap(o); odv_keys_tell.swap(tl); return true;
 }
-static bool odv_part_on() { return fr_on && dir_on && dir_key_ok && !(odv_keys_own.empty() && odv_keys_tell.empty()); }   // rule 3: replaces FR-I7's last clause for one owner's own computers only
+static bool odv_part_on() { return fr_on && dir_on && dir_key_ok && !(odv_keys_own.empty() && odv_keys_tell.empty() && frc_keys_work.empty() && frc_keys_tell.empty()); }   // rule 3: replaces FR-I7's last clause for one owner's own computers only
 static bool odv_looking(double t) { return t - odv_t_look < ODV_LOOK_S; }
 static double odv_meet_s(double t) { return odv_looking(t) ? ODV_LOOK_MEET_S : ODV_MEET_S; }
 static void odv_hello(Session & s, const std::string & k, bool tell, double t);   // (below)
@@ -8105,7 +8293,7 @@ static void fr_set(const std::set<std::string> & hx) {
 }
 static void fr_handle() {   // v9.8m (3b.9): which keys are handled: one owner's own computers first, then the removed ones to tell, then friends by 10.11's order (with no own computer: 10.11's order exactly)
     const std::string own = dir_key_ok ? std::string((const char *) dir_key.pk, 32) : std::string();
-    std::set<std::string> all = fr_keys; for (auto & k : odv_keys_tell) all.insert(k);
+    std::set<std::string> all = fr_keys; for (auto & k : odv_keys_tell) all.insert(k); for (auto & k : frc_keys_tell) all.insert(k);   // (v9.8n: an ended friend's devices to tell)
     std::vector<std::pair<std::string, std::string>> ord; for (auto & k : all) ord.push_back({ std::string(1, odv_keys_own.count(k) ? '\0' : odv_keys_tell.count(k) ? '\1' : '\2') + dirmeet::b2b("DNILE-FRIEND-ORD1" + own + k, 16), k }); std::sort(ord.begin(), ord.end());
     std::set<std::string> handled; for (size_t i = 0; i < ord.size() && i < FR_MAX; i++) handled.insert(ord[i].second);
     { static bool said = false; if (ord.size() > FR_MAX && !said) { said = true; tlog("FRIENDS: more than 64 trusted keys: the first 64 by our order are handled (directory-spec 10.11)\n"); fflush(stdout); } }
@@ -8166,12 +8354,15 @@ static void fr_in(Session & s, const std::string & b) {   // FHELLO and FCARD (t
         if (fr_hin_t.size() > 4096) fr_hin_t.clear();
         const std::string k = fr_hello_check(b, link, std::string((const char *) my_pk, 32));
         const bool tell = !k.empty() && odv_tell_key(k);   // v9.8m (3b.9 rule 6): a removed computer of our owner, not told yet
-        if (k.empty() || (!fr_keys.count(k) && !tell)) { fr_n_hello_bad++; return; }   // a stranger, a bad signature: silence (as v9.6l, PRV-I6)
+        const int fq = k.empty() || tell ? 0 : frc_quiet(k);   // v9.8n (3b.10): an ended friend's device, or rule 5's one known device of a friendship not confirmed yet
+        if (k.empty() || (!fr_keys.count(k) && !tell && !fq)) { fr_n_hello_bad++; return; }   // a stranger, a bad signature: silence (as v9.6l, PRV-I6)
         fr_n_hello_in++;
         if (tell) { odv_hello(s, k, true, t); return; }   // (a session to tell: no mark, no FCARD, no sync: the key is not trusted, ODV-I10)
+        if (fq) { frc_hello(s, k, true, t); return; }   // (FR_SUM and what it lacks alone: no mark, no FCARD, no view)
         FrMark & m = fr_marks[&s]; if (m.t_up != s.t_up) { m = FrMark(); m.t_up = s.t_up; } m.key = k;
         if (!pv_pub && t - m.t_ans >= 1.0) { m.t_ans = t; fr_send_cards(s); }   // a PRIVATE device's cards to its trusted key (FR-I3: only here)
         if (odv_own_key(k)) odv_hello(s, k, false, t);   // v9.8m (3b.9 rule 3): one of our owner's computers: a meeting
+        else if (frc_work(k)) frc_hello(s, k, false, t);   // v9.8n (3b.10): a mutual friend's device: a friends' session
         return;
     }
     if (b.size() < 11) { fr_n_card_bad++; return; }
@@ -8274,7 +8465,9 @@ static void fr_tick(double t) {
             OdvPeer & op = odv_peers[p.key]; const bool need = p.contact.empty() || t - p.t_took >= FR_CONTACT_S;   // (a contact taken under 30 minutes ago is dialled without a new get)
             if (!need) op.t_gets0 = -1e18; else if (op.t_gets0 < -1e17) { op.t_gets0 = t; if (!part) { p.misses = 0; if (p.t_get > t) p.t_get = t; } }
             if (!p.contact.empty() && !fr_sess(p.link, false) && t - p.t_dial >= FR_DIAL_GAP) {
-                const double due = op.t_seen < -1e17 ? -1e18 : op.t_seen + odv_meet_s(t); const bool low = own < p.key;
+                const bool fo = !odv_own_key(p.key) && !odv_tell_key(p.key);   // v9.8n (3b.10): a friend's device: its own period (1800 s; 30 s while `dir friend look`), at once after a change to tell, 8 meetings at a time
+                double due = op.t_seen < -1e17 ? -1e18 : op.t_seen + (fo ? frc_meet_s(t) : odv_meet_s(t)); if (fo && frc_urgent.count(p.key)) due = -1e18; if (fo && frc_meets() >= (size_t) FRC_MEET_MAX) due = 1e18;
+                const bool low = own < p.key;
                 if (op.fails >= 3) { p.contact.clear(); op.fails = 0; }   // a dial that failed three times drops it: the gets begin again
                 else if (t >= due + (low ? 0.0 : FR_DIAL_LATE) && (low || t - p.t_took >= FR_DIAL_LATE)) {
                     mtcard::Card c; if (mtcard::parse(p.contact, c).empty() && (double) un < (double) mtcard::get(mtcard::fld(c, mtcard::F_TIME), 0, 8) + (double) mtcard::get(mtcard::fld(c, mtcard::F_TIME), 8, 4)) {
@@ -8416,6 +8609,180 @@ static void odv_tick(double t) {   // every 0.5 s: the own sessions' meetings, t
         OdvPeer & p = odv_peers[kv.first]; const bool fresh = up || (p.t_seen > -1e17 && t - p.t_seen <= thr);
         if (up != p.up || fresh != p.fresh) { p.up = up; p.fresh = fresh; odv_ev_due = true; } }   // rule 4: a computer's `up` changed, or its `seen` crossed the line
     if (odv_ev_due && t - odv_t_ev >= 1.0) { odv_ev_due = false; odv_t_ev = t; ev_emit("\"ev\":\"owner\",\"what\":\"devices\""); }   // (no key and no name: the engine then asks `dir owner devices`, EV-I2)
+}
+// ======== v9.8n (docs\directory-spec.md 3b.10; round 956): the friends' sessions, and an owner's own computers.
+// A friends' session: a session whose FHELLO checked under a device key a mutual friend's FRDEV lists, while the friends file
+// holds it; or, quiet (FR_SUM and what it lacks alone), under an ended friend's device or rule 5's one known device. Each side says
+// FR_SUM; then each sends by FRMSG what the other's sum lacks; a message is kept only when it checks and is newer. An own session
+// (3b.9) carries OWN_FSUM, OWN_FLIST where the sums differ, and FRMSG kinds 1-4 for every friend whose digest differs
+struct FrcSess { double t_up = 0, t_meet = 0; std::string key, fk, sum_out; bool quiet = false, echoed = false; };
+static std::map<const void *, FrcSess> frc_sess;   // the friends' sessions (a session's address, checked against its t_up)
+struct FrcOwn { double t_up = 0, t_out = -1e18, t_proc = -1e18; std::string fsum_out, listed_for; std::map<int, std::string> parts; };
+static std::map<const void *, FrcOwn> frc_own;     // what was said over each own session
+static size_t frc_meets() { return frc_sess.size(); }
+static void frc_msg_to(Session & s, int kind, const std::string & m) { if (m.empty()) return; dir_own_send(s, FR_MSG, std::string(1, (char) kind) + m); frc_n_msg_out++; }
+static void frc_sum_to(Session & s, FrcSess & o) {
+    auto it = frc_fr.find(o.fk); if (it == frc_fr.end()) return; const FrcFriend & f = it->second;
+    o.sum_out = mtcard::frsum_make(odv_owner(), f.made, f.t_unf, frc_mydev_seq, f.dev_seq); dir_own_send(s, FR_SUM, o.sum_out); frc_n_sum_out++;
+}
+static int frc_quiet(const std::string & k) {   // 1: an ended friend's device (within its 30 days); 2: rule 5's one known device
+    if (!fr_on || !odv_live() || k == odv_self()) return 0;
+    const FrcFriend * f = frc_of_dev(k); if (!f) return 0; const int st = frc_state(*f);
+    return st == 3 && dir_unix_s() < f->t_unf + FRC_KEEP_S ? 1 : st == 2 ? 2 : 0;
+}
+static void frc_hello(Session & s, const std::string & k, bool quiet, double t) {   // an FHELLO that checked under a friend's device key (fr_in)
+    { auto & sd = fr_said[&s]; if (sd.first != s.t_up && dc_link_of(s).size() == 32) {   // FHELLO both ways: the dialled side answers the FHELLO it took
+        uint8_t nn[16]; os_random(nn, 16); const std::string m = fr_hello_make(dir_key.sk, dir_key.pk, std::string((const char *) nn, 16), std::string((const char *) my_pk, 32), dc_link_of(s));
+        if (s.send_dgram(1, m.data(), m.size())) { fr_n_hello_out++; if (s.dk) s.dc_t_used = t; } sd = { s.t_up, t }; } }
+    odv_seen(k, t); frc_peers[k].t_seen = t;   // presence: an FHELLO of it that checked
+    std::string fk; if (!frc_of_dev(k, &fk) || fk.empty()) return;
+    FrcSess & o = frc_sess[&s]; if (o.t_up == s.t_up && o.key == k) return;   // (a later FHELLO of a lasting session: a sign of life)
+    o = FrcSess(); o.t_up = s.t_up; o.key = k; o.fk = fk; o.quiet = quiet; o.t_meet = t; frc_n_met++; frc_sum_to(s, o);
+}
+static std::vector<std::pair<std::string, std::string>> frc_digests() {   // each friend's digest, and our owner's own FRDEV as one more entry (his own key, its seq)
+    std::vector<std::pair<std::string, std::string>> v; if (frc_mydev_seq) v.push_back({ odv_owner(), mtcard::fr_digest(0, 0, frc_mydev_seq, 0) });
+    for (auto & kv : frc_fr) { const FrcFriend & f = kv.second; if (f.fr.empty() || !f.conf) continue; v.push_back({ kv.first, mtcard::fr_digest(f.made, f.t_unf, f.dev_seq, f.lab_seq) }); }   // (a FRIEND not confirmed yet is the step's computer's alone)
+    return v;
+}
+static std::string frc_fsum() { const auto v = frc_digests(); std::string b2; mtcard::put(b2, v.size(), 2); return b2 + mtcard::fsum_hash(v); }
+static void frc_flist_to(Session & s) {
+    const auto v = frc_digests(); const size_t parts = std::max<size_t>(1, (v.size() + 23) / 24);
+    for (size_t p = 0; p < parts; p++) { std::string b2; b2.push_back((char) p); b2.push_back((char) parts); for (size_t i = p * 24; i < v.size() && i < p * 24 + 24; i++) { b2 += v[i].first; b2 += v[i].second; } dir_own_send(s, OWN_FLIST, b2); }
+}
+static void frc_all_of(Session & s, const std::string & k) {   // what this computer holds of one friend (or our owner's own FRDEV), by FRMSG
+    if (k == odv_owner()) { frc_msg_to(s, 3, frc_mydev); return; }
+    auto it = frc_fr.find(k); if (it == frc_fr.end() || it->second.fr.empty() || !it->second.conf) return; const FrcFriend & f = it->second;
+    frc_msg_to(s, 1, f.fr); frc_msg_to(s, 3, f.dev); frc_msg_to(s, 2, f.unf); frc_msg_to(s, 4, f.lab);
+}
+static void frc_in(Session & s, uint8_t ty, const std::string & body) {   // 0x6A-0x6D from a session that is not keys-only
+    const double t = now(); bool own = false; std::string okey;
+    { auto m = fr_marks.find(&s); if (m != fr_marks.end() && m->second.t_up == s.t_up && odv_own_key(m->second.key)) { own = true; okey = m->second.key; } }
+    if (own) {   // an own session: OWN_FSUM, OWN_FLIST, FRMSG kinds 1-4
+        FrcOwn & o = frc_own[&s]; if (o.t_up != s.t_up) { o = FrcOwn(); o.t_up = s.t_up; }
+        if (ty == OWN_FSUM) {
+            if (body.size() != 18) { frc_n_bad++; return; } odv_seen(okey, t); const std::string mine = frc_fsum(); if (body == mine) return;
+            if (o.listed_for != mine + body) { o.listed_for = mine + body; frc_flist_to(s); }   // the sums differ: our list (once for each pair of sums)
+            return;
+        }
+        if (ty == OWN_FLIST) {
+            if (body.size() < 2 || (body.size() - 2) % 40 || body.size() > 2 + 24 * 40) { frc_n_bad++; return; } const int part = (uint8_t) body[0], parts = (uint8_t) body[1];
+            if (parts < 1 || parts > 11 || part >= parts) { frc_n_bad++; return; } odv_seen(okey, t);
+            o.parts[part] = body.substr(2); if ((int) o.parts.size() < parts) return;
+            std::map<std::string, std::string> theirs; for (auto & kv : o.parts) for (size_t i = 0; i + 40 <= kv.second.size(); i += 40) theirs[kv.second.substr(i, 32)] = kv.second.substr(i + 32, 8);
+            o.parts.clear(); if (t - o.t_proc < 1.0) return; o.t_proc = t;   // (answered once a second a session at most)
+            const auto mine = frc_digests(); bool lack = false; std::set<std::string> have;
+            for (auto & x : mine) { have.insert(x.first); auto th = theirs.find(x.first); if (th == theirs.end() || th->second != x.second) frc_all_of(s, x.first); }   // for every friend whose digest differs: what we hold of him
+            for (auto & kv : theirs) if (!have.count(kv.first)) lack = true;
+            { const std::string ms = frc_fsum(); if (lack && o.listed_for.compare(0, 18, ms) != 0) { o.listed_for = ms; frc_flist_to(s); } }   // it holds one we lack: our list, so that it sends him
+            return;
+        }
+        if (ty == FR_MSG) {
+            if (body.size() < 2 || (uint8_t) body[0] < 1 || (uint8_t) body[0] > 4) { frc_n_bad++; return; } odv_seen(okey, t);
+            const int r = frc_msg_take((uint8_t) body[0], body.substr(1), std::string());
+            if (r == -1) frc_n_bad++; else if (r == -2) { if (frc_orph.size() < FRC_ORPH_MAX) frc_orph.push_back({ (int) (uint8_t) body[0], body.substr(1) }); } else if (r == 1) frc_n_msg_in++;
+            return;
+        }
+        frc_n_bad++; return;   // (FR_SUM is a friends' session's: FRC-I9)
+    }
+    auto x = frc_sess.find(&s); if (x == frc_sess.end() || x->second.t_up != s.t_up) { frc_n_bad++; return; }   // a stranger, a session to tell of 3b.9, a trusted key that is no friend's device: dropped, counted, nothing answered
+    FrcSess & o = x->second; auto fi = frc_fr.find(o.fk); if (fi == frc_fr.end() || fi->second.fr.empty()) { frc_n_bad++; return; } FrcFriend & f = fi->second;
+    if (ty == FR_SUM) {
+        if (body.size() != mtcard::FRSUM_B || body.compare(0, 32, o.fk) != 0) { frc_n_bad++; return; } frc_n_sum_in++;
+        const uint64_t m = mtcard::get(body, 32, 8), u = mtcard::get(body, 40, 8); const uint32_t held = (uint32_t) mtcard::get(body, 52, 4);
+        if (frc_state(f) == 2 && m == f.made) { f.conf = true; f.one.clear(); frc_save(); frc_ev(f.said ? "confirmed" : "made"); f.said = true; }   // rule 5: its sum names the same made: it holds the FRIEND signed by both (FRC-I2)
+        const int st = frc_state(f);
+        if (st != 2 && f.made > m) frc_msg_to(s, 1, f.fr);                                    // the FRIEND when ours is newer
+        if (!f.unf.empty() && f.t_unf > u) frc_msg_to(s, 2, f.unf);                           // the UNFRIEND when ours is newer
+        if (st == 3 && !f.unf.empty() && u >= f.t_unf) f.told.insert(o.key);                  // it answered with a sum naming that time: told
+        if (st == 1 && !o.quiet && frc_mydev_seq > held) frc_msg_to(s, 3, frc_mydev);         // our owner's FRDEV when its seq is higher (never to an ended friend)
+        frc_urgent.erase(o.key);
+        if (!o.echoed) { o.echoed = true; frc_sum_to(s, o); }   // (ours once more: its first FR_SUM may have come before our FHELLO was checked)
+        return;
+    }
+    if (ty == FR_MSG) {
+        if (body.size() < 2) { frc_n_bad++; return; }
+        const int r = frc_msg_take((uint8_t) body[0], body.substr(1), o.fk);   // (kinds 1-3 about this friend alone; an FRLAB never: FRC-I5)
+        if (r < 0) { frc_n_bad++; return; } if (r == 1) { frc_n_msg_in++; frc_sum_to(s, o); }   // what we hold now, said again (an ending's teller waits for it)
+        return;
+    }
+    frc_n_bad++;   // (OWN_FSUM and OWN_FLIST are an own session's: FRC-I9)
+}
+static void frc_tick(double t) {   // every 0.5 s
+    static double t_next = 0, t_keep = 0; if (t < t_next) return; t_next = t + 0.5;
+    for (auto it = frc_sess.begin(); it != frc_sess.end();) { if (!fr_live(it->first, it->second.t_up)) it = frc_sess.erase(it); else ++it; }
+    for (auto it = frc_own.begin(); it != frc_own.end();) { if (!fr_live(it->first, it->second.t_up)) it = frc_own.erase(it); else ++it; }
+    frc_mydev_sync(false);
+    if (t >= t_keep) { t_keep = t + 5; const uint64_t un = dir_unix_s(); bool ch = false;
+        for (auto it = frc_fr.begin(); it != frc_fr.end();) { const int st = frc_state(it->second);
+            if ((st == 2 && un > it->second.t_held + FRC_UNCONF_S) || (st == 3 && un > it->second.t_unf + FRC_KEEP_S) || st == 0) { it = frc_fr.erase(it); ch = true; } else ++it; }   // a FRIEND not confirmed in 24 hours, an ending 30 days old: dropped
+        if (ch) { frc_save(); frc_ev_due = true; } }
+    if (!fr_on) return;
+    const std::string fs = frc_fsum(); const bool any = fs.compare(0, 2, std::string(2, '\0')) != 0;
+    for (auto & sp : sessions) { Session & s = *sp; if (!s.up || s.dc_closing) continue;
+        auto os = odv_sess.find(sp.get());
+        if (os != odv_sess.end() && os->second.t_up == s.t_up && odv_own_key(os->second.key)) {   // an own session: OWN_FSUM after OWN_SUM, again when our friendships change, and at each meeting of a lasting session
+            FrcOwn & o = frc_own[sp.get()]; if (o.t_up != s.t_up) { o = FrcOwn(); o.t_up = s.t_up; }
+            if (any && (o.fsum_out != fs || t - o.t_out >= odv_meet_s(t))) { o.fsum_out = fs; o.t_out = t; dir_own_send(s, OWN_FSUM, fs); }
+            continue; }
+        auto x = frc_sess.find(sp.get()); if (x == frc_sess.end() || x->second.t_up != s.t_up) continue; FrcSess & o = x->second;
+        auto fi = frc_fr.find(o.fk); if (fi == frc_fr.end() || fi->second.fr.empty()) { frc_sess.erase(x); continue; }
+        const std::string sum = mtcard::frsum_make(odv_owner(), fi->second.made, fi->second.t_unf, frc_mydev_seq, fi->second.dev_seq);
+        if (sum != o.sum_out || t - o.t_meet >= frc_meet_s(t)) { o.t_meet = t; frc_sum_to(s, o); }   // FR_SUM again when what we hold changes, and at each meeting of a lasting session
+    }
+    const double thr = frc_looking(t) ? FRC_LOOK_SEEN_S : FRC_SEEN_S;
+    for (auto & kv : frc_fr) { FrcFriend & f = kv.second; if (frc_state(f) != 1) continue; int up = 0; for (auto & d : f.devs) { auto p = frc_peers.find(d); if (p != frc_peers.end() && t - p->second.t_seen <= thr) up++; }
+        if (up != f.up) { f.up = up; frc_ev_due = true; } }   // presence: how many of his devices are on changed
+    if (frc_ev_due && t - frc_t_ev >= 1.0) { frc_ev_due = false; frc_t_ev = t; frc_ev("devices"); }
+}
+// ---- the selftest's FRC (no socket, no file: dir_d empty): the friendships' rules on this node
+static bool frc_selftest(std::string & why) {
+    const mtid::DevKey k0 = dir_key, o0 = dir_owner; const bool ko0 = dir_key_ok, oo0 = dir_owner_ok, fo0 = fr_on; const std::string f0 = dir_my_f13, d0 = dir_d; const auto rv0 = dir_revokes; const auto fk0 = fr_keys; const auto rc0 = odv_recs; const auto fr0 = frc_fr; const std::string md0 = frc_mydev; const uint32_t ms0 = frc_mydev_seq; const auto ml0 = frc_mydev_list;
+    const uint64_t ov0 = frc_n_over;
+    auto done = [&](bool ok, const char * w) { dir_key = k0; dir_owner = o0; dir_key_ok = ko0; dir_owner_ok = oo0; fr_on = fo0; dir_my_f13 = f0; dir_d = d0; dir_revokes = rv0; fr_keys = fk0; odv_recs = rc0; odv_revd_n = (size_t) -1; frc_fr = fr0; frc_mydev = md0; frc_mydev_seq = ms0; frc_mydev_list = ml0; frc_n_over = ov0; frc_orph.clear(); frc_urgent.clear(); if (!ok) why = w; return ok; };
+    mtid::DevKey me, fr, o3, home; for (mtid::DevKey * x : { &me, &fr, &o3, &home }) mtid::load_key(nullptr, *x);
+    const std::string ME((const char *) me.pk, 32), FR((const char *) fr.pk, 32), O3((const char *) o3.pk, 32), HM((const char *) home.pk, 32), D1(32, '\x41'), D2(32, '\x42'), LK(32, '\x51'); const uint64_t un = dir_unix_s();
+    dir_d.clear(); dir_revokes.clear(); odv_recs.clear(); odv_revd_n = (size_t) -1; fr_keys.clear(); frc_fr.clear(); frc_mydev.clear(); frc_mydev_seq = 0; frc_mydev_list.clear();
+    dir_owner = me; dir_owner_ok = true; dir_key = home; dir_key_ok = true; dir_my_f13 = mtcard::owner_field(me, home.pk); fr_on = true;
+    auto mk = [&](const mtid::DevKey & x, const mtid::DevKey & y, uint64_t made) { const std::string X((const char *) x.pk, 32), Y((const char *) y.pk, 32); const bool lo = X < Y; return mtcard::friend_sign2(lo ? y : x, mtcard::friend_sign1(lo ? x : y, mtcard::friend_body(X, Y, made))); };
+    const std::string f1 = mk(me, fr, un), f2 = mk(me, fr, un + 50), fx = mk(fr, o3, un);
+    if (f1.size() != mtcard::FRIEND_B || frc_take_friend(fx, true) != -1 || frc_take_friend(f1.substr(0, 141), true) != -1 || !frc_fr.empty()) return done(false, "a FRIEND of two other owners, or with one signature, taken");
+    if (frc_take_friend(f1, false, LK) != 1 || frc_state(frc_fr[FR]) != 2 || frc_fr[FR].one != LK) return done(false, "rule 5: U's FRIEND not kept as unconfirmed with its one known device");
+    if (frc_take_dev(mtcard::frdev_make(fr, 1, { D1 }, un)) != 1) return done(false, "a friend's FRDEV not taken");
+    fr_keys.insert(D1); if (frc_work(D1) || frc_handles(D1) || frc_work(LK) || !frc_tellk(LK) || frc_quiet(LK) != 2 || !frc_digests().empty()) return done(false, "FRC-I1: an unconfirmed friendship trusts a key, or is told to the owner's computers; its one known device is met quietly");
+    if (frc_take_friend(f1, true) != 1 || frc_state(frc_fr[FR]) != 1 || !frc_fr[FR].one.empty() || frc_take_friend(f1, true) != 0 || frc_tellk(LK) || frc_quiet(LK)) return done(false, "a FRIEND confirmed is mutual; the same again dropped");
+    if (!frc_work(D1) || frc_work(D2) || frc_tellk(D1)) return done(false, "FRC-I4: a friend's device is one his FRDEV lists");
+    fr_keys.clear(); if (frc_work(D1)) return done(false, "FRC-I4: a device the friends file does not name worked with (FR-I1)"); fr_keys.insert(D1);
+    if (frc_take_dev(mtcard::frdev_make(fr, 1, { D2 }, un)) != 0 || frc_take_dev(mtcard::frdev_make(fr, 2, std::vector<std::string>(33, D2), un)) != -1 || frc_fr[FR].devs.size() != 1 || frc_fr[FR].devs[0] != D1) return done(false, "an FRDEV whose seq is not higher, or of 33 devices, taken (the older list stays)");
+    if (frc_take_dev(mtcard::frdev_make(o3, 5, { D2 }, un)) != -2 || frc_take_dev(mtcard::frdev_make(fr, 2, { D1, D2 }, un)) != 1 || !frc_work(D1) || frc_fr[FR].devs.size() != 2) return done(false, "an FRDEV of a stranger taken, or a higher seq not");
+    const std::string lab = mtcard::frlab_make(me, FR, 1, "pal");
+    if (frc_take_lab(lab) != 1 || frc_fr[FR].name != "pal" || frc_take_lab(lab) != 0 || frc_take_lab(mtcard::frlab_make(fr, ME, 9, "x")) != -1 || frc_msg_take(4, mtcard::frlab_make(me, FR, 2, "y"), FR) != -1 || frc_fr[FR].name != "pal") return done(false, "FRC-I5: an FRLAB of another owner, or over a friends' session, taken");
+    const std::string s1 = frc_fsum(); if (frc_digests().size() != 1 || s1.size() != 18) return done(false, "the sums: a mutual friend one digest");
+    if (frc_msg_take(1, mk(me, o3, un), FR) != -1 || frc_msg_take(3, mtcard::frdev_make(o3, 1, { D1 }, un), FR) != -1 || frc_msg_take(2, mtcard::unfriend_make(o3, ME, un + 5), FR) != -1) return done(false, "a friends' session's FRMSG about another friend taken");
+    if (frc_take_unf(mtcard::unfriend_make(o3, ME, un + 5)) != -2 || frc_take_unf(mtcard::unfriend_make(o3, FR, un + 5)) != -1) return done(false, "an UNFRIEND signed by neither of the FRIEND's two keys taken");
+    const std::string un1 = mtcard::unfriend_make(fr, ME, un + 10);
+    if (frc_take_unf(un1) != 1 || frc_state(frc_fr[FR]) != 3 || frc_work(D1) || frc_tellk(D1) || frc_fsum() == s1 || frc_take_unf(un1) != 0) return done(false, "FRC-I3: the friend's UNFRIEND does not end it at once (and his devices are not ours to tell)");
+    if (frc_take_friend(f1, true) != 0 || frc_state(frc_fr[FR]) != 3) return done(false, "FRC-I3: an ended friendship came back from an older FRIEND");
+    if (frc_take_friend(f2, true) != 1 || frc_state(frc_fr[FR]) != 1 || !frc_work(D1) || frc_fr[FR].devs.size() != 2 || frc_fr[FR].name != "pal") return done(false, "a new step's FRIEND (a newer made) does not end the ending");
+    const std::string un2 = mtcard::unfriend_make(me, FR, un + 60);
+    if (frc_take_unf(un2) != 1 || frc_state(frc_fr[FR]) != 3 || !frc_tellk(D1) || !frc_tellk(D2) || frc_work(D1)) return done(false, "our owner's UNFRIEND: his devices not keys to tell");
+    frc_fr[FR].told.insert(D1); if (frc_tellk(D1) || !frc_tellk(D2)) return done(false, "a device that answered the ending still told");
+    { FrcFriend & f = frc_fr[FR]; f.unf = mtcard::unfriend_make(me, FR, un - FRC_KEEP_S - 5); f.t_unf = un - FRC_KEEP_S - 5; f.made = f.t_unf - 1; f.told.clear(); if (frc_tellk(D2)) return done(false, "an ending still told after 30 days"); }
+    // only the home makes; its FRDEV follows its unremoved computers
+    frc_fr.clear(); frc_take_friend(f1, true); odv_recs.clear(); odv_recs[HM].r.device = HM; odv_recs[D1].r.device = D1;
+    frc_mydev_sync(false); if (frc_mydev_seq != 1 || frc_mydev_list.size() != 2) return done(false, "the home's FRDEV not made of its unremoved computers");
+    frc_mydev_sync(false); if (frc_mydev_seq != 1) return done(false, "an FRDEV made again with nothing changed");
+    odv_recs.erase(D1); frc_mydev_sync(false); if (frc_mydev_seq != 2 || frc_mydev_list.size() != 1 || frc_digests().size() != 2) return done(false, "a computer less: no new FRDEV (seq + 1), or it is not one more digest");
+    dir_owner_ok = false; odv_recs[D2].r.device = D2; frc_mydev_sync(true); if (frc_mydev_seq != 2) return done(false, "FRC-I8: an FRDEV made by a node without the owner key");
+    if (frc_control({ "dir", "friend", "name", std::string(64, 'a'), "x" }) != "err not the home\n" || frc_control({ "dir", "friend", "end", std::string(64, 'a') }) != "err not the home\n") return done(false, "FRC-I8: name or end taken on a joined computer");
+    dir_owner_ok = true; if (frc_control({ "dir", "friend", "end", std::string(64, 'a') }) != "err no such friend\n" || frc_control({ "dir", "friend", "name", dir_hexs(FR), "a%0Ab" }).compare(0, 9, "err NAME:") != 0) return done(false, "an unknown key or a name with a control byte taken");
+    if (frc_control({ "dir", "friend", "name", dir_hexs(FR), "my%20pal" }) != "ok\n" || frc_fr[FR].name != "my pal" || frc_control({ "dir", "friend", "end", dir_hexs(FR) }) != "ok\n" || frc_state(frc_fr[FR]) != 3) return done(false, "the home's name and end not made");
+    { const std::string l = frc_control({ "dir", "friend", "list" }); if (l.find(" state=ended ") == std::string::npos || l.find("FDEV ") != std::string::npos || l.find(" name=my%20pal\n") == std::string::npos || l.compare(l.size() - 5, 5, "ok 1\n") != 0) return done(false, "the list: an ended friend with no FDEV line, its name percent-encoded"); }
+    // the bound: 256 friends
+    frc_fr.clear(); frc_loading = true; for (int i = 0; i < 256; i++) { mtid::DevKey x; mtid::load_key(nullptr, x); if (frc_take_friend(mk(me, x, un), true) != 1) { frc_loading = false; return done(false, "one of 256 friends refused"); } } frc_loading = false;
+    if (frc_take_friend(f1, true) != -1 || frc_count() != 256 || frc_n_over == ov0) return done(false, "a 257th friend taken");
+    { std::unique_ptr<Session> z(new Session()); z->keys_only = true; z->ko_fr = true; z->ko_t_made = 1000; if (ko_due_fr(*z, 1100) || !ko_due_fr(*z, 1150)) return done(false, "a friend's session's 150 s"); z->ko_t_step = 1010; if (ko_due_fr(*z, 1011.9) || !ko_due_fr(*z, 1012)) return done(false, "the session's 2 s after the step"); z->hh_add((const uint8_t *) std::string(64, 'a').data()); for (int i = 0; i < 5; i++) z->hh_add((const uint8_t *) std::string(64, (char) ('b' + i)).data()); if (z->hs_hh.size() != 4 || z->hs_hh.back() != std::string(32, 'f')) return done(false, "a session's last four handshake hashes"); }
+    if (FRC_MAX != 256 || FRC_DEV_MAX != 32 || FRC_MEET_MAX != 8 || FRC_MEET_S != 1800 || FRC_SEEN_S != 660 || FRC_LOOK_S != 120 || FR_OFFER != 0x67 || FR_MSG != 0x6A || OWN_FLIST != 0x6D || FRC_KEEP_S != 30 * 86400 || FRC_CLOCK_S != 600) return done(false, "the bounds and the frames' numbers");
+    return done(true, "");
 }
 // ---- the selftest's ODV (no socket, no file: dir_d empty): the records' form and order, `devs`, GONE, the node's own rules
 static bool odv_selftest(std::string & why) {
@@ -9082,7 +9449,7 @@ static bool gb_selftest(std::string & why) {
 static bool dir_dgram_in(Session & s, const char * p, size_t n) {   // user 1 (DC-I5: in-process only): by the frame's swarm id; a WHO by the block it names
     if (!dir_on) return false;
     if (n < dir::HDR) { dir_n_dg_unknown++; return true; }
-    if (((uint8_t) p[0] >= OWN_ASK && (uint8_t) p[0] <= OWN_REV) || ((uint8_t) p[0] >= OWN_OFFER && (uint8_t) p[0] <= OWN_DEV) || ((uint8_t) p[0] >= OWN_SUM && (uint8_t) p[0] <= OWN_STAT)) { dir_own_in(s, std::string(p, n)); return true; }   // v9.5j (3b): the owner key's frames (v9.8j: and 3b.8's three; v9.8m: and 3b.9's six)
+    if (((uint8_t) p[0] >= OWN_ASK && (uint8_t) p[0] <= OWN_REV) || ((uint8_t) p[0] >= OWN_OFFER && (uint8_t) p[0] <= OWN_DEV) || ((uint8_t) p[0] >= OWN_SUM && (uint8_t) p[0] <= OWN_FLIST)) { dir_own_in(s, std::string(p, n)); return true; }   // (v9.8n: and 3b.10's seven)   // v9.5j (3b): the owner key's frames (v9.8j: and 3b.8's three; v9.8m: and 3b.9's six)
     if (fr_on && ((uint8_t) p[0] == FR_HELLO || (uint8_t) p[0] == FR_CARD)) { fr_in(s, std::string(p, n)); return true; }   // v9.6m (directory-spec 10.11): the friends' frames (without --friends: unknown, as v9.6l)
     if ((uint8_t) p[0] == GB_OP) { gb_in_op(s, std::string(p, n)); return true; }   // round 392 (directory-spec 10.13): a GOP, served by a go-between, 2 from any other (PRV-I6)
     if ((uint8_t) p[0] == GB_RES) { if (gb_client) gb_in_res(s, std::string(p, n), now()); else gb_n_badres++; return true; }   // round 392: a GRES, to a client's operation
@@ -10847,9 +11214,10 @@ static bool ko_seek_word(const std::vector<std::string> & w, bool & home) { if (
 static const char * ko_due(const Session & s, double t) {   // why it ends now (12.7 (3)), or nullptr; a session with a TAIL never
     if (!s.keys_only) return nullptr;
     if (s.ko_end) return s.ko_end;                                                              // (i) the partner's sealed goodbye
-    if (s.ko_own) {   // v9.8j (12.8 rule 6): an own pairing's session: its step ends it; 12.7's (ii) and (iii) not
+    if (s.ko_own || s.ko_fr) {   // v9.8j (12.8 rule 6): an own pairing's session: its step ends it; 12.7's (ii) and (iii) not (v9.8n, 3b.10: a friend's pairing's the same, 2 s after its step)
         if (s.ko_now) return s.ko_now;                                                          // H at its step's end, N at its failure
-        if (s.ko_t_step > -1e17 && t - s.ko_t_step >= 10.0) return "10 s after its owner's step";   // N's done + 10 s (its OWN_FIN repeated meanwhile)
+        if (s.ko_fr && s.ko_t_step > -1e17 && t - s.ko_t_step >= 2.0) return "2 s after its friend's step";
+        if (!s.ko_fr && s.ko_t_step > -1e17 && t - s.ko_t_step >= 10.0) return "10 s after its owner's step";   // N's done + 10 s (its OWN_FIN repeated meanwhile)
         return t - s.ko_t_made >= 150.0 ? "150 s after it was made" : nullptr;                 // (iv) KO-I3
     }
     if (s.up && t - s.t_up >= 2.0) return "up 2 s: both sides hold both keys";                 // (ii)
@@ -10857,10 +11225,11 @@ static const char * ko_due(const Session & s, double t) {   // why it ends now (
     if (t - s.ko_t_made >= 150.0) return "150 s after it was made";                           // (iv) KO-I3
     return nullptr;
 }
+static bool ko_due_fr(const Session & s, double t) { return ko_due(s, t) != nullptr; }
 static void ko_close(size_t i, const char * why) {   // its goodbye twice when its keys are up (sealed; never to a partner that said its own), then gone; the peers files' lines stay
     Session & s = *sessions[i];
     if (!s.ko_end && s.sec.est && (s.up || s.located)) for (int k = 0; k < 2; k++) { std::string h = s.hello(32); s.send(h); }
-    tlog("KEYS-ONLY %s: ended (%s; link-pake-spec %s)\n", s.name.c_str(), why, s.ko_own ? "12.8" : "12.7"); fflush(stdout);
+    tlog("KEYS-ONLY %s: ended (%s; %s)\n", s.name.c_str(), why, s.ko_fr ? "directory-spec 3b.10" : s.ko_own ? "link-pake-spec 12.8" : "link-pake-spec 12.7"); fflush(stdout);
     s.close_all(); if (s.dc_ip) { dc_ips.erase(s.dc_ip); s.dc_ip = 0; } if (v7) s.v7_wipe(); ko_ended++;   // (as `drop`, and a dial's close: its keys wiped)
     sessions.erase(sessions.begin() + (long) i);
 }
@@ -10919,6 +11288,39 @@ static const char * os_due(int st, double t, double t0_, double t_up, double t_f
 static const char * os_word() { return ost == OS_UP ? "up" : ost == OS_OFFER ? "offer" : ost == OS_ASK ? "ask" : ost == OS_DONE ? "done" : ost == OS_FAILED ? "failed" : "-"; }
 static Session * own_sess() { for (auto & sp : sessions) if (sp->keys_only && sp->ko_own && sp->name == sname) return sp.get(); return nullptr; }   // the own pairing's session
 static const std::string Z16(16, '\0');
+// ======== v9.8n (directory-spec 3b.10; round 956): a node holds one pairing code and one friend's code at a time (FRC-I7). The
+// run's state above is the slot's that is "in" now; the other slot's waits in `alt`, and every way into this namespace (the
+// control lines, the tick, a datagram, a frame) brings its slot in first. Shared by both: the LAN socket, the rate limit, the dead
+// codes. The friend's slot marks its PKQ, PKP and PKH with a tag of its own where the pairing code's carry 16 zero bytes, so a
+// device never runs one slot's code against the other (each slot's five tries are its own)
+static std::string ktag(16, '\0'); static const std::string FTAG = "DNFR-SIGN-SLOT-1";
+static bool frs_on = false, frs_next = false;   // this run is a friend's with its step (`friend sign`)
+#define PK_SLOT(X) X(side) X(rnd_bad) X(linking) X(knew) X(wrote) X(made) X(t0) X(life) X(t_pkd) X(ph) X(pn) X(sname) X(tail) X(grp) X(nH) X(role_me) X(role_peer) X(code_h) X(st_word) X(why_word) X(ev_last) X(conf_name) X(conf_sys) \
+    X(run_from) X(last_c_from) X(win_from) X(ops) X(waiting) X(gone) X(cur) X(cur_on) X(ever_ran) X(my_n) X(t_q) X(t_ann) X(t_look) X(ann_w) X(look_i) X(ann_id) X(look_id) X(tries_left) X(wrong) X(runs) X(dropped_b) \
+    X(c_q_out) X(c_q_in) X(c_p_out) X(c_p_in) X(c_h_out) X(c_h_in) X(c_a_in) X(c_b_out) X(c_c_in) X(c_d_out) X(c_bad) X(c_bad_sid) X(c_limited) X(c_found) X(own_on) X(os_sig_ok) X(os_hist_ok) X(hist_have) X(ost) \
+    X(os_t0) X(os_t_up) X(os_t_first) X(os_t_last) X(peer_key_s) X(os_dev) X(os_owner) X(os_offer) X(os_ask) X(os_sig) X(os_fin) X(hist_out) X(hist_in) X(os_devs_out) X(os_devs_in) X(os_devs_n) X(os_n_out) X(os_n_in) X(os_n_bad) X(ktag) X(frs_on)
+struct Alt {
+#define X(v) decltype(v) v##_{};
+    PK_SLOT(X)
+#undef X
+    Alt() { st_word_ = "none"; life_ = 300; t_pkd_ = -1; t_q_ = t_ann_ = -1e18; ann_w_ = -1; tries_left_ = 5; os_t_last_ = -1e18; ktag_.assign(16, '\0'); }
+};
+static Alt alt; static int slot_now = 0;   // 0: the pairing code's slot is in; 1: the friend's
+static void slot_swap() {
+#define X(v) std::swap(v, alt.v##_);
+    PK_SLOT(X)
+#undef X
+    slot_now ^= 1;
+}
+struct SlotIn { bool sw; explicit SlotIn(int k) : sw(k != slot_now) { if (sw) slot_swap(); } ~SlotIn() { if (sw) slot_swap(); } };
+static bool alt_showing() { return alt.ph_ && alt.ph_->st == dnpake::PakeH::SHOWING; }   // (the LAN socket stays while the other slot shows a code)
+// the friend's step's state (the friend's slot's alone)
+enum FSt { FS_NONE = 0, FS_UP, FS_OFFER, FS_SIGN, FS_WAIT, FS_OK, FS_FAILED };
+static int fst = FS_NONE, fs_n = 0; static double fs_t0 = 0, fs_t_last = -1e18, fs_t_ans = -1e18; static bool fs_low = false, fs_unconf = false;
+static std::string fs_peer, fs_one, fs_half, fs_full, fs_peer_dev, fs_friend_ev; static uint64_t fs_n_out = 0, fs_n_in = 0, fs_n_bad = 0;
+static const char * fs_word() { return fst == FS_UP ? "up" : fst == FS_OFFER ? "offer" : fst == FS_SIGN ? "sign" : fst == FS_WAIT ? "wait" : fst == FS_OK ? "done" : fst == FS_FAILED ? "failed" : "-"; }
+static Session * fsess() { for (auto & sp : sessions) if (sp->keys_only && sp->ko_fr && sp->name == sname) return sp.get(); return nullptr; }   // the friend's pairing's session
+static std::string control_pk1(const std::vector<std::string> & w);
 static void rnd(uint8_t * p, size_t n) { if (!os_random(p, n)) { rnd_bad = true; memset(p, 0, n); } }
 static const dnpake::Rnd rnd_fn = [](uint8_t * p, size_t n) { rnd(p, n); };
 static std::string fresh16() { uint8_t b[16]; rnd(b, 16); return std::string((const char *) b, 16); }
@@ -10990,13 +11392,15 @@ static bool peers_edit(const std::string & role, const std::string & key) {   //
 }
 static void ev_now() {   // 12.3: one event a change (EV-I3); never the code, a name, an address or a key (EV-I2, PK-I6)
     if (side == NONE) return;
-    std::string f = std::string("\"ev\":\"pake\",\"side\":\"") + (side == HOME ? "home" : "new") + "\",\"state\":\"" + st_word + "\"";
+    std::string f = std::string("\"ev\":\"pake\",") + (frs_on ? "\"kind\":\"friend\"," : "") + "\"side\":\"" + (side == HOME ? "home" : "new") + "\",\"state\":\"" + st_word + "\"";   // (v9.8n, 3b.10: the friend's run's events say their kind)
     if (side == HOME) f += ",\"tries_left\":" + std::to_string(tries_left); else f += ",\"dropped\":" + std::to_string((unsigned long long) dropped_b);
     if (st_word == "failed") f += ",\"why\":" + ev_str(why_word);
+    if (frs_on && st_word == "done" && !fs_friend_ev.empty()) f += ",\"friend\":\"" + fs_friend_ev + "\"";   // v9.8n (3b.10): the new friend's owner key, for the engine alone (it gives him the name the owner typed)
     if (f != ev_last) { ev_last = f; ev_emit(f); }
 }
-static void lan_close() { if (LS != INVALID_SOCKET) { CLOSESOCK(LS); LS = INVALID_SOCKET; } }
+static void lan_close() { if (alt_showing()) return; if (LS != INVALID_SOCKET) { CLOSESOCK(LS); LS = INVALID_SOCKET; } }   // (v9.8n: not while the other slot shows a code)
 static void lan_open() {   // 12.1 (a): UDP 41797 on any address (nb: the home's own), the group joined; exclusive, or the LAN's answer is off
+    if (LS != INVALID_SOCKET) { lan_st = 1; return; }   // (v9.8n: the other slot's code opened it)
     LS = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP); if (LS == INVALID_SOCKET) { lan_st = 2; return; }
 #ifdef _WIN32
     { BOOL one = TRUE; setsockopt(LS, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, (const char *) &one, sizeof one); }
@@ -11014,6 +11418,11 @@ static void unlink_all() {   // 12.1 (e): the link pairing given up: the invite,
 }
 static void finish(const char * st, const std::string & w) {   // done or failed: every socket, opener and lookup of the pairing stopped; the run's secrets wiped (the objects' destructors)
     const bool failed = std::string(st) == "failed";
+    if (frs_on && (fst == FS_UP || fst == FS_OFFER || fst == FS_SIGN || fst == FS_WAIT)) {   // v9.8n (3b.10 rules 4 and 5): the friend's step's end ends its session (2 s after a done, at once at a failure); the link pairing's lines stay
+        linking = false; const bool unc = failed && fs_unconf; fst = failed ? FS_FAILED : FS_OK;
+        if (Session * s = fsess()) { if (failed) s->ko_now = "its friend's step failed"; else s->ko_t_step = now(); }
+        if (unc) { auto it = frc_fr.find(fs_peer); if (it != frc_fr.end() && frc_state(it->second) == 2 && !it->second.said) { it->second.said = true; frc_ev("made"); } }   // (U holds a FRIEND not confirmed yet: the list changed)
+    }
     if (own_on && (ost == OS_UP || ost == OS_OFFER || ost == OS_ASK)) {   // v9.8j (12.8 rules 6 and 7): the step's end ends its session (H at once, N at a failure, N's done 10 s later); a failed step undoes nothing
         linking = false; ost = failed ? OS_FAILED : OS_DONE;
         if (Session * s = own_sess()) { if (failed || side == HOME) s->ko_now = failed ? "its owner's step failed" : "its owner's step done"; else s->ko_t_step = now(); }
@@ -11045,13 +11454,14 @@ static void dht_tick(double t) {   // 12.1 (b): MP(w) and MP(w + 1) announced, M
 }
 static void openers(double t) {   // 12.1 (b): once a second for 20 s to each address found
     for (auto & kv : ops) { Op & o = kv.second; if (t - o.t_first > 20 || t - o.t_last < 1.0) continue; o.t_last = t;
-        if (side == HOME) { snd(pkh(Z16), o.a); c_h_out++; }
-        else { const std::string n_n = fresh16(); my_n.push_back({ n_n, t }); snd(std::string("DNPK1P") + n_n + Z16, o.a); c_p_out++; } }
+        if (side == HOME) { snd(pkh(ktag), o.a); c_h_out++; }
+        else { const std::string n_n = fresh16(); my_n.push_back({ n_n, t }); snd(std::string("DNPK1P") + n_n + ktag, o.a); c_p_out++; } }   // (v9.8n: ktag, the slot's own: 16 zero bytes for the pairing code)
 }
 static void after_h(double t) {   // H's state read after each step
     (void) t; if (!ph) return;
     if (ph->st == dnpake::PakeH::CONFIRM && st_word != "confirm") {
         conf_name = ph->peer_name; conf_sys = ph->peer_system; win_from = last_c_from; st_word = "confirm"; peer_key_s = ph->peer_key; lan_close(); ops.clear();
+        if (frs_on) { conf_name.clear(); conf_sys.clear(); control_pk1({ "pake", "approve", "yes" }); return; }   // v9.8n (3b.10, as built): a friend's code is its owner's consent: nothing about the other owner's computer is shown, nobody is asked
         tlog("PAKE: the code proved by a run: the owner is asked to approve the new device\n"); fflush(stdout); }
     if (ph->st == dnpake::PakeH::DEAD) { const std::string w = ph->why; finish("failed", h_why(w)); return; }
     tries_left = ph->tries; wrong = ph->n_wrong; runs = ph->n_pkb;
@@ -11059,6 +11469,7 @@ static void after_h(double t) {   // H's state read after each step
 }
 static std::string link_start(double t, const std::string & key, const uint8_t S[32], const sockaddr_in & to) {   // 12.1 (e): the link pairing after PKD; "" or why it failed
     role_me = role_of(my_pk); role_peer = role_of((const uint8_t *) key.data()); knew = peer_pk.count(role_peer) > 0 && peer_pk[role_peer] == key;
+    if (frs_on) for (auto & sp : sessions) if (sp->seek && sp->peer_role == role_peer && !sp->keys_only) return "no answer";   // (v9.8n, 3b.10: the friend's step never over a lasting session)
     if (own_on) for (auto & sp : sessions) if (sp->seek && sp->peer_role == role_peer && !sp->keys_only) return "no owner step";   // v9.8j (12.8 rule 10): never over a lasting session; nothing written
     if (side == NEW) {   // the joiner: H's key on disk before its first message (PA4's way), then the invite
         if (!knew) { if (!peers_edit(role_peer, key)) return "peers file"; wrote = true; peer_pk[role_peer] = key; }
@@ -11068,7 +11479,7 @@ static std::string link_start(double t, const std::string & key, const uint8_t S
     }
     ko_end_for("", role_peer);   // v9.8e (12.7): a keys-only session of the same partner still living (another NAME): ended, never taken for this pairing
     Session * s = sess_for(role_peer); linking = true; t_pkd = t;
-    if (!s) { const std::string r = control("seek " + sname + " " + role_me + " " + role_peer + " " + (tail.empty() ? std::string(side == HOME ? "keys home" : "keys new") : tail)); if (r != "OK\n") return "no link pairing"; made = true; s = sess_for(role_peer); if (s && own_on) s->ko_own = true; }
+    if (!s) { const std::string r = control("seek " + sname + " " + role_me + " " + role_peer + " " + (tail.empty() ? std::string(side == HOME ? "keys home" : "keys new") : tail)); if (r != "OK\n") return "no link pairing"; made = true; s = sess_for(role_peer); if (s && own_on) s->ko_own = true; if (s && frs_on) s->ko_fr = true; }
     if (s) control("hint " + s->name + " " + addr_str(to));   // the run's address: the first candidate (no DHT needed at home)
     st_word = "pairing"; tlog("PAKE: the link pairing (link-pairing-spec 6) as the %s, session %s\n", side == HOME ? "inviter" : "joiner", s ? s->name.c_str() : "?"); fflush(stdout);
     return "";
@@ -11097,7 +11508,7 @@ static void os_tick(double t) {   // 12.8 rules 4-6: the timers and the repeats;
     if (side == HOME && ost == OS_OFFER) { dir_own_send(*s, OWN_OFFER, dir_ownrec_mine); os_n_out++; os_t_last = t; }   // at once, then each second until N's first OWNASK
     else if (side == NEW && ost == OS_ASK) { dir_own_send(*s, OWN_ASK, os_ask); os_n_out++; os_t_last = t; }   // each second until both answers
 }
-static void own_frame(Session & s, uint8_t ty, const std::string & body) {   // v9.8j (12.8 rules 4 and 10, 3b.8): every OWN frame over a keys-only session, and 0x5C-0x5E over any
+static void own_frame1(Session & s, uint8_t ty, const std::string & body) {   // v9.8j (12.8 rules 4 and 10, 3b.8): every OWN frame over a keys-only session, and 0x5C-0x5E over any
     const double t = now();
     if (!s.keys_only || !s.ko_own || !own_on || s.name != sname) { os_n_bad++; return; }   // OWS-I1: never over another session, nor a keys-only one of a pairing without `own`
     if (ost == OS_DONE || ost == OS_FAILED) return;   // the step over: a repeat on its way, passed by
@@ -11157,22 +11568,120 @@ static void own_frame(Session & s, uint8_t ty, const std::string & body) {   // 
         finish("done", "");
     }
 }
+// ======== v9.8n (directory-spec 3b.10; round 956): the friend's step, inside the keys-only session of a friend's pairing, as
+// 12.8's step is inside an own pairing's. Each side: FR_OFFER (its OWNREC, signed by its owner key with this session's handshake
+// hash: the owner key is bound to the session's device, which the code chose). The holder of the lower owner key (L) signs the
+// FRIEND first (FR_SIGN); the other (U) checks, signs, keeps it as not confirmed and sends FR_DONE with its FRDEV; L checks, keeps
+// both and sends its own FR_DONE; U, on it, is mutual. Each frame again once a second until its answer, 10 times. Nothing of an
+// owner key, a device key or a signature goes to a log or a status
+static int fs_cut() { static const int v = getenv("MTL_TEST") && getenv("MTL_TEST_FR_CUT") ? atoi(getenv("MTL_TEST_FR_CUT")) : 0; return v; }   // a test switch (named, FC4): 1 U sends no FR_DONE; 2 L sends no FR_DONE; 3 L ends the session at its FR_DONE
+static std::string fs_offer(Session & s) {
+    if (s.hs_hh.empty()) return std::string(); std::string h = s.hs_hh.back();
+    if (getenv("MTL_TEST") && getenv("MTL_TEST_FR_BADHASH")) h.assign(32, '\x5a');   // a test switch (named, FC5): an offer made for another session's hash, as a replayed one is
+    return mtcard::froffer_make(dir_owner, dir_ownrec_mine, std::string((const char *) dir_key.pk, 32), h);
+}
+static void fs_send_done(Session & s) {   // FR_DONE: the FRIEND with both signatures | our owner's FRDEV; (as built) an FRDEV too long for one datagram with it goes before it, by FRMSG kind 3
+    frc_mydev_sync(true);
+    if (9 + fs_full.size() + frc_mydev.size() <= 1200) { dir_own_send(s, FR_DONE, fs_full + frc_mydev); fs_n_out++; }
+    else { dir_own_send(s, FR_MSG, std::string(1, '\x03') + frc_mydev); dir_own_send(s, FR_DONE, fs_full); fs_n_out += 2; }
+}
+static void fs_send(Session & s, double t) {   // what this side says now, and again each second
+    if (fst == FS_OFFER || fst == FS_SIGN) { const std::string o = fs_offer(s); if (!o.empty()) { dir_own_send(s, FR_OFFER, o); fs_n_out++; } }
+    if (fst == FS_SIGN && fs_low && !fs_half.empty()) { dir_own_send(s, FR_SIGN, fs_half); fs_n_out++; }
+    if (fst == FS_WAIT && fs_cut() != 1) fs_send_done(s);
+    fs_t_last = t; fs_n++;
+}
+static void fs_sync(double t) {   // the step begins where a friend's pairing without `sign` says done
+    if (!frs_on || !running() || fst != FS_NONE) return;
+    if (linking && (side == HOME ? (ph && ph->st == dnpake::PakeH::PAIRING) : (pn && pn->st == dnpake::PakeN::PAIRING)) && linked()) {
+        if (side == HOME && ph) ph->paired();
+        fst = FS_UP; fs_t0 = t; fs_t_last = -1e18; fs_n = 0; st_word = "signing";
+        tlog("PAKE: the link pairing done: the friend's step begins (directory-spec 3b.10)\n"); fflush(stdout); ev_now(); }
+}
+static void fs_tick(double t) {   // the timers and the repeats; the session gone or its partner's goodbye: failed
+    if (fst != FS_UP && fst != FS_OFFER && fst != FS_SIGN && fst != FS_WAIT) return;
+    Session * s = fsess();
+    if (!s || s->ko_end) { finish("failed", "no answer"); return; }
+    if (fst == FS_UP) { if (s->up) { fst = FS_OFFER; fs_n = 0; fs_t_last = -1e18; } else { if (t - fs_t0 >= 20.0) finish("failed", "no answer"); return; } }
+    if (t - fs_t_last < 1.0 || !s->up) return;
+    if (fs_n >= 10) { finish("failed", "no answer"); return; }   // 10 times with no answer
+    fs_send(*s, t);
+}
+static void fr_frame1(Session & s, uint8_t ty, const std::string & body) {   // 0x67-0x69 (and, over the step's session, an FRMSG of kind 3: FRC-I9)
+    const double t = now();
+    if (!s.keys_only || !s.ko_fr || !frs_on || s.name != sname) { frc_n_bad++; return; }   // never over another session, nor a keys-only one of a pairing without `friend sign`
+    if (fst == FS_FAILED) return;
+    fs_sync(t); if (fst == FS_UP && s.up) { fst = FS_OFFER; fs_n = 0; fs_t_last = -1e18; }
+    if (fst == FS_NONE || fst == FS_UP) { fs_n_bad++; frc_n_bad++; return; }
+    const std::string me((const char *) dir_owner.pk, 32);
+    if (ty == FR_OFFER) {
+        if (!fs_peer.empty()) return;   // the first offer kept
+        std::string ow, od; bool ok = false; for (auto it = s.hs_hh.rbegin(); it != s.hs_hh.rend() && !ok; ++it) ok = mtcard::froffer_check(body, *it, ow, od).empty();
+        if (!ok) { fs_n_bad++; frc_n_bad++; tlog("PAKE: an FR_OFFER that does not check for this session: the step fails (directory-spec 3b.10)\n"); fflush(stdout); finish("failed", "bad offer"); return; }
+        fs_n_in++;
+        if (ow == me) { finish("failed", "your own code"); return; }   // the owner inviting himself
+        for (auto & x : dir_succeeds) if (x.size() == mtcard::SUCCEED_B && x.compare(5, 32, ow) == 0) { finish("failed", "old owner"); return; }   // an owner key a held SUCCEED replaced
+        { auto it = frc_fr.find(ow); if ((it == frc_fr.end() || it->second.fr.empty()) && frc_count() >= FRC_MAX) { frc_n_over++; finish("failed", "too many friends"); return; } }
+        fs_peer = ow; fs_one = od; fs_low = me < ow; fst = FS_SIGN; fs_n = 0;
+        if (fs_low) { uint64_t made = dir_unix_s(); auto it = frc_fr.find(ow); if (it != frc_fr.end()) made = std::max(made, std::max(it->second.t_unf, it->second.made) + 1);   // (a new step's made is above the FRIEND and the ending it replaces)
+            fs_half = mtcard::friend_sign1(dir_owner, mtcard::friend_body(me, ow, made)); }
+        fs_send(s, t); return;
+    }
+    if (fs_peer.empty()) return;   // (before its offer: passed by; the next comes a second later)
+    std::string a, b2, o; uint64_t made = 0, dt = 0; uint32_t sq = 0; std::vector<std::string> dv;
+    if (ty == FR_SIGN) {
+        if (fst != FS_SIGN) return;   // a repeat on its way
+        if (fs_low || !mtcard::friend_half_check(body, a, b2, made).empty() || a != fs_peer || b2 != me) { fs_n_bad++; frc_n_bad++; return; }   // from the holder of the higher key, or naming other keys: dropped, counted
+        const uint64_t un = dir_unix_s(); if (made > un + FRC_CLOCK_S || made + FRC_CLOCK_S < un) { finish("failed", "clocks apart"); return; }
+        fs_n_in++; fs_full = mtcard::friend_sign2(dir_owner, body);
+        if (frc_take_friend(fs_full, false, fs_one) < 0) { finish("failed", "too many friends"); return; }
+        { auto it = frc_fr.find(fs_peer); fs_unconf = it != frc_fr.end() && frc_state(it->second) == 2; }
+        fst = FS_WAIT; fs_n = 0; fs_send(s, t); return;
+    }
+    if (ty == FR_MSG) { if (body.size() > 1 && body[0] == 3 && fst != FS_OK) fs_peer_dev = body.substr(1); else { fs_n_bad++; frc_n_bad++; } return; }   // (the long form's FRDEV, before its FR_DONE)
+    if (ty != FR_DONE || body.size() < mtcard::FRIEND_B) { fs_n_bad++; frc_n_bad++; return; }
+    const std::string full = body.substr(0, mtcard::FRIEND_B), dev = body.size() > mtcard::FRIEND_B ? body.substr(mtcard::FRIEND_B) : fs_peer_dev;
+    if (fs_low) {
+        if (fst == FS_OK) { if (full == fs_full && fs_cut() != 2 && t - fs_t_ans >= 0.5) { fs_t_ans = t; if (Session * x = fsess()) fs_send_done(*x); } return; }   // U's FR_DONE again: ours again
+        if (fst != FS_SIGN || full.compare(0, mtcard::FRIEND_HALF_B, fs_half) != 0 || !mtcard::friend_check(full, a, b2, made).empty()) { fs_n_bad++; frc_n_bad++; return; }
+        if (dev.empty()) return;
+        if (!mtcard::frdev_check(dev, o, sq, dv, dt).empty() || o != fs_peer || dv.size() > FRC_DEV_MAX) { fs_n_bad++; frc_n_bad++; return; }
+        fs_n_in++; fs_full = full; if (frc_take_friend(full, true) < 0) { finish("failed", "too many friends"); return; } frc_take_dev(dev);   // mutual on L
+        fs_t_ans = t; if (fs_cut() != 2) fs_send_done(s);
+        fs_friend_ev = hex_of((const uint8_t *) fs_peer.data(), 32); tlog("PAKE: U's FR_DONE checks: the friend's step done (directory-spec 3b.10)\n"); fflush(stdout); finish("done", "");
+        if (fs_cut() == 3) s.ko_now = "a test's cut";
+        return;
+    }
+    if (fst != FS_WAIT || full != fs_full) { if (fst != FS_OK) { fs_n_bad++; frc_n_bad++; } return; }
+    if (dev.empty()) return;
+    if (!mtcard::frdev_check(dev, o, sq, dv, dt).empty() || o != fs_peer || dv.size() > FRC_DEV_MAX) { fs_n_bad++; frc_n_bad++; return; }
+    fs_n_in++; frc_take_friend(full, true); frc_take_dev(dev); fs_unconf = false;   // mutual on U
+    fs_friend_ev = hex_of((const uint8_t *) fs_peer.data(), 32); tlog("PAKE: L's FR_DONE checks: the friend's step done (directory-spec 3b.10)\n"); fflush(stdout); finish("done", "");
+}
+static bool wants(const sockaddr_in & from, const char * p, int n) {   // is this "DNPK1" datagram the slot's that is in (by its tag, its H's nonce, its run's sid)
+    if (n < 6) return false; const char ty = p[5];
+    if (side == HOME && ph) { if (ty == 'P' || ty == 'Q') return n == 38 && memcmp(p + 22, ktag.data(), 16) == 0; if (ty == 'A' || ty == 'C') return n >= 38 && memcmp(p + 22, nH.data(), 16) == 0; return false; }
+    if (side == NEW && pn) {
+        if (ty == 'H') { if (n != 38) return false; const std::string e(p + 6, 16); if (e == ktag) return true; for (auto & x : my_n) if (x.first == e) return true; return false; }
+        if (ty == 'B' || ty == 'D') return cur_on && n >= 38 && ep_eq(from, cur.a) && memcmp(p + 6, (cur.nN + cur.nH).data(), 32) == 0; }
+    return false;
+}
 static void n_on_h(const sockaddr_in & from, const std::string & echo, const std::string & h) {   // 12.1 (b), (d): an H here
     c_h_in++;
     if (!pn || (pn->st != dnpake::PakeN::LOOKING && pn->st != dnpake::PakeN::RUNNING)) return;
-    bool mine = echo == Z16; for (auto & x : my_n) if (x.first == echo) mine = true;
+    bool mine = echo == ktag; for (auto & x : my_n) if (x.first == echo) mine = true;
     if (!mine) { c_bad++; return; }
     if (gone.count("n" + h) || gone.count("a" + std::to_string(ep_key(from)))) return;
     if (cur_on && (cur.nH == h || ep_eq(cur.a, from))) return;
     for (auto & x : waiting) if (x.nH == h || ep_eq(x.a, from)) return;
     if (waiting.size() >= 8) return;
-    Fnd f; f.a = from; f.nH = h; f.nN = echo == Z16 ? fresh16() : echo; waiting.push_back(f); c_found++;
+    Fnd f; f.a = from; f.nH = h; f.nN = echo == ktag ? fresh16() : echo; waiting.push_back(f); c_found++;
 }
 static void gone_add() { gone.insert("n" + cur.nH); gone.insert("a" + std::to_string(ep_key(cur.a))); cur_on = false; }
-static void rx(const sockaddr_in & from, const char * p, int n, double t) {   // a "DNPK1" datagram on the first socket
+static void rx1(const sockaddr_in & from, const char * p, int n, double t) {   // a "DNPK1" datagram on the first socket (v9.8n: for the slot that is in)
     const char ty = p[5];
     if (side == HOME && ph) {
-        if (ty == 'P') { if (n != 38 || memcmp(p + 22, Z16.data(), 16) != 0) { c_bad++; return; } c_p_in++; if (ph->st == dnpake::PakeH::SHOWING && lim_ok(from, t)) { snd(pkh(std::string(p + 6, 16)), from); c_h_out++; } return; }
+        if (ty == 'P') { if (n != 38 || memcmp(p + 22, ktag.data(), 16) != 0) { c_bad++; return; } c_p_in++; if (ph->st == dnpake::PakeH::SHOWING && lim_ok(from, t)) { snd(pkh(std::string(p + 6, 16)), from); c_h_out++; } return; }
         if (ty == 'A') {
             c_a_in++; if (n >= 38 && memcmp(p + 22, nH.data(), 16) != 0) { c_bad_sid++; return; }   // 12.1 (c): the sid's second half H's own
             const std::string d(p, (size_t) n), sid = n >= 38 ? d.substr(6, 32) : std::string(); const std::string b = ph->datagram(t, d);
@@ -11204,23 +11713,24 @@ static void rx(const sockaddr_in & from, const char * p, int n, double t) {   //
     }
     c_bad++;
 }
-static void lan_rx(const sockaddr_in & from, const char * p, int n, double t) {   // 12.1 (a): PKQ alone, from the home network alone
+static void lan_rx1(const sockaddr_in & from, const char * p, int n, double t) {   // 12.1 (a): PKQ alone, from the home network alone
     if (!is_private(from)) return;
-    if (n != 38 || memcmp(p, "DNPK1Q", 6) != 0 || memcmp(p + 22, Z16.data(), 16) != 0) { c_bad++; return; }
+    if (n != 38 || memcmp(p, "DNPK1Q", 6) != 0 || memcmp(p + 22, ktag.data(), 16) != 0) { c_bad++; return; }
     c_q_in++;
     if (side != HOME || !ph || ph->st != dnpake::PakeH::SHOWING || !lim_ok(from, t)) return;
     snd(pkh(std::string(p + 6, 16)), from); c_h_out++;
 }
 static void n_query(double t) {   // 4.1: PKQ to the broadcast and the group at 41797, a fresh nonce each
-    const std::string n_n = fresh16(); my_n.push_back({ n_n, t }); const std::string q = std::string("DNPK1Q") + n_n + Z16;
+    const std::string n_n = fresh16(); my_n.push_back({ n_n, t }); const std::string q = std::string("DNPK1Q") + n_n + ktag;
     sockaddr_in b{}; b.sin_family = AF_INET; b.sin_port = htons(LAN_PORT); b.sin_addr.s_addr = htonl(0xffffffffu); snd(q, b);
     sockaddr_in g = b; inet_pton(AF_INET, GROUP, &g.sin_addr); snd(q, g); c_q_out += 2;
 }
-static void tick(double t) {
+static void tick1(double t) {
     if (!running()) return;
     while (!my_n.empty() && (t - my_n.front().second > 30 || my_n.size() > 256)) my_n.pop_front();
     if (rnd_bad) { finish("failed", "no random source"); return; }
     if (own_on) { os_sync(t); if (ost != OS_NONE) { os_tick(t); return; } }   // v9.8j (12.8): the owner's step, once begun, is the pairing's only work
+    if (frs_on) { fs_sync(t); if (fst != FS_NONE) { fs_tick(t); return; } }   // v9.8n (3b.10): the friend's step the same
     if (side == HOME) {
         ph->tick(t);
         if (ph->st == dnpake::PakeH::SHOWING) { dht_tick(t); openers(t); }
@@ -11250,12 +11760,14 @@ static void reset_counts() {
     own_on = false; ost = OS_NONE; os_sig_ok = os_hist_ok = hist_have = false; os_t0 = os_t_up = os_t_first = 0; os_t_last = -1e18; os_n_out = os_n_in = os_n_bad = 0;   // v9.8j (12.8): the step's state; the history's bytes wiped at the next pairing's start
     wipe_s(hist_out); wipe_s(hist_in); wipe_s(os_ask); wipe_s(os_sig); wipe_s(os_fin); wipe_s(os_offer); peer_key_s.clear(); os_dev.clear(); os_owner.clear();
     os_devs_out.clear(); os_devs_in.clear(); os_devs_n = 0;
+    frs_on = frs_next; frs_next = false; ktag = frs_on ? FTAG : Z16;   // v9.8n (3b.10): the friend's slot's run
+    if (slot_now == 1) { fst = FS_NONE; fs_n = 0; fs_t0 = 0; fs_t_last = fs_t_ans = -1e18; fs_low = fs_unconf = false; fs_peer.clear(); fs_one.clear(); fs_half.clear(); fs_full.clear(); fs_peer_dev.clear(); fs_friend_ev.clear(); fs_n_out = fs_n_in = fs_n_bad = 0; }
 }
 static double life_of(bool fr) {
     if (getenv("MTL_TEST") && getenv("MTL_PAKE_LIFE_S")) { const double v = atof(getenv("MTL_PAKE_LIFE_S")); if (v >= 1 && v <= 86400) return v; }   // a test switch, named (12.5: PK7)
     return fr ? 86400.0 : 300.0;
 }
-static std::string status_line() {   // 12.4: states and counts only
+static std::string status_line1() {   // 12.4: states and counts only (v9.8n: the slot's that is in)
     if (side == NONE) return "";
     std::string w = why_word; for (auto & ch : w) if (ch == ' ') ch = '_'; if (w.empty()) w = "-";
     char b[900]; snprintf(b, sizeof b, "PAKE side=%s state=%s why=%s tries_left=%d wrong=%llu dropped=%llu runs=%llu lan=%s dht=%s found=%llu q_out=%llu q_in=%llu p_out=%llu p_in=%llu h_out=%llu h_in=%llu a_in=%llu b_out=%llu c_in=%llu d_out=%llu bad=%llu bad_sid=%llu limited=%llu tail=%s ko_ended=%llu own=%s ostep=%s o_out=%llu o_in=%llu o_bad=%llu\n",
@@ -11264,9 +11776,9 @@ static std::string status_line() {   // 12.4: states and counts only
         (unsigned long long) c_c_in, (unsigned long long) c_d_out, (unsigned long long) c_bad, (unsigned long long) c_bad_sid, (unsigned long long) c_limited, tail.empty() ? "keys" : "forward", (unsigned long long) ko_ended, own_on ? "yes" : "no", os_word(), (unsigned long long) os_n_out, (unsigned long long) os_n_in, (unsigned long long) os_n_bad);   // (v9.8j: own= to o_bad=, 12.8 rule 8)
     return b;
 }
-static std::string control_pk(const std::vector<std::string> & w) {   // 12.2
+static std::string control_pk1(const std::vector<std::string> & w) {   // 12.2 (v9.8n: the slot's that is in)
     const double t = now();
-    if (w.size() == 2 && w[1] == "status") { std::string s = status_line(); if (s.empty()) return "PAKE side=none state=none\n"; if (side == HOME && st_word == "confirm") { s.pop_back(); s += " name=" + pct_enc(conf_name) + " system=" + pct_enc(conf_sys) + "\n"; } return s; }
+    if (w.size() == 2 && w[1] == "status") { std::string s = status_line1(); if (s.empty()) return "PAKE side=none state=none\n"; if (side == HOME && st_word == "confirm") { s.pop_back(); s += " name=" + pct_enc(conf_name) + " system=" + pct_enc(conf_sys) + "\n"; } return s; }
     if (w.size() == 2 && w[1] == "cancel") { if (!running()) return "err no pairing runs\n"; finish("failed", "cancelled"); return "ok\n"; }
     if (w.size() == 3 && w[1] == "approve" && (w[2] == "yes" || w[2] == "no")) {
         if (side != HOME || !ph || ph->st != dnpake::PakeH::CONFIRM) return "err not waiting for the owner\n";
@@ -11291,7 +11803,7 @@ static std::string control_pk(const std::vector<std::string> & w) {   // 12.2
         wipe_s(hist_in); hist_have = false; return a;
     }
     const bool show = w.size() >= 3 && w[1] == "show", enter = w.size() >= 6 && w[1] == "enter";   // (v9.8e, 12.7: TAIL may be absent)
-    if (!show && !enter) return "err pake show NAME [own | friend] [TAIL...] | pake enter CODE DEVNAME SYSTEM NAME [own | friend] [TAIL...] | pake approve yes|no | pake status | pake cancel | pake key | pake history [HEX]\n";
+    if (!show && !enter) return "err pake show NAME [own | friend [sign]] [TAIL...] | pake enter CODE DEVNAME SYSTEM NAME [own | friend [sign]] [TAIL...] | pake approve yes|no | pake status [friend] | pake cancel [friend] | pake key | pake history [HEX]\n";
     if (running()) return "err a pairing is under way (pake cancel first)\n";
     if (!v7 || peers_path.empty()) return "err the PAKE needs --keys or --device-key and --peers FILE (link-pake-spec 12.1 (f))\n";
     std::string dn, sy;
@@ -11321,6 +11833,35 @@ static std::string control_pk(const std::vector<std::string> & w) {   // 12.2
     side = NEW; pn.reset(new dnpake::PakeN(w[2], ci, std::string((const char *) my_pk, 32), dn, sy, rnd_fn)); pn->life = life; grp = w[2].substr(0, 3); st_word = "looking";
     tlog("PAKE: a code entered (%s): looking on the home network%s\n", fr ? "a friend's" : "a device's", dht_on ? " and at the meeting point" : ""); fflush(stdout);
     ev_now(); return "ok\n";
+}
+// ---- v9.8n (directory-spec 3b.10): the ways in, each bringing its slot in. `pake show NAME friend sign`, `pake enter CODE - - NAME
+// friend sign`, `pake status friend` and `pake cancel friend` are the friend's slot's; every other line the pairing code's
+static std::string fr_status_tail() { char b[160]; snprintf(b, sizeof b, " kind=friend fstep=%s f_out=%llu f_in=%llu f_bad=%llu\n", fs_word(), (unsigned long long) fs_n_out, (unsigned long long) fs_n_in, (unsigned long long) fs_n_bad); return b; }
+static std::string status_line() { std::string s; { SlotIn a(0); s = status_line1(); } { SlotIn b(1); std::string f = status_line1(); if (!f.empty()) { f.pop_back(); s += f + fr_status_tail(); } } return s; }
+static void own_frame(Session & s, uint8_t ty, const std::string & body) { SlotIn a(0); own_frame1(s, ty, body); }
+static void fr_frame(Session & s, uint8_t ty, const std::string & body) { SlotIn b(1); fr_frame1(s, ty, body); }
+static void tick(double t) { { SlotIn a(0); tick1(t); } { SlotIn b(1); tick1(t); } }
+static void rx(const sockaddr_in & from, const char * p, int n, double t) {
+    for (int k = 0; k < 2; k++) { SlotIn a(k); if (wants(from, p, n)) { rx1(from, p, n, t); return; } }
+    SlotIn a(0); rx1(from, p, n, t);   // (neither's: counted by the pairing code's slot, as before)
+}
+static void lan_rx(const sockaddr_in & from, const char * p, int n, double t) {
+    for (int k = 0; k < 2; k++) { SlotIn a(k); if (is_private(from) && wants(from, p, n)) { lan_rx1(from, p, n, t); return; } }
+    SlotIn a(0); lan_rx1(from, p, n, t);
+}
+static std::string control_pk(const std::vector<std::string> & w) {
+    const bool fsign = w.size() >= 5 && (w[1] == "show" || w[1] == "enter") && w[w.size() - 2] == "friend" && w.back() == "sign";
+    const bool fword = w.size() == 3 && (w[1] == "status" || w[1] == "cancel") && w[2] == "friend";
+    if (!fsign && !fword) { SlotIn a(0); return control_pk1(w); }
+    SlotIn b(1);
+    if (fword) { std::string r = control_pk1({ w[0], w[1] }); if (w[1] == "status") { r.pop_back(); r += side == NONE ? std::string(" kind=friend\n") : fr_status_tail(); } return r; }
+    if (running()) return "busy friend\n";   // one friend's code at a time; the pairing code's slot is untouched (FRC-I7)
+    if (w.size() != (w[1] == "show" ? 5u : 8u)) return "err pake show NAME friend sign | pake enter CODE - - NAME friend sign (no TAIL: directory-spec 3b.10)\n";
+    if (!dir_owner_ok) return "err friend sign needs --owner-key (the owner's home device)\n";
+    if (!dir_on || !dir_key_ok) return "err friend sign needs --dir and --device-key\n";
+    frs_next = true; const std::string r = control_pk1(std::vector<std::string>(w.begin(), w.end() - 1)); frs_next = false;
+    if (r.compare(0, 4, "err ") != 0) { tlog("PAKE: a friend's code with its step: the friendship is signed after the link pairing (directory-spec 3b.10)\n"); fflush(stdout); }
+    return r;
 }
 // PKN (12.6): MP's vectors, the names, the percent decoding and encoding, the code's form, the tail's check, the refusal without a peers file
 static bool selftest(std::string & why) {
@@ -13031,6 +13572,8 @@ int main(int argc, char ** argv) {
             std::string owwhy; const bool owok = ow_selftest(owwhy);   // v9.5j (directory-spec 3b)
             st_line("selftest: owner OW %s%s\n", owok ? "ok (3b: an owner pairs a device by OWNASK and OWNSIG, a stranger's OWNSIG refused; a member of the same owner answers an OWNQ with an OWNP that opens, another owner's member and a revoked one with the decoy of one length; an OWNP replayed to another head refused; a REVOKE of another owner not taken; v9.8j (3b.8): OWS-I8, an OWNSIG of another owner than asked refused by an unpaired device)" : "WRONG at ", owok ? "" : owwhy.c_str());
             std::string odvwhy; const bool odvok = odv_selftest(odvwhy);   // v9.8m (directory-spec 3b.9)
+            std::string frcwhy; const bool frcok = frc_selftest(frcwhy);   // v9.8n (directory-spec 3b.10)
+            st_line("selftest: friendships FRC %s%s\n", frcok ? "ok (3b.10: a FRIEND of two other owners or with one signature refused; U's kept as unconfirmed with its one known device, trusting no key and told to no computer; confirmed, mutual; a friend's device only by his FRDEV and the friends file; an FRDEV of 33 devices or a lower seq leaves the older list; an FRLAB of another owner, or over a friends' session, refused; an UNFRIEND by neither key refused, by either ends at once, an older FRIEND never revives, a newer one does; our owner's ending told to each device until it answers, 30 days; only the home makes an FRDEV, a name, an ending; the 257th friend refused; a friend's session ends 2 s after its step)" : "WRONG at ", frcok ? "" : frcwhy.c_str());
             st_line("selftest: device records ODV %s%s\n", odvok ? "ok (3b.9: a DEVREC made and checked, a changed byte, a set flag bit other than 0, a name with a control byte and 65 bytes of name refused; only the owner's node makes one, the home's with the home flag, a rename seq + 1 with the same since; a device takes its own owner's only, the higher seq replaces, the same and a lower dropped; devs equal for equal sets in any order, another after a rename or a GONE; an own key needs a record, no REVOKE and the friends file; a removed computer is a key to tell for 30 days until its GONE, signed by itself and of a held REVOKE; the gets' gaps; a control line's name)" : "WRONG at ", odvok ? "" : odvwhy.c_str());
             std::string dbwhy; const bool dbok = dialback::selftest(dbwhy);   // v9.5i (directory-spec 13)
             st_line("selftest: dial-back DB %s%s\n", dbok ? "ok (13: an open asker reachable by 3 of 3, the 'B' from the third node only; asked again within 10 minutes: ignored, the verdict stands; a filtered asker, three 'B's sent and none arrived: not reachable; a 'B' from an address it sent to a void vote; an M holding the asker's ticket refuses, no verdict; a verdict ends after 30 minutes; 13.7: witnesses of one network no verdict, of two reachable by strangers with the round's own unchanged, a NOT REACHABLE round forgets them (DIR-I80), two new networks again, 30 minutes on not, 64 networks held)" : "WRONG at ", dbok ? "" : dbwhy.c_str());
@@ -13285,7 +13828,7 @@ int main(int argc, char ** argv) {
             st_line("selftest: the suspicion's try SQ %s%s\n", sqok ? "ok (5a.23: (A) a SUSPECT taken from another's accusation, no ticket of its key held, tried once 2.25-3.75 s later with that record, to its subject alone; (B) the subject's ALIVE ends it, no second try; (C) a ticket holder makes none; (D) one DEAD before its due time never tried by it; (E) under the shared cap (stry_gap_s 0) due with a DEAD's try it goes first, both inside the 5-s cap; (F) a subject refuting its voided accuser's record sent by another node sends that node the three flags, once in 60 s; (G) susp_try_s 0 makes none; 5a.24: (I) two taken together both tried within 6 s, 1 s apart at least, their own cap; (J) one untried at its lone accuser's DEAD tried at once, and with stry_at_dead false not before 5a.22's first age)" : "WRONG at ", sqok ? "" : sqwhy.c_str());
             std::string atwhy; const bool atok = swarm::answer_selftest(atwhy);   // v9.6h (directory-spec 5a.17, DIR-I68; round 372)
             st_line("selftest: answer time AT %s%s\n", atok ? "ok (5a.17: a neighbour 2.05 s late is SUSPECT at its first probe and its late ACKs teach its answer time; its next probe is answered by its first PING's ACK, no SUSPECT; an ACK from another key or of a seq never sent, and one 3.5 s late, teach nothing; on-time answers forget it at the fourth; a crash with the time held is SUSPECT 2.75 s after the first PING; a LEAVE and a wake forget it)" : "WRONG at ", atok ? "" : atwhy.c_str());
-            return ok && bok && sok && cok && rok && dcok && stok && mtok && seok && sjok && dkok && paok && d6ok && s6ok && dlok && dmok && swok && spok && hvok && idok && avok && dbok && owok && odvok && rkok && adok && agok && rgok && tmok && rwok && jnok && bkok && rrok && sp6ok && v7ok && mfok && hdok && asok && pwok && kpok && unok && thok && dskok && cjok && haok && tnok && syok && rvok && vwok && afok && xvok && gbok && l2ok && dsok && srok && j3ok && snok && cuok && g2ok && ftok && siok && dfok && rfok && ngok && chok && enok && sgok && daok && oaok && csok && cfok && xdok && vnok && ovok && wiok && rnok && maok && rpok && fjok && olok && brok && bwok && ptok && ldok && ofok && atok && krok && evok && ctok && msok && pv6ok && rk6ok && sr6ok && op6ok && lvok && frpok && gwok && smok && iaok && vdok && rtok && sqok && taok && kaok && kcok && pkok && pkrok && pknok && ljok && lbok && tkok && st_wrong == 0 ? 0 : 1;   // (v9.6c: MA, RP and the three new ones named; and no line said WRONG)
+            return ok && bok && sok && cok && rok && dcok && stok && mtok && seok && sjok && dkok && paok && d6ok && s6ok && dlok && dmok && swok && spok && hvok && idok && avok && dbok && owok && odvok && frcok && rkok && adok && agok && rgok && tmok && rwok && jnok && bkok && rrok && sp6ok && v7ok && mfok && hdok && asok && pwok && kpok && unok && thok && dskok && cjok && haok && tnok && syok && rvok && vwok && afok && xvok && gbok && l2ok && dsok && srok && j3ok && snok && cuok && g2ok && ftok && siok && dfok && rfok && ngok && chok && enok && sgok && daok && oaok && csok && cfok && xdok && vnok && ovok && wiok && rnok && maok && rpok && fjok && olok && brok && bwok && ptok && ldok && ofok && atok && krok && evok && ctok && msok && pv6ok && rk6ok && sr6ok && op6ok && lvok && frpok && gwok && smok && iaok && vdok && rtok && sqok && taok && kaok && kcok && pkok && pkrok && pknok && ljok && lbok && tkok && st_wrong == 0 ? 0 : 1;   // (v9.6c: MA, RP and the three new ones named; and no line said WRONG)
         }
         else { fprintf(stderr, "unknown: %s\n", a.c_str()); return 2; }
     }
@@ -13770,6 +14313,7 @@ int main(int argc, char ** argv) {
         pv_tick(t);   // v9.6l (directory-spec 10.10): the offer's public, every 0.5 s
         fr_tick(t);   // v9.6m (directory-spec 10.11): the friends file, the records, the friends' sessions and entries, every 0.5 s
         if (dir_on) odv_tick(t);   // v9.8m (directory-spec 3b.9): one owner's computers' meetings, which are on, the `devices` event
+        if (dir_on) frc_tick(t);   // v9.8n (directory-spec 3b.10): the friends' sessions, an owner's own computers' sums, the home's FRDEV, the `friend` event
         gb_tick(t);   // round 392 (directory-spec 10.13): the go-between, both sides
         lmv_read_file(t);   // v9.6l (update-trust-spec 3d): the statement's file every 60 s whatever the sessions (it was an up session's tick only)
         rs_tick(t);   // v9.2 (section 8d)
@@ -14096,7 +14640,7 @@ int main(int argc, char ** argv) {
                         // v8.8 (no 'J' from it yet: it drops its own when it answers ours, so ours must complete)
                         const bool keep_ours = hsess->sec.pend && (memcmp(my_pk, hs.rs, 32) < 0 || !hsess->ck_peer_j);
                         if (keep_ours) tlog("KEYS %s: we answer its first message and keep ours pending (%s)\n", hsess->name.c_str(), memcmp(my_pk, hs.rs, 32) < 0 ? "our key is the lower: ours is the one both keep" : "it may be older than v8.8");
-                        uint8_t ks[32], kr[32]; hs.split(ks, kr); hsess->v7_install(ks, kr, mine, theirs, false, keep_ours); crypto_wipe(ks, 32); crypto_wipe(kr, 32); hs.wipe();
+                        uint8_t ks[32], kr[32]; hsess->hh_add(hs.h); hs.split(ks, kr); hsess->v7_install(ks, kr, mine, theirs, false, keep_ours); crypto_wipe(ks, 32); crypto_wipe(kr, 32); hs.wipe();
                         pair_joiner_done(*hsess, "it began a handshake with our key");   // v8.2 (round 241, T5): the inviter knew our key already
                         if (!is_virtual(from)) { hsess->addr = from; if (!hsess->located) { hsess->located = true; tlog("LOCATED %s %s (its first message)\n", hsess->name.c_str(), addr_str(from).c_str()); } }
                         continue;
@@ -14123,7 +14667,7 @@ int main(int argc, char ** argv) {
                         { const uint8_t * rest = pl.data() + 1 + pl[0]; const size_t rn = pl.size() - 1 - pl[0]; sockaddr_in d2{};   // v8: its candidates (v7.1: its second door)
                           if (rn >= 6 && rest[0] == 'C') hsess->v8_cands(rest, rn); else if (hsess->dk != 3 && get_door2(rest, rn, d2)) { hsess->r_addr = d2; hsess->t_r_addr = tn; } }   // (v9.5o, DC-I6)
                         if (getenv("MTL_TEST")) hsess->ok_init = hsess->sec.init_msg;   // tests: the one the partner accepted (its replay must be refused)
-                        uint8_t ks[32], kr[32]; hs2.split(ks, kr); hsess->v7_install(ks, kr, mine, theirs, true); crypto_wipe(ks, 32); crypto_wipe(kr, 32); hs2.wipe(); hsess->sec.hs.wipe();
+                        uint8_t ks[32], kr[32]; hsess->hh_add(hs2.h); hs2.split(ks, kr); hsess->v7_install(ks, kr, mine, theirs, true); crypto_wipe(ks, 32); crypto_wipe(kr, 32); hs2.wipe(); hsess->sec.hs.wipe();
                         pair_joiner_done(*hsess, "it answered our first message");   // v8.2
                         if (!is_virtual(from)) hsess->addr = from;
                         continue;
