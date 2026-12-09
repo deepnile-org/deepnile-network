@@ -2666,6 +2666,38 @@ if want('L1'): l1_case()
 if want('L2'): l2_case()
 if want('L3'): l3_case()
 if want('L4'): l4_case()
+class MeterNode:   # round 964 (member-offer-spec 16; open item E.6): a stand-in for the member's node's control port: `meter` answered in mt-node's form (a partner's line, then "ceiling=<MB> used=<MB> state=OK"), the suite's own; any other line "bad"
+    def __init__(self, used_mb, ceiling_mb=50):
+        self.ls = socket.socket(socket.AF_INET, socket.SOCK_STREAM); self.ls.bind(('127.0.0.1', port())); self.ls.listen(16); self.port = self.ls.getsockname()[1]
+        self.used, self.ceiling, self.asks, self.run = used_mb, ceiling_mb, 0, True; threading.Thread(target=self.loop, daemon=True).start()
+    def loop(self):
+        while self.run:
+            try: c, _ = self.ls.accept()
+            except Exception: return
+            try:
+                c.settimeout(3); b = b''
+                while b'\n' not in b:
+                    x = c.recv(1024)
+                    if not x: break
+                    b += x
+                ln = b.decode(errors='replace').strip()
+                if ln == 'meter': self.asks += 1; c.sendall(('2026-12 0123456789abcdef %d %d\nceiling=%d used=%.3f state=OK\n' % (int(self.used * 6e5), int(self.used * 4e5), self.ceiling, self.used)).encode())
+                else: c.sendall(b'bad: not a meter line\n')
+            except Exception: pass
+            try: c.close()
+            except Exception: pass
+    def close(self):
+        self.run = False
+        try: self.ls.close()
+        except Exception: pass
+def l5s_case():   # round 964 (member-offer-spec 16, LINE-I2; E.6): the month's use is its node's `meter` answer: 20 of 50 MB used at the node, 1 day left: C = floor(0.95 x 50 - 20) = 27; field 16 says 16 (rounded down to a power of two: 03.8); the member's line names the node's figure. A stand-in node: L5 itself (a real node's count against the member's after a transfer through it) is the link harness's
+    cd = cards_dir('L5s'); fo = offer_file('L5s-a', month_mb=50, metered=True); nd = MeterNode(20.0)
+    a = Member(port(), 'L5s-a', card_env(cd, 'L5s-a', MT_BLOCK_OFFER=fo, MT_BLOCK_TEST_DAYS_LEFT='1', MT_BLOCK_NODE_CTL='127.0.0.1:%d' % nd.port))
+    cardf = os.path.join(cd, 'L5s-a.card'); got16 = wait_for(lambda: line16(cardf) == (1, 16), 45); ml = m_log(a)
+    said = 'the day\'s commitment 27 MB (the month 50 MB, used 20.0 MB, 1 days left)' in ml
+    result('L5s', got16 is not None and said and nd.asks >= 1 and 'does not answer `meter`' not in ml, 'field 16 %s (1, 16 wanted); its line with the node\'s 20.0 MB %s; the stand-in node asked %d times' % (line16(cardf), 'said' if said else 'NOT SAID', nd.asks))
+    stop(a); nd.close()
+if want('L5s'): l5s_case()
 
 # --- plan 05.4 (docs\capacity-spec.md 3b): under load (U1-U5)
 HOLD_ENV = {'MT_BLOCK_STEP_IDLE_S': '3600', 'MT_BLOCK_FULL_IDLE_S': '3600'}
@@ -3263,6 +3295,19 @@ if want('GK2'):   # a timing case: alone, ten passes. Round 348 (decision 194 (4
     result('GK2', rc == 0 and chose and own and fok, 'auto k %d (its line\'s best k %d) at %.2f words/s, the sweep\'s k %d at %.2f on %s text (within 5%% wanted); the forced check: %s; the sweep %s, its texts %s (k joined by = gave one text), the fastest k %d (evidence only: other texts); %s' % (
         ka, kl, wa, ka, w.get(ka, 0.0), 'the same' if tx.get(ka) == ta else 'ANOTHER', fwhy, ' '.join('%d:%.2f' % (k, w[k]) for k in sorted(w)), gk_texts(tx), kb, gk_auto_line(o)[:200]))
     stop(g2)
+
+if want('GK5'):   # round 964 (block-layer-spec 7, D.11; G.29 (q)): every k on one text. A plain run's words forced at k 1 to 5 (MT_BLOCK_FORCE, a test switch, with MT_BLOCK_MTP at D = 1: a guess stays when it is the forced word): each run writes the plain run's words, says so in its FORCE line, and its words a second are compared on that one text. A timing case: alone, ten passes
+    g5 = Member(port(), 'GK5-a', {'MT_BLOCK_RS': '8'}); w5 = {}; t5 = {}; f5 = {}
+    rc0, o0 = head('GK5-plain', [g5.port], 128, env={'MT_BLOCK_TOKENS': '1', 'MT_BLOCK_RS': '8'}); T0 = pj_tokens(o0) if rc0 == 0 else []; w0 = gk_wps(o0) if rc0 == 0 else 0.0
+    for k in range(1, 6):
+        rc, o = head('GK5-k%d' % k, [g5.port], 128, env={'MT_BLOCK_MTP': str(k), 'MT_BLOCK_RS': '8', 'MT_BLOCK_FORCE': o0, 'MT_BLOCK_TOKENS': '1'})
+        w5[k] = gk_wps(o) if rc == 0 else 0.0; t5[k] = pj_tokens(o) if rc == 0 else []
+        f5[k] = any(ln.find('FORCE: ') >= 0 and ln.find('a forced run with MTP\'s guesses (%d a step)' % k) >= 0 for ln in pj_lines(o))
+    one = bool(T0) and all(len(t5[k]) >= len(T0) - 1 and t5[k] == T0[:len(t5[k])] for k in t5)   # a forced run stops one word before its file's end (n_stop)
+    kb5 = max(w5, key=lambda x: w5[x]) if w5 else -1
+    result('GK5', rc0 == 0 and one and all(f5.values()) and all(v > 0 for v in w5.values()), 'the plain run %d words at %.2f words/s; forced at k 1-5: one text %s; each FORCE line names its guesses %s; words/s %s; the fastest k %d on this one text' % (
+        len(T0), w0, 'yes' if one else 'NO (%s)' % ' '.join('%d:%d' % (k, len(t5[k])) for k in sorted(t5)), 'yes' if all(f5.values()) else 'NO', ' '.join('%d:%.2f' % (k, w5[k]) for k in sorted(w5)), kb5))
+    stop(g5)
 
 if want('GK3'):   # a member before v2.55 (no rows_ms) and an auto head
     g3 = Member(port(), 'GK3-old', {'MT_BLOCK_RS': '8'}, exe=OWN_OLD_EXE) if os.path.exists(OWN_OLD_EXE) else None
@@ -4029,8 +4074,9 @@ def ch41_case():   # m2: Z2's rule on the ring: after CH9's chain ends no file a
         except OSError: continue
         if any(sg in data for sg in sigs): hits.append(f)
     zeroed = [m.tag for g in ms for m in g if 'its logs zeroed' in mlog(m)]; ends = [m.tag for g in ms for m in g if any(ln.startswith('ZERO') and '(its end)' in ln and 'audit 0 ' in ln for ln in mlog(m).splitlines())]
-    ok = rc == 0 and r['text'] == ref and len(sigs) >= 8 and not hits and len(zeroed) == 3 and len(ends) == 3
-    result('CH41', ok, 'exit %s; text %s; %d signatures of the rows; %d files hold them %s; logs zeroed %d of 3; "(its end) ... audit 0" %d of 3 (the logs\' line says zeroed: named)' % (rc, same(r, ref), len(sigs), len(hits), hits[:3], len(zeroed), len(ends)))
+    laud = [m.tag for g in ms for m in g if re.search(r'its logs zeroed \(\d+ floats\) and unlocked; audit 0 nonzero bytes', mlog(m))]   # round 964 (chain-spec 18.8, CH-I108): the logs' own audit count
+    ok = rc == 0 and r['text'] == ref and len(sigs) >= 8 and not hits and len(zeroed) == 3 and len(ends) == 3 and len(laud) == 3
+    result('CH41', ok, 'exit %s; text %s; %d signatures of the rows; %d files hold them %s; logs zeroed %d of 3, their own audit 0 in %d of 3 (CH-I108); "(its end) ... audit 0" %d of 3' % (rc, same(r, ref), len(sigs), len(hits), hits[:3], len(zeroed), len(laud), len(ends)))
 def ch42_run(tag, ms_late, both=False):   # block 3's lead slow:30:MS (each answer MS later from message 30), a follower beside it (both: as slow; round 340, decision 180 (27))
     b3 = [Member(port(), tag + '-b3-lead', {'MT_BLOCK_CHEAT': 'slow:30:%d' % ms_late}, split=35, fake=True), Member(port(), tag + '-b3-1', {'MT_BLOCK_CHEAT': 'slow:30:%d' % ms_late} if both else {}, split=35, fake=True)]
     ms = [[Member(port(), tag + '-b1', split=25, end=30, fake=True)], [Member(port(), tag + '-b2', split=30, end=35, fake=True)], b3]

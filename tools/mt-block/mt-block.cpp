@@ -300,6 +300,12 @@ static llama_load_mode mt_load_mode(bool shared) { return shared ? LLAMA_LOAD_MO
 // plan 07.13 (block-layer-spec 8c, MT_BLOCK_CPU_ONLY): the CPU backend alone: the best of this program's folder's ggml-cpu
 // variants by their own score (ggml's own loader's rule: each variant loaded, asked, let go), then only that one loaded
 #include <filesystem>
+#ifndef _WIN32
+#include <dlfcn.h>   // round 964 (8c): load_cpu_only's look at each CPU library
+#ifdef __APPLE__
+#include <mach-o/dyld.h>   // round 964 (8c): this program's own path (_NSGetExecutablePath), for load_cpu_only alone
+#endif
+#endif
 static std::string own_dir();   // (below: plan 05.9's)
 static bool load_cpu_only(std::string * chosen = nullptr) {   // round 409: chosen, the library's file name (no folder: a user's name stays out of the log)
 #ifdef _WIN32
@@ -316,7 +322,26 @@ static bool load_cpu_only(std::string * chosen = nullptr) {   // round 409: chos
     if (chosen && bs > 0) *chosen = std::filesystem::path(best).filename().string();
     return bs > 0 && ggml_backend_load(best.c_str()) != nullptr;
 #else
-    return false;   // (macOS and Linux: not built; the backends as before)
+    // round 964 (block-layer-spec 8c; G.35 (a) = G.42 (e)): Linux and macOS: the same rule over this program's folder's libggml-cpu*
+    // libraries (.so, .dylib): each opened, asked its ggml_backend_score, closed; the best alone loaded. A build whose backends are
+    // linked in (no such library beside the program, or none that answers the score: the lab's static builds) returns false: the
+    // backends as before, said by the caller. Written in round 964 and compiled by no build of that round (named)
+    std::string od = own_dir();
+#ifdef __APPLE__
+    if (od.empty()) { char pb[4096]; uint32_t pn = (uint32_t) sizeof pb; if (_NSGetExecutablePath(pb, &pn) == 0) { std::error_code e0; const auto rp = std::filesystem::canonical(pb, e0); if (!e0) od = rp.parent_path().string(); } }
+#endif
+    if (od.empty()) return false;
+    std::string best; int bs = 0; std::error_code ec;
+    for (auto & de : std::filesystem::directory_iterator(od, ec)) {
+        const std::string fn = de.path().filename().string(), ex = de.path().extension().string();
+        if (fn.rfind("libggml-cpu", 0) != 0 || (ex != ".so" && ex != ".dylib")) continue;
+        void * h = dlopen(de.path().string().c_str(), RTLD_NOW | RTLD_LOCAL); if (!h) continue;
+        typedef int (*score_t)(void); score_t sc = (score_t) dlsym(h, "ggml_backend_score");
+        const int sv = sc ? sc() : 0; dlclose(h);
+        if (sv > bs) { bs = sv; best = de.path().string(); }
+    }
+    if (chosen && bs > 0) *chosen = std::filesystem::path(best).filename().string();
+    return bs > 0 && ggml_backend_load(best.c_str()) != nullptr;
 #endif
 }
 // round 409 (block-layer-spec 8c, CB-I4; decision 232): MT_BLOCK_CPU_ONLY=1, a device told not to use its card: its member and its head
@@ -809,7 +834,7 @@ static const char * g_argv0 = nullptr;   // plan 06.5: this program's own name a
 //   MT_BLOCK_TEST_FALLBACK MT_BLOCK_TEST_FLAP_S MT_BLOCK_TEST_FORGE MT_BLOCK_TEST_FREE_MB MT_BLOCK_TEST_GATE_FREE_MB MT_BLOCK_TEST_HEAD_DECODE_FAIL
 //   MT_BLOCK_TEST_HELLO_DELAY_MS MT_BLOCK_TEST_HPARK_FAIL MT_BLOCK_TEST_HPARK_SELF MT_BLOCK_TEST_ID MT_BLOCK_TEST_JD MT_BLOCK_TEST_KEEP_FAIL
 //   MT_BLOCK_TEST_LEAK MT_BLOCK_TEST_LINE_JOIN_KB MT_BLOCK_TEST_LOG_BOUND_MB MT_BLOCK_TEST_LOG_CHAIN MT_BLOCK_TEST_LOOPBACK_NET MT_BLOCK_TEST_METER_S
-//   MT_BLOCK_TEST_MONO_MS MT_BLOCK_TEST_NEXT MT_BLOCK_TEST_NONDET MT_BLOCK_TEST_NOTICE_S MT_BLOCK_TEST_NOWIPE_OK MT_BLOCK_TEST_NO_LINE
+//   MT_BLOCK_TEST_MONO_MS MT_BLOCK_TEST_NEXT MT_BLOCK_TEST_NONDET MT_BLOCK_TEST_NOTICE_S MT_BLOCK_TEST_NOWIPE_OK MT_BLOCK_TEST_NOWIPE_OWN MT_BLOCK_TEST_NO_LINE
 //   MT_BLOCK_TEST_NO_NOTICE MT_BLOCK_TEST_NO_VOTE_SIG MT_BLOCK_TEST_NO_WACK MT_BLOCK_TEST_NO_WIT MT_BLOCK_TEST_OWN_FAIL MT_BLOCK_TEST_OWN_HOLD
 //   MT_BLOCK_TEST_OWN_ONE MT_BLOCK_TEST_PAGING MT_BLOCK_TEST_PROMPT_HOLD_MS MT_BLOCK_TEST_PV MT_BLOCK_TEST_RAISE_FREE_MB MT_BLOCK_TEST_READ_KBS
 //   MT_BLOCK_TEST_REC_MAX MT_BLOCK_TEST_RESTART_PENDING MT_BLOCK_TEST_ROOM_FAIL MT_BLOCK_TEST_SAYS_REFUSED MT_BLOCK_TEST_SEEN_DAYS MT_BLOCK_TEST_SERVED_MB
@@ -817,7 +842,7 @@ static const char * g_argv0 = nullptr;   // plan 06.5: this program's own name a
 //   MT_BLOCK_TEST_STALE_SEND MT_BLOCK_TEST_STEP_GAP_MS MT_BLOCK_TEST_T1_MS MT_BLOCK_TEST_TIME_S MT_BLOCK_TEST_TWO_ENDC MT_BLOCK_TEST_TWO_WIT
 //   MT_BLOCK_TEST_UPLINK_KBIT MT_BLOCK_TEST_WIT_DELAY_MS MT_BLOCK_TEST_WIT_NO_VS MT_BLOCK_TEST_WREC_OUT
 // TEST-SWITCHES-END
-static const char * MT_BLOCK_VERSION = "mt-block v2.234 (round 963: small mends: the own test's words, the card's audit by every backend, a one-turn cut record; round 952b: mt-id.h E.9 (e))";   // v2.234: round 963: a member's line for a BYE to a parked session (8q), the own test's words by member_zero's reason (zero-backends-design 8, R9), round 498's rule named R8, a one-turn cut record's units (7z, HS-O5), the ZERO backends line's card figure from every backend but the CPU's, the one list of the test switches   // v2.233: round 954: block-layer-spec 7z, HS-O5, HS-I39 (the resume's stopped mark, a continue before the first turn)   // v2.232: round 952b: the version line names mt-id.h E.9 (e) (open item G.49 (c)), no code change   // v2.231: round 952: write-correct-spec 10.11, MT_BLOCK_MTP_FLIP=every, mtp_flip_here   // v2.230: round 951: write-correct-spec 10.13, tfb_due, MT_BLOCK_TEST_FALLBACK   // v2.229: round 950: write-correct-spec 10.13, fb_next, PL-F2   // v2.228: round 917: 8q HS3.3e2d (2)-(9), (12)   // v2.227: round 915: 7 (b) (34)-(40)   // v2.226: round 913b: 7 (b) (25)-(33)   // v2.225: round 913: 7 (b) (15)-(24)   // v2.224: round 911b: 7 (b) (10)-(13)   // v2.224: round 911b: 7 (b) (10)-(13)   // v2.223: round 911: 7 (b) reckoned   // v2.223: round 911: 7 (b) reckoned   // v2.222: round 910: 8q RD amended   // v2.221: round 888: 8q RD   // v2.220: round 886: 8q HS3.3e2c   // v2.219: round 885: 8q HS3.3e2b   // v2.218: round 883: decision 272 (v2.217 is round 881's, not built)   // v2.216: round 880: 8q HS3.3e2a (7), the swap's parts   // v2.216: round 880: decision 270's measure   // v2.215: round 849: 8q HS3.3e2a, the abandon's times   // v2.215: round 849: 8q HS3.3e2a   // v2.214: round 846: decision 268, the own run's experts on the card when the whole model fits   // v2.214: round 846: 8r, decision 268   // v2.213: round 842: 8q HS3.3e1   // v2.212: round 835 (built in round 837): 8r, tests owed 309 and 312   // v2.211: round 836: 8q DR-H8   // v2.210: round 834: 8q HS3.3d1 (l)   // v2.209: round 833: 8q CO-I11, SX46d   // v2.208: round 832: 8q HS3.3d1   // v2.207: round 831: 8q c3b2a (7), SX46d   // v2.206: round 786: 8q HS3.3c3b2a   // v2.205: round 783: 7z tagkey, 8q HS3.6's mt-block half   // v2.204: round 782: 8q HS3.3c3b1   // v2.203: round 779: 8q HS3.3c3a   // v2.202: round 777: 8q BYE-I1   // v2.201: round 775: 8q SX28's mend   // v2.200: round 774: 8q SX28's second half   // v2.199: round 773: 8q D_FINISHING's mend   // v2.198: round 771: wit_beacon_desc (the release lane's note 1)   // v2.197: round 770: his op cuts a decoy's step wait; the swap at once; the windows and the driver; a member lost in it; the slot at his next pause; CO-I10 (block-layer-spec 8q, HS3.3c2's D_FINISHING as built)   // v2.196: round 768: MT_BLOCK_TEST_HPARK_FAIL=2, the decoy's set-back fails: it is closed, his conversation goes on (block-layer-spec 8q, HS3.3c2)   // v2.195: round 767: one decoy between his turns on its own thread (MT_BLOCK_TEST_DECOY), the baton, cs, the sessions' two lists (CO-I8), the lines' sinks (CO-I9) (block-layer-spec 8q, HS3.3c1)   // v2.194: round 764: run_head's step loop made one lambda, conv_loop, each conversation's thread to call it (block-layer-spec 8q, HS3.3c (1), (3))   // v2.193: round 762: HS3.3b, head-serve's conversation object, its swap under a test switch, the parked sessions served (block-layer-spec 8q)   // v2.192: round 694: HS3.3a, HPARK in head-serve under its test switch (block-layer-spec 8q)   // v2.191: round 689: ggml's abort callback, HD-I2's path for llama.cpp's own failing checks (block-layer-spec 7; G.42 (d))   // v2.190:   // v2.190: round 688: a member's T_WITs one wait an answer, a T_WACK matched by its j (block-layer-spec 8p (19))   // v2.189:   // v2.189: round 682: wit_setup before ready; MT_BLOCK_TEST_WIT_DELAY_MS a pending send (block-layer-spec 8p)   // v2.188:   // v2.188: round 681: MT_BLOCK_LOCAL_CARDS, a member's local card and head-serve's choose reading it (block-layer-spec 8m; decision 260)   // v2.187:   // v2.187: round 676: NGL 0 as MT_BLOCK_CPU_ONLY for a member and a head (block-layer-spec 8c, CB-I4; G.42 (e)); the head's contexts checked before use (HD-I2; G.42 (d))   // v2.186:   // v2.186: round 675: MT_BLOCK_TEST_RAISE_FREE_MB, the free memory a raise of places reads (member-offer-spec 14; G.40 (a): O5)   // v2.185:   // v2.185: round 673: T_ENDC, T_WIT and T_WACK in head-serve and a member, the device-wide lock, the WRECs, the draw at j = 1 with the test chain (block-layer-spec 8p, 8n.1; HS-O3's HS3.1b)   // v2.184:   // v2.184: round 615: mt-draw.h and mt-figures.h held, the selftest's (HS-O3) line, draw-verify (block-layer-spec 8n, 8o; HS-O3's HS3.1a)   // v2.183:   // v2.183: round 517: C_place, the join's and HELLO_OK's ctx, the head's contexts at C, the line bound (chain-spec 27.3-27.5, LN-I1, LN-I3, LN-I5; G.31)   // v2.182:   // v2.182: round 516: card_mb, ram_mb, roles and threads applied by the member (member-offer-spec 20.2-20.4, OFF-I9 to OFF-I12; A.16)   // v2.181:   // v2.181: round 514: G.33 (c) speeds.txt (directory-spec 10.14), B.56 (c) each unit's own state (12.4), G.11 (b) the evidence's block (CH-I106), G.8 (b) {code:N}, G.37 (c) one member process in one block (CH-I107)   // v2.180: round 507: the backends loaded from mt-block's own folder only, never the working directory (block-layer-spec 8c, CB-I5; D-K3)   // v2.179: round 499: a key's exclusion carries its loss's end to every address that shows the key, so a pause's last resort may take a lost holder's other address (chain-spec 23.3, CH-I95; G.29 (v))   // v2.178: round 498: a tier's order draws each group's direct candidates before its relayed ones (tiers-fairness-spec 8 (4b), R6, TIER-I10; G.20 (b))   // v2.177: round 496: hsig2 required in every join that names its conversation (block-layer-spec KEY-I5; G.8 (e))   // v2.176: round 494: the open's rec_max, the bound of a record's steps the engine's history keeps (block-layer-spec 7z, G.37 (b), HS-I38)   // v2.175: round 492: head-serve's cuts choose, the slices from the conversation's newest record or chosen at its first turn over the cards within the reach; every record's cuts (block-layer-spec 7z, E.17 (b), HS-I36, HS-I37)   // v2.174: round 490: an answer's record carries its guesses' count k; under MT_BLOCK_MTP auto a head whose resume's records check takes the newest's (block-layer-spec 7z, HS-I35; G.37 (a))   // v2.173: round 482: two statements round 481's patch had put behind its own comment restored (hs_tell's told text; MT_BLOCK_PROMPT_MARKS)   // v2.172: round 481: head-serve's records, every answer's in its end and a resume's replayed in their shapes (block-layer-spec 7z, HS-O2 (2a), HS-I31 to HS-I34); a step cut at its answer's limit kept with w (chain-spec 23.4)   // v2.171: round 480: head-serve's open "modelhex" sets MT_BLOCK_UNITS_MODEL, the template resolved after the open (block-layer-spec 7z, E.17 (a), HS-I30)   // v2.170: round 466: MT_BLOCK_MEM_CHECK read no more (decision 181 (3)), MT_BLOCK_RING_WAIT's stale "not built" line gone (the child contract's N6: G.32 (4))   // v2.169: round 463: a head's own decode that fails: its line, head-serve's last end, exit 1 at once, never an abort (block-layer-spec 7, HD-I2; G.29 (j), D.14)   // v2.168: round 462: the chooser's step carries the head's own (measured), and a member the step-0 demotion would move is no lead in it (chain-spec 19.3d; G.14 (e), G.15 (b), G.20 (b))   // v2.167: round 461: a member whose key left head-serve's reach released even as its block's last, and before the next turn's step when its departure is read between turns (block-layer-spec 7z, HS-I25, E.17 (f))   // v2.166: round 453: the one-shot block-id, a run's field 6 without a member (block-layer-spec 8k; the program's BI-R1)   // v2.165: round 452: a key that left head-serve's reach kept out for the conversation, its candidate's card ended (block-layer-spec 7z, HS-I25)   // v2.164: round 451: a member whose key left head-serve's reach released at the step's end once another serves its block, the lead too (block-layer-spec 7z, HS-I25)   // v2.163: round 450: head-serve's choose (block-layer-spec 7z, HS-O1, HS-I23 to HS-I26; chain-spec 19.3c): the members found by their cards within the open's reach, the want event   // v2.162: round 422: ring_lead_check's TAKE under CH-I99 too (G.15 (g)'s second path, BY6)   // v2.161: round 417: a warm TAKE under the line's rule and CH-I97 (CH-I99; G.15 (g)); a message fed via head once a receiver (CH-I100; G.29 (m)); the pause's end inside the direct-hop wait said (G.29 (i))   // v2.160: round 416: a join that names its conversation signs MTB2-HD2 over conv, vs, notice, est_kb, open_n and pv beside MTB2-HD1 ("hsig2"; KEY-I5; G.8 (e))   // v2.159: round 415: a member chosen by a card at the start must prove that card's key (chain-spec 26.7, CH-I98; G.23 (d)); field 20's load seconds from the member's own read (member-offer-spec 17; G.23 (e))   // v2.158: round 414: the reserve file named by its section (the selftest writes none: G.10 (f)); the status's model the MODELHEX under a template (block-layer-spec 9b; G.24 (b))   // v2.157: round 413: a member weighs its share in its device's memory before its load (block-layer-spec 8, CAP-I15; open item A.19 (b))   // v2.156: round 410: head-serve's tail on by default, the model's last layer, when none is named (block-layer-spec 7z, HS-I22; decision 230)   // v2.155: round 409: MT_BLOCK_CPU_ONLY for a member and a head, nothing of them on the card (block-layer-spec 8c, CB-I4; decision 232)   // v2.154: round 408: an answer of max_words words, not one more; a resume that does not fit cut at the open or its first turn (block-layer-spec 7z, HS-I21, HS-I4)   // v2.153: round 407: head-serve's NEW card event, where the head puts itself before its load (block-layer-spec 7z, HS-I20; HG-R1)   // v2.152: round 402: head-serve's open "system", the conversation's system text in its template place (block-layer-spec 7z, HS-I19; PJ-R1)   // v2.151: round 401: head-serve's continue, a stopped answer goes on as the same answer (block-layer-spec 7z, HS-I18; AT-R1)   // v2.150: round 403: the offer's places_runs, a member its own run's places (member-offer-spec 12, 14, OFF-I8; E.15)   // v2.149: round 397: plan 07.8's code (MT_BLOCK_WRITER_MTP) taken out (decision 233; write-correct-spec 10.6.2)   // v2.148: round 396: lead_may refuses a member under notice or at 90% of its line's figure (chain-spec 21.5, CH-I97; G.29 (h))   // v2.147: round 395: hop_up only with its lead live and on that lead's own CHAIN_OK (chain-spec 17.9c, CH-I96; G.29 (l))   // v2.146: round 393: its own device's head's session bytes not counted in the line's day (member-offer-spec 19, 16)   // v2.145: round 389: the device's own head served past the offer's places, a lowering and stop now, in a place of its own (member-offer-spec 19, program-spec 56's LA-R2)   // v2.144: round 386: the node's control token read again at every control connection, the last good one kept when its file is missing or damaged later (block-layer-spec 8h, E.15 (f))   // v2.143: round 383: the member's state lines (block-layer-spec 8j, N5), exit 4 for a held door port (8i, N2, D5), head-serve's open carries the tail (7z, N8, D11)   // v2.142: round 382: the offer's public (member-offer-spec 18, O-R1), the node's control token (block-layer-spec 8h), the user's text as plain text (7z's HS-O4)   // v2.141: round 378: head-serve (block-layer-spec 7z, program-spec 6.3's H-R1 to H-R7)   // v2.140: round 370: names on Windows (block-layer-spec 8g, link-spec 10)   // v2.139: round 355: decision 199   // v2.138: decision 200: no mmap but shared weights   // v2.137: round 354: I17c, CH-I95   // M250: the member's copies for the pipeline (MT_BLOCK_INFLIGHT); M251: the head's side (MT_BLOCK_WRITER, MT_BLOCK_PIPE)
+static const char * MT_BLOCK_VERSION = "mt-block v2.235 (round 964: a card backend that cannot wipe serves its owner alone, a forced run with MTP, the chained logs' audit; round 952b: mt-id.h E.9 (e))";   // v2.235: round 964: decision 236 (block-layer-spec 8s, Z-I9), load_cpu_only on Linux and macOS (8c), the own run's block context in C_h (7 (b) (39) (d)), MT_BLOCK_FORCE with MTP at D = 1 (7, D.11), a chained session's logs audited (chain-spec 18.8, CH-I108), flight_back (chain-spec 18.5), excl_conv (8q)   // v2.234: round 963: a member's line for a BYE to a parked session (8q), the own test's words by member_zero's reason (zero-backends-design 8, R9), round 498's rule named R8, a one-turn cut record's units (7z, HS-O5), the ZERO backends line's card figure from every backend but the CPU's, the one list of the test switches   // v2.233: round 954: block-layer-spec 7z, HS-O5, HS-I39 (the resume's stopped mark, a continue before the first turn)   // v2.232: round 952b: the version line names mt-id.h E.9 (e) (open item G.49 (c)), no code change   // v2.231: round 952: write-correct-spec 10.11, MT_BLOCK_MTP_FLIP=every, mtp_flip_here   // v2.230: round 951: write-correct-spec 10.13, tfb_due, MT_BLOCK_TEST_FALLBACK   // v2.229: round 950: write-correct-spec 10.13, fb_next, PL-F2   // v2.228: round 917: 8q HS3.3e2d (2)-(9), (12)   // v2.227: round 915: 7 (b) (34)-(40)   // v2.226: round 913b: 7 (b) (25)-(33)   // v2.225: round 913: 7 (b) (15)-(24)   // v2.224: round 911b: 7 (b) (10)-(13)   // v2.224: round 911b: 7 (b) (10)-(13)   // v2.223: round 911: 7 (b) reckoned   // v2.223: round 911: 7 (b) reckoned   // v2.222: round 910: 8q RD amended   // v2.221: round 888: 8q RD   // v2.220: round 886: 8q HS3.3e2c   // v2.219: round 885: 8q HS3.3e2b   // v2.218: round 883: decision 272 (v2.217 is round 881's, not built)   // v2.216: round 880: 8q HS3.3e2a (7), the swap's parts   // v2.216: round 880: decision 270's measure   // v2.215: round 849: 8q HS3.3e2a, the abandon's times   // v2.215: round 849: 8q HS3.3e2a   // v2.214: round 846: decision 268, the own run's experts on the card when the whole model fits   // v2.214: round 846: 8r, decision 268   // v2.213: round 842: 8q HS3.3e1   // v2.212: round 835 (built in round 837): 8r, tests owed 309 and 312   // v2.211: round 836: 8q DR-H8   // v2.210: round 834: 8q HS3.3d1 (l)   // v2.209: round 833: 8q CO-I11, SX46d   // v2.208: round 832: 8q HS3.3d1   // v2.207: round 831: 8q c3b2a (7), SX46d   // v2.206: round 786: 8q HS3.3c3b2a   // v2.205: round 783: 7z tagkey, 8q HS3.6's mt-block half   // v2.204: round 782: 8q HS3.3c3b1   // v2.203: round 779: 8q HS3.3c3a   // v2.202: round 777: 8q BYE-I1   // v2.201: round 775: 8q SX28's mend   // v2.200: round 774: 8q SX28's second half   // v2.199: round 773: 8q D_FINISHING's mend   // v2.198: round 771: wit_beacon_desc (the release lane's note 1)   // v2.197: round 770: his op cuts a decoy's step wait; the swap at once; the windows and the driver; a member lost in it; the slot at his next pause; CO-I10 (block-layer-spec 8q, HS3.3c2's D_FINISHING as built)   // v2.196: round 768: MT_BLOCK_TEST_HPARK_FAIL=2, the decoy's set-back fails: it is closed, his conversation goes on (block-layer-spec 8q, HS3.3c2)   // v2.195: round 767: one decoy between his turns on its own thread (MT_BLOCK_TEST_DECOY), the baton, cs, the sessions' two lists (CO-I8), the lines' sinks (CO-I9) (block-layer-spec 8q, HS3.3c1)   // v2.194: round 764: run_head's step loop made one lambda, conv_loop, each conversation's thread to call it (block-layer-spec 8q, HS3.3c (1), (3))   // v2.193: round 762: HS3.3b, head-serve's conversation object, its swap under a test switch, the parked sessions served (block-layer-spec 8q)   // v2.192: round 694: HS3.3a, HPARK in head-serve under its test switch (block-layer-spec 8q)   // v2.191: round 689: ggml's abort callback, HD-I2's path for llama.cpp's own failing checks (block-layer-spec 7; G.42 (d))   // v2.190:   // v2.190: round 688: a member's T_WITs one wait an answer, a T_WACK matched by its j (block-layer-spec 8p (19))   // v2.189:   // v2.189: round 682: wit_setup before ready; MT_BLOCK_TEST_WIT_DELAY_MS a pending send (block-layer-spec 8p)   // v2.188:   // v2.188: round 681: MT_BLOCK_LOCAL_CARDS, a member's local card and head-serve's choose reading it (block-layer-spec 8m; decision 260)   // v2.187:   // v2.187: round 676: NGL 0 as MT_BLOCK_CPU_ONLY for a member and a head (block-layer-spec 8c, CB-I4; G.42 (e)); the head's contexts checked before use (HD-I2; G.42 (d))   // v2.186:   // v2.186: round 675: MT_BLOCK_TEST_RAISE_FREE_MB, the free memory a raise of places reads (member-offer-spec 14; G.40 (a): O5)   // v2.185:   // v2.185: round 673: T_ENDC, T_WIT and T_WACK in head-serve and a member, the device-wide lock, the WRECs, the draw at j = 1 with the test chain (block-layer-spec 8p, 8n.1; HS-O3's HS3.1b)   // v2.184:   // v2.184: round 615: mt-draw.h and mt-figures.h held, the selftest's (HS-O3) line, draw-verify (block-layer-spec 8n, 8o; HS-O3's HS3.1a)   // v2.183:   // v2.183: round 517: C_place, the join's and HELLO_OK's ctx, the head's contexts at C, the line bound (chain-spec 27.3-27.5, LN-I1, LN-I3, LN-I5; G.31)   // v2.182:   // v2.182: round 516: card_mb, ram_mb, roles and threads applied by the member (member-offer-spec 20.2-20.4, OFF-I9 to OFF-I12; A.16)   // v2.181:   // v2.181: round 514: G.33 (c) speeds.txt (directory-spec 10.14), B.56 (c) each unit's own state (12.4), G.11 (b) the evidence's block (CH-I106), G.8 (b) {code:N}, G.37 (c) one member process in one block (CH-I107)   // v2.180: round 507: the backends loaded from mt-block's own folder only, never the working directory (block-layer-spec 8c, CB-I5; D-K3)   // v2.179: round 499: a key's exclusion carries its loss's end to every address that shows the key, so a pause's last resort may take a lost holder's other address (chain-spec 23.3, CH-I95; G.29 (v))   // v2.178: round 498: a tier's order draws each group's direct candidates before its relayed ones (tiers-fairness-spec 8 (4b), R6, TIER-I10; G.20 (b))   // v2.177: round 496: hsig2 required in every join that names its conversation (block-layer-spec KEY-I5; G.8 (e))   // v2.176: round 494: the open's rec_max, the bound of a record's steps the engine's history keeps (block-layer-spec 7z, G.37 (b), HS-I38)   // v2.175: round 492: head-serve's cuts choose, the slices from the conversation's newest record or chosen at its first turn over the cards within the reach; every record's cuts (block-layer-spec 7z, E.17 (b), HS-I36, HS-I37)   // v2.174: round 490: an answer's record carries its guesses' count k; under MT_BLOCK_MTP auto a head whose resume's records check takes the newest's (block-layer-spec 7z, HS-I35; G.37 (a))   // v2.173: round 482: two statements round 481's patch had put behind its own comment restored (hs_tell's told text; MT_BLOCK_PROMPT_MARKS)   // v2.172: round 481: head-serve's records, every answer's in its end and a resume's replayed in their shapes (block-layer-spec 7z, HS-O2 (2a), HS-I31 to HS-I34); a step cut at its answer's limit kept with w (chain-spec 23.4)   // v2.171: round 480: head-serve's open "modelhex" sets MT_BLOCK_UNITS_MODEL, the template resolved after the open (block-layer-spec 7z, E.17 (a), HS-I30)   // v2.170: round 466: MT_BLOCK_MEM_CHECK read no more (decision 181 (3)), MT_BLOCK_RING_WAIT's stale "not built" line gone (the child contract's N6: G.32 (4))   // v2.169: round 463: a head's own decode that fails: its line, head-serve's last end, exit 1 at once, never an abort (block-layer-spec 7, HD-I2; G.29 (j), D.14)   // v2.168: round 462: the chooser's step carries the head's own (measured), and a member the step-0 demotion would move is no lead in it (chain-spec 19.3d; G.14 (e), G.15 (b), G.20 (b))   // v2.167: round 461: a member whose key left head-serve's reach released even as its block's last, and before the next turn's step when its departure is read between turns (block-layer-spec 7z, HS-I25, E.17 (f))   // v2.166: round 453: the one-shot block-id, a run's field 6 without a member (block-layer-spec 8k; the program's BI-R1)   // v2.165: round 452: a key that left head-serve's reach kept out for the conversation, its candidate's card ended (block-layer-spec 7z, HS-I25)   // v2.164: round 451: a member whose key left head-serve's reach released at the step's end once another serves its block, the lead too (block-layer-spec 7z, HS-I25)   // v2.163: round 450: head-serve's choose (block-layer-spec 7z, HS-O1, HS-I23 to HS-I26; chain-spec 19.3c): the members found by their cards within the open's reach, the want event   // v2.162: round 422: ring_lead_check's TAKE under CH-I99 too (G.15 (g)'s second path, BY6)   // v2.161: round 417: a warm TAKE under the line's rule and CH-I97 (CH-I99; G.15 (g)); a message fed via head once a receiver (CH-I100; G.29 (m)); the pause's end inside the direct-hop wait said (G.29 (i))   // v2.160: round 416: a join that names its conversation signs MTB2-HD2 over conv, vs, notice, est_kb, open_n and pv beside MTB2-HD1 ("hsig2"; KEY-I5; G.8 (e))   // v2.159: round 415: a member chosen by a card at the start must prove that card's key (chain-spec 26.7, CH-I98; G.23 (d)); field 20's load seconds from the member's own read (member-offer-spec 17; G.23 (e))   // v2.158: round 414: the reserve file named by its section (the selftest writes none: G.10 (f)); the status's model the MODELHEX under a template (block-layer-spec 9b; G.24 (b))   // v2.157: round 413: a member weighs its share in its device's memory before its load (block-layer-spec 8, CAP-I15; open item A.19 (b))   // v2.156: round 410: head-serve's tail on by default, the model's last layer, when none is named (block-layer-spec 7z, HS-I22; decision 230)   // v2.155: round 409: MT_BLOCK_CPU_ONLY for a member and a head, nothing of them on the card (block-layer-spec 8c, CB-I4; decision 232)   // v2.154: round 408: an answer of max_words words, not one more; a resume that does not fit cut at the open or its first turn (block-layer-spec 7z, HS-I21, HS-I4)   // v2.153: round 407: head-serve's NEW card event, where the head puts itself before its load (block-layer-spec 7z, HS-I20; HG-R1)   // v2.152: round 402: head-serve's open "system", the conversation's system text in its template place (block-layer-spec 7z, HS-I19; PJ-R1)   // v2.151: round 401: head-serve's continue, a stopped answer goes on as the same answer (block-layer-spec 7z, HS-I18; AT-R1)   // v2.150: round 403: the offer's places_runs, a member its own run's places (member-offer-spec 12, 14, OFF-I8; E.15)   // v2.149: round 397: plan 07.8's code (MT_BLOCK_WRITER_MTP) taken out (decision 233; write-correct-spec 10.6.2)   // v2.148: round 396: lead_may refuses a member under notice or at 90% of its line's figure (chain-spec 21.5, CH-I97; G.29 (h))   // v2.147: round 395: hop_up only with its lead live and on that lead's own CHAIN_OK (chain-spec 17.9c, CH-I96; G.29 (l))   // v2.146: round 393: its own device's head's session bytes not counted in the line's day (member-offer-spec 19, 16)   // v2.145: round 389: the device's own head served past the offer's places, a lowering and stop now, in a place of its own (member-offer-spec 19, program-spec 56's LA-R2)   // v2.144: round 386: the node's control token read again at every control connection, the last good one kept when its file is missing or damaged later (block-layer-spec 8h, E.15 (f))   // v2.143: round 383: the member's state lines (block-layer-spec 8j, N5), exit 4 for a held door port (8i, N2, D5), head-serve's open carries the tail (7z, N8, D11)   // v2.142: round 382: the offer's public (member-offer-spec 18, O-R1), the node's control token (block-layer-spec 8h), the user's text as plain text (7z's HS-O4)   // v2.141: round 378: head-serve (block-layer-spec 7z, program-spec 6.3's H-R1 to H-R7)   // v2.140: round 370: names on Windows (block-layer-spec 8g, link-spec 10)   // v2.139: round 355: decision 199   // v2.138: decision 200: no mmap but shared weights   // v2.137: round 354: I17c, CH-I95   // M250: the member's copies for the pipeline (MT_BLOCK_INFLIGHT); M251: the head's side (MT_BLOCK_WRITER, MT_BLOCK_PIPE)
 // plan 06.3 (docs\integrity-spec.md 10.15, KIND-I6): the numerics version, the last part of the kind (" | n<N>"). RAISE IT
 // in the same commit as any change of the compute path: src\llama.cpp (the fork), our ggml-base or ggml-rpc, the graph
 // mt-block builds, the chunk size or how a message is split, the backend libraries a release ships. A change of the
@@ -1022,14 +1047,14 @@ struct DialLimit {
 // at the session's end (P1)
 struct RowLog {   // plan 04.4 step 3: its messages in one arena, reserved for the whole bound (never moved: the caller may lock it), by rising msg_id
     struct Msg { int32_t pos0 = 0; uint32_t n = 0; uint8_t h[16] = { 0 }; size_t off = 0, cnt = 0; };
-    size_t bound = 0, used = 0; std::map<uint32_t, Msg> m; std::vector<float> arena;
+    size_t bound = 0, used = 0, hi = 0; std::map<uint32_t, Msg> m; std::vector<float> arena;   // round 964 (chain-spec 18.8, CH-I108): hi, the most floats the arena held since its last wipe
     explicit RowLog(size_t b = 0) : bound(b) {}
     float * arm() { arena.reserve(bound / sizeof(float) + 1); return arena.data(); }
     bool add(uint32_t id, int32_t pos0, uint32_t n, const float * rows, size_t count) {
         if (m.count(id) || (!m.empty() && id < m.rbegin()->first)) return false;   // rising ids: a log is cut, never refilled below its end
         const size_t by = count * sizeof(float); if (used + by > bound) return false;
         if (arena.capacity() < bound / sizeof(float) + 1) arena.reserve(bound / sizeof(float) + 1);
-        Msg & x = m[id]; x.pos0 = pos0; x.n = n; x.off = arena.size(); x.cnt = count; arena.insert(arena.end(), rows, rows + count); rows_hash(x.h, rows, by); used += by; return true;
+        Msg & x = m[id]; x.pos0 = pos0; x.n = n; x.off = arena.size(); x.cnt = count; arena.insert(arena.end(), rows, rows + count); if (arena.size() > hi) hi = arena.size(); rows_hash(x.h, rows, by); used += by; return true;
     }
     const Msg * get(uint32_t id) const { auto it = m.find(id); return it == m.end() ? nullptr : &it->second; }
     const float * rows(const Msg & x) const { return arena.data() + x.off; }
@@ -1038,7 +1063,13 @@ struct RowLog {   // plan 04.4 step 3: its messages in one arena, reserved for t
         auto it = m.lower_bound(upto); if (it == m.end()) return;
         const size_t off = it->second.off; std::fill(arena.begin() + (long) off, arena.end(), 0.0f); arena.resize(off); used = off * sizeof(float); m.erase(it, m.end());
     }
-    size_t wipe() { const size_t z = arena.size(); std::fill(arena.begin(), arena.end(), 0.0f); arena.clear(); m.clear(); used = 0; return z; }
+    // round 964 (chain-spec 18.8, CH-I108): nz, when given, takes the bytes that are not zero in everything the arena held since its last
+    // wipe (what is held now and what a cut let go), read after the zeroing and before the storage is let go
+    size_t wipe(size_t * nz = nullptr) {
+        const size_t z = arena.size(); std::fill(arena.begin(), arena.end(), 0.0f);
+        if (nz) { const unsigned char * p = (const unsigned char *) arena.data(); const size_t by = std::min(hi, arena.capacity()) * sizeof(float); size_t c = 0; for (size_t i = 0; p && i < by; i++) c += p[i] != 0; *nz += c; }
+        arena.clear(); m.clear(); used = 0; hi = 0; return z;
+    }
 };
 // ---- plan 04.4 step 2 (chain-spec 17.4): a receiver's rules for a rows message. The sender "head" is the head itself (block
 // 1's input, a hop via head, a fed gap). on_rows decides one message; a COMPUTE is taken as held whole at once (have, next):
@@ -2486,6 +2517,11 @@ static std::atomic<int> g_jd{ 0 }, g_refused_min{ 0 };   // the join proof's dif
 // of its own key and of MT_BLOCK_FRIENDS's keys only; to every other head it is a full member (PUB-I2), and their refusals are never its
 // own pressure (PUB-I6): they move the outward view alone (its clock, its minute's count, its difficulty). private_refused: g_out_refused
 static std::atomic<bool> g_public{ true };
+// round 964 (block-layer-spec 8s; decision 236, Z-I9): a member whose card backend cannot wipe serves its owner's own devices only: the
+// heads of its own key and of MT_BLOCK_OWN_KEYS's keys (its owner's other devices), whatever its offer's public says and whoever is in
+// MT_BLOCK_FRIENDS (a friend is not its owner: decision 131 binds every chain but the owner's own). Set once, before its door opens
+static std::atomic<bool> g_own_only{ false }; static std::set<std::string> g_own_keys;   // g_own_keys under g_served_mu (declared below)
+static bool serves_all() { return g_public.load() && !g_own_only.load(); }   // every head is served: its offer says public, and its backends wipe
 static std::mutex g_served_mu; static std::set<std::string> g_served_keys;   // MT_BLOCK_FRIENDS's keys (64 lower-case hex), under g_served_mu (never taken inside it: the slot lock may be held outside it)
 static std::atomic<uint64_t> g_out_refused{ 0 }; static std::atomic<int> g_out_refused_min{ 0 }, g_jd_out{ 0 }; static std::atomic<double> g_out_t_refused{ -1.0 };
 // A5's rule (capacity-spec A5): +2 while full with more joins refused in the minute than it has places, -2 otherwise, 0-22 (pure)
@@ -2517,6 +2553,7 @@ static bool head_served(bool named, const uint8_t hk[32], const std::set<std::st
     return named && (memcmp(hk, own, 32) == 0 || keys.count(mtid::hex(hk, 32)) > 0);
 }
 static bool head_served_now(bool named, const uint8_t hk[32]) {   // every head while public; else head_served
+    if (g_own_only.load()) { std::lock_guard<std::mutex> g(g_served_mu); return head_served(named, hk, g_own_keys, g_key.pk); }   // round 964 (8s, Z-I9): its owner's devices alone
     if (g_public.load()) return true;
     std::lock_guard<std::mutex> g(g_served_mu); return head_served(named, hk, g_served_keys, g_key.pk);
 }
@@ -2561,6 +2598,29 @@ static void friends_look(bool start) {
     { std::lock_guard<std::mutex> g(g_served_mu); g_served_keys.swap(ks); }
     printf("FRIENDS: %zu keys read (MT_BLOCK_FRIENDS: served while its offer says public false; member-offer-spec 18)\n", nk);
     if (sk > 0) printf("FRIENDS: %d words that are no key skipped (member-offer-spec 18)\n", sk);
+    fflush(stdout);
+}
+// round 964 (block-layer-spec 8s; decision 236): MT_BLOCK_OWN_KEYS, the keys of its owner's other devices (the file's form as
+// MT_BLOCK_FRIENDS's), read only by a member that serves its owner alone: at its start and again when the file's time or size
+// changed. No variable or no file: its own key alone. Unreadable for a moment or over 256 KB: the last good keys kept
+static void own_keys_look(bool start) {
+    if (!g_own_only.load()) return;
+    static long long mt0 = -2; static uintmax_t sz0 = 0; static bool said_bad = false;
+    const char * ff = getenv("MT_BLOCK_OWN_KEYS"); long long mt = -1; uintmax_t sz = 0;
+    if (ff && *ff) { std::error_code e1, e2; const auto wt = std::filesystem::last_write_time(ff, e1); const uintmax_t z = std::filesystem::file_size(ff, e2);
+                     if (!e1) mt = (long long) wt.time_since_epoch().count(); sz = e2 ? 0 : z; }
+    if (!start && mt == mt0 && sz == sz0) return;
+    mt0 = mt; sz0 = sz;
+    std::string raw; bool rd = false;
+    if (mt >= 0) if (FILE * f = fopen(ff, "rb")) { char b[65536]; size_t r; while ((r = fread(b, 1, sizeof b, f)) > 0 && raw.size() <= 256u * 1024u) raw.append(b, r); rd = !ferror(f); fclose(f); }
+    if (!rd && mt >= 0) { mt0 = -2; if (!said_bad) { said_bad = true; printf("OWN KEYS: its file cannot be read now: the last good keys kept, read again at the next look (block-layer-spec 8s)\n"); fflush(stdout); } return; }
+    std::set<std::string> ks; int sk = 0;
+    if (rd && !friends_parse(raw, ks, sk)) { if (!said_bad) { said_bad = true; printf("OWN KEYS: its file is over 256 KB: damaged, the last good keys kept (block-layer-spec 8s)\n"); fflush(stdout); } return; }
+    said_bad = false; const size_t nk = ks.size();
+    { std::lock_guard<std::mutex> g(g_served_mu); g_own_keys.swap(ks); }
+    if (rd) printf("OWN KEYS: %zu keys read (MT_BLOCK_OWN_KEYS: its owner's other devices, served beside its own key; block-layer-spec 8s)\n", nk);
+    else printf("OWN KEYS: %s: its own key alone is served (block-layer-spec 8s)\n", ff && *ff ? "no file" : "no MT_BLOCK_OWN_KEYS");
+    if (sk > 0) printf("OWN KEYS: %d words that are no key skipped (block-layer-spec 8s)\n", sk);
     fflush(stdout);
 }
 // ---- round 382 (docs\block-layer-spec.md 8h; link-spec 11, mt-node v9.6j): the node's control token (MT_BLOCK_NODE_CTL_TOKEN), read at
@@ -3667,7 +3727,7 @@ static bool head_dry(const char * path, const HeadDryAsk & a, HeadDry & d, std::
                    test_bufs_dry("heads", c, hr_out_mb(nv, ne, RB, 1, RB, true, false, 0) + (hnx ? hr_out_mb(nv, ne, RB, 1, RB, false, false, 2) : 0.0)); } }
         if (why.empty() && a.tail_a > 0) { if (!(c = mk(true, 1, a.rs, 4, a.tail_a, last + 1))) why = "made no tail's context"; else { add(c); addo(hr_out_mb(nv, ne, RB, 1, RB, false, true, 0)); test_bufs_dry("tail", c, hr_out_mb(nv, ne, RB, 1, RB, false, true, 0)); } }
         if (why.empty() && a.own_one) { if (!(c = mk(false, 1, a.rs, 0, 0, 0))) why = "made no own run's one context"; else { add(c); addo(hr_out_mb(nv, ne, RB, 1, RB, true, false, 0)); test_bufs_dry("whole", c, hr_out_mb(nv, ne, RB, 1, RB, true, false, 0)); } }
-        if (why.empty() && a.own_local) { if (!(c = mk(true, 1, a.rs, 0, 0, 0))) why = "made no own run's block context"; else { d.card_local_mb = hr_card_mb(c); d.n_local = 1; } }   // round 915 (7 (b) (35), (39) (d)): as run_head's step makes it (make_ctx(model, true): no part at its creation); its card bytes apart, C_h not moved
+        if (why.empty() && a.own_local) { if (!(c = mk(true, 1, a.rs, 0, 0, 0))) why = "made no own run's block context"; else { d.card_local_mb = hr_card_mb(c); d.n_local = 1; d.host_mb += hr_ctx_mb(hr_rows(c)); addo(hr_out_mb(nv, ne, RB, 1, RB, true, true, 0)); } }   // round 915 (7 (b) (35), (39) (d)): as run_head's step makes it (make_ctx(model, true): no part at its creation); its card bytes apart   // round 964 (7 (b) (39) (d), G.36 (ac)): its host bytes in C_h: its breakdown's host rows and its output buffer by round 911b's rule for a context made with no part (as the front's)
         if (why.empty() && (a.mtp || a.mtp_apart)) {   // as run_head's MTP context
             llama_context_params cp = llama_context_default_params();
             cp.n_ctx = (uint32_t) std::max(4096, a.per + 64); cp.n_batch = 512; cp.n_ubatch = 512; cp.n_seq_max = 1; cp.ctx_type = LLAMA_CONTEXT_TYPE_MTP;
@@ -3944,8 +4004,8 @@ static void member_watch(double t0) {
             else if (t - t_jd >= 60 && g_mem) {
                 t_jd = t; const int ref = g_refused_min.exchange(0), refo = g_out_refused_min.exchange(0); const bool full = member_full(*g_mem); const int was = g_jd.load();   // round 382: refo, the minute's refusals of heads it does not serve
                 const int j = jd_next(was, full, ref, g_places.load());
-                {   const int wo = g_jd_out.load(), jo = g_public.load() ? j : jd_next(wo, true, ref + refo, g_places.load());   // round 382 (member-offer-spec 18): A5's rule with every place held, to a head it does not serve
-                    if (jo != wo) { g_jd_out = jo; if (!g_public.load()) { printf("LOAD: the difficulty shown to heads it does not serve %d bits (%d of their joins and %d others refused in the minute) (member-offer-spec 18, O-R1)\n", jo, refo, ref); fflush(stdout); } } }
+                {   const int wo = g_jd_out.load(), jo = serves_all() ? j : jd_next(wo, true, ref + refo, g_places.load());   // round 382 (member-offer-spec 18): A5's rule with every place held, to a head it does not serve
+                    if (jo != wo) { g_jd_out = jo; if (!serves_all()) { printf("LOAD: the difficulty shown to heads it does not serve %d bits (%d of their joins and %d others refused in the minute) (member-offer-spec 18, O-R1)\n", jo, refo, ref); fflush(stdout); } } }
                 if (j != was) { g_jd = j; printf("LOAD: the join proof's difficulty %d bits (%d joins refused in the minute, %s) (capacity-spec A5)\n", j, ref, full ? "full" : "not full"); fflush(stdout); }
             }
         }
@@ -4262,8 +4322,8 @@ static int offer_raise(member_state & S, int np, std::string & said) {
 // "notice":1, nothing to an older head (OFF-I3); counted as leaving for a lowering (noticed); BYE at its notice's end (OFF-I2's way). The
 // ends run while public is true again too: nothing told is reopened (PUB-I5). And once a minute in which it rose, private_refused
 static void member_private_tick(member_state & S) {
-    const bool pub = g_public.load(); std::set<std::string> keys;
-    if (!pub) { std::lock_guard<std::mutex> g(g_served_mu); keys = g_served_keys; }
+    const bool oo = g_own_only.load(), pub = serves_all(); std::set<std::string> keys;   // round 964 (8s): a member that serves its owner alone: a key taken out of MT_BLOCK_OWN_KEYS leaves the same way
+    if (!pub) { std::lock_guard<std::mutex> g(g_served_mu); keys = oo ? g_own_keys : g_served_keys; }
     std::vector<std::pair<int, SOCKET>> tell, bye; std::vector<int> quiet; const double tn = now_ms();
     {   std::lock_guard<std::mutex> g(S.slot_mu);
         for (int s = 0; s < g_places_ctx; s++) {
@@ -4415,6 +4475,7 @@ static void member_offer_watch() {
             }
         }
         friends_look(false);   // round 382 (member-offer-spec 18): MT_BLOCK_FRIENDS read again when its time or size changed
+        own_keys_look(false);   // round 964 (block-layer-spec 8s): MT_BLOCK_OWN_KEYS the same way (a member that serves its owner alone)
         member_public_apply(S, held);   // the offer's public; while false the sessions of the heads it does not serve told they leave
         mev_tick();   // round 383 (block-layer-spec 8j): the states said at their change (a fake member stops here)
         if (fixed) continue;   // a fake member: nothing more (plan 04.2)
@@ -4597,11 +4658,20 @@ static bool zero_backends_ok(llama_context * ctx, int seq) {
 // the audit with the backends' scratch: -1 when one cannot be read; every backend a release library (-2) adds nothing (a limit)
 // decision 131 (docs\zero-backends-design.md 10c, layer 2; Z-I6): a member serves only on backends that wipe. A backend library:
 // its registry's name and whether it answers ggml_backend_mt_wipe and ggml_backend_mt_nonzero
-struct WipeLib { std::string name; bool wipe = false, nonzero = false; };
+struct WipeLib { std::string name; bool wipe = false, nonzero = false, gpu = false; };   // round 964: gpu, a card's library (a device of the GPU type)
 static std::string nowipe_list(const std::vector<WipeLib> & libs, bool llama_calls) {   // the names that cannot wipe ("" every one can)
     std::string o; for (auto & l : libs) if (!l.wipe || !l.nonzero) o += (o.empty() ? "" : ", ") + l.name;
     if (!llama_calls) o += (o.empty() ? "" : ", ") + std::string("llama.dll");
     return o;
+}
+// round 964 (block-layer-spec 8s; decision 236, Z-I9), pure: what a member does with its backends: 0 it serves every head (each wipes); 1 its
+// owner's own devices only (every one that cannot wipe is a card's library other than CUDA's: Metal, Vulkan, ROCm until each is shown
+// to); 2 it refuses to serve, decision 131's exit (an older llama library, the CPU's or RPC's library, or CUDA's: ours wipes, so one
+// that does not is a damaged or foreign install, which the program repairs)
+static int nowipe_verdict(const std::vector<WipeLib> & libs, bool llama_calls) {
+    if (!llama_calls) return 2;
+    int v = 0; for (auto & l : libs) if (!l.wipe || !l.nonzero) { if (!l.gpu || l.name == "CUDA") return 2; v = 1; }
+    return v;
 }
 // the backend libraries a member would use: the CPU's always; the card's with ngl > 0 (and not MT_BLOCK_CPU_ONLY); RPC's with
 // MT_BLOCK_RPC; any other kind that has a device; a registry without a device is never used. A fake member uses none (its rows are
@@ -4614,7 +4684,7 @@ static std::vector<WipeLib> member_backends(bool fake, int ngl) {
         const size_t nd = ggml_backend_reg_dev_count(r); bool gpu = false; for (size_t d = 0; d < nd; d++) if (ggml_backend_dev_type(ggml_backend_reg_dev_get(r, d)) == GGML_BACKEND_DEVICE_TYPE_GPU) gpu = true;
         const bool uses = rpc ? getenv("MT_BLOCK_RPC") != nullptr : nd == 0 ? false : gpu ? (ngl > 0 && !cpu_only) : true;
         if (!uses) continue;
-        WipeLib w; w.name = nm; w.wipe = ggml_backend_reg_get_proc_address(r, "ggml_backend_mt_wipe") != nullptr; w.nonzero = ggml_backend_reg_get_proc_address(r, "ggml_backend_mt_nonzero") != nullptr; v.push_back(w);
+        WipeLib w; w.name = nm; w.gpu = gpu; w.wipe = ggml_backend_reg_get_proc_address(r, "ggml_backend_mt_wipe") != nullptr; w.nonzero = ggml_backend_reg_get_proc_address(r, "ggml_backend_mt_nonzero") != nullptr; v.push_back(w);
     }
     return v;
 }
@@ -4857,7 +4927,7 @@ static void member_v1(SOCKET c, const char * first4) {
     member_state & S = *g_mem;
     int seq = -1;
     if (g_way.load() != 0 || g_own_failed.load()) { closesocket(c); return; }   // round 284 (G1): giving way to its owner; plan 06.2 (OWN-I3): its own test failed
-    if (!g_public.load()) { g_out_refused++; closesocket(c); return; }   // round 382 (member-offer-spec 18): an MTB1 head names no key: not served while its offer says public false (closed, as when full)
+    if (!serves_all()) { g_out_refused++; closesocket(c); return; }   // round 382 (member-offer-spec 18): an MTB1 head names no key: not served while its offer says public false (closed, as when full)
     { std::lock_guard<std::mutex> g(S.slot_mu); if (places_net(S) < g_places.load()) for (int s = 0; s < g_places_ctx; s++) if (!S.used[s]) { S.used[s] = true; S.mine[s] = false; S.cut[s] = false; S.priv_until[s] = 0; S.owner[s].clear(); S.sock[s] = c; S.net[s].clear(); seq = s; break; } }   // plan 05.1: within the offer
     if (seq < 0) { closesocket(c); return; }   // full: refused (the head sees the connection end)
     g_sessions++;
@@ -4949,7 +5019,7 @@ static std::string member_hello_ok(member_state & S, const std::string * hello =
     if (getenv("MT_BLOCK_TEST_SAYS_REFUSED")) refused_s = 1.0;   // round 275, a test switch (named): a member that says it refused a join 1 s ago (T4)
     const int way = g_way.load(); if (way != 0 || g_own_failed.load() || (!mine_h && g_stop_now.load()) || g_remaking.load()) free_s = 0;   // round 389: not stop now for its own head   // round 284: giving way to its owner; plan 06.2 (OWN-I3): its own test failed; plan 05.2: stopped, or its places being changed
     bool unserved = false;   // round 382 (member-offer-spec 18, PUB-I2): to a head it does not serve now, a full member's figures (free 0, the outward refused_s and jd)
-    if (hello && !g_public.load()) { uint8_t ho[32] = { 0 }; const bool nm = (int) js_num(*hello, "idv", 0) >= 3 && mtid::unhex(js_str(*hello, "hkey"), ho, 32); unserved = !head_served_now(nm, ho); }
+    if (hello && !serves_all()) { uint8_t ho[32] = { 0 }; const bool nm = (int) js_num(*hello, "idv", 0) >= 3 && mtid::unhex(js_str(*hello, "hkey"), ho, 32); unserved = !head_served_now(nm, ho); }
     if (unserved) { free_s = 0; const double to = g_out_t_refused.load(); if (to >= 0) { const double so = (now_ms() - to) / 1000.0; if (refused_s < 0 || so < refused_s) refused_s = so; } }
     std::string idj;   // round 285 (I23): its key and its signature over this greeting, when the HELLO asked
     static const char * tid = getenv("MT_BLOCK_TEST_ID");   // test switches (named): badsig | nokey
@@ -5626,7 +5696,7 @@ static std::string ring_session(member_state & S, int seq, SOCKET c, bool tagged
     }
     for (auto & kv : held_ev) wipe_vec(kv.second.rows);
     for (auto & kv : fed_wait) wipe_vec(kv.second.rows); dig.clear();   // plan 04.5 (18.3): the fed messages that waited, zeroed
-    { const size_t z = R->in_log.wipe() + R->out_log.wipe(); unlock_vec(R->lk_in); unlock_vec(R->lk_out); printf("RING session %d: its logs zeroed (%zu floats) and unlocked\n", seq, z); fflush(stdout); }
+    { size_t nz = 0; const size_t z = R->in_log.wipe(&nz) + R->out_log.wipe(&nz); unlock_vec(R->lk_in); unlock_vec(R->lk_out); printf("RING session %d: its logs zeroed (%zu floats) and unlocked; audit %zu nonzero bytes (chain-spec 18.8, CH-I108)\n", seq, z, nz); fflush(stdout); }   // round 964: the logs' own audit count
     {   // plan 04.8 (chain-spec 21.2): its own count of this session
         uint64_t lo = 0, li = 0; { std::lock_guard<std::mutex> g(R->mu); ring_link_bytes(*R, true, lo, li); }   // round 334 (21.2): the closed links too
         const uint64_t co = R->ctl_out.load(), ci = R->ctl_in.load();
@@ -6390,9 +6460,16 @@ static int run_member(const char * path, int split, int port, int end = -1) {   
         g_member_info = b;
     }
     {   // decision 131 (zero-backends-design 10c, layer 2; Z-I6): before its threads and its door: a backend it would use that cannot wipe: no session, ever
-        const std::string miss = nowipe_list(member_backends(g_fake, ngl), mt_zb_calls().found == 2);
-        if (!miss.empty()) {
-            const bool nowipe_ok = getenv("MT_BLOCK_TEST_NOWIPE_OK") && atoi(getenv("MT_BLOCK_TEST_NOWIPE_OK")) == 1;   // a test switch (named): the lab's old folders only; the program never sets it
+        const std::vector<WipeLib> libs = member_backends(g_fake, ngl); const bool lcalls = mt_zb_calls().found == 2;
+        const std::string miss = nowipe_list(libs, lcalls); const int verdict = nowipe_verdict(libs, lcalls);
+        const bool nowipe_ok = getenv("MT_BLOCK_TEST_NOWIPE_OK") && atoi(getenv("MT_BLOCK_TEST_NOWIPE_OK")) == 1;   // a test switch (named): the lab's old folders only; the program never sets it
+        const bool t_own = getenv("MT_BLOCK_TEST_NOWIPE_OWN") && atoi(getenv("MT_BLOCK_TEST_NOWIPE_OWN")) == 1;   // a test switch (named: MT_BLOCK_TEST_NOWIPE_OWN): stands for a card backend that cannot wipe (the lab has none)
+        if ((verdict != 2 || nowipe_ok) && (t_own || (verdict == 1 && !nowipe_ok))) {   // round 964 (block-layer-spec 8s; decision 236, Z-I9): its owner's own devices only, set before its threads and its door
+            g_own_only = true;
+            printf("MEMBER serves its owner's own devices only: its card's backend cannot wipe (%s): decision 236 (block-layer-spec 8s)\n", t_own ? "MT_BLOCK_TEST_NOWIPE_OWN=1, a test switch" : miss.c_str()); fflush(stdout);
+            own_keys_look(true);
+        }
+        else if (!miss.empty()) {
             if (!nowipe_ok) {
                 printf("MEMBER refuses to serve: its backends cannot wipe (%s): decision 131; the program repairs its install\n", miss.c_str()); fflush(stdout);
                 fprintf(stderr, "MEMBER refuses to serve: its backends cannot wipe (%s): decision 131\n", miss.c_str()); fflush(stderr);
@@ -6807,6 +6884,7 @@ struct Cand {   // an address the head may use (the candidates file, the probe l
     std::string kind; double t1 = 0, rtt = 0, speed = 0;  // its HELLO_OK figures; its measured answer time (smoothed)
     double own_t = 0;                      // plan 06.2 (integrity-spec 10.7): its last own test that passed (its HELLO_OK's word)
     double excl_keep = 0, excl_keep_fault = 0;   // plan 06.2: its exclusions that are no record's ban (I19, this conversation, a card's end): a bench lift keeps them
+    double excl_conv = 0;                  // round 964 (block-layer-spec 8q (8), CO-I12; G.36 (v), the lane's decision): the latest "this conversation" exclusion (excl 2) any conversation of this process set: the process's, never swapped; a lift keeps it
     double excl_until = 0; int excl_n = 0; double probe_next = 0, backoff = 2000; double released_at = -1;
     double excl_fault_until = 0;   // round 258 (I7, I19): the exclusion of a fault alone (a release's 60 s not in it)
     double loss_until = 0;         // round 354 (I19c, CH-I95): the end of its latest loss's bar (I19's doubling, a goodbye's 10 s): a paused block's last resort reads it
@@ -6844,6 +6922,9 @@ static bool kx_should_note(double d, bool by_key, const std::string & key) { ret
 // (a goodbye: the greeting's refusal by the key is for a fault's (1) or the conversation's (2) exclusion only; a goodbye's 10 s (4) and a
 // release's 60 s (3) follow the key on the join's list only: the head adds such a member again by hand where it is no fault, 23.6)
 static bool kx_fault(int excl) { return excl == 1 || excl == 2; }
+// round 964 (block-layer-spec 8q (8), CO-I12), pure: what a lift of a record's ban leaves of an address's exclusion: the live conversation's
+// own (keep) and any conversation's "this conversation" exclusion (conv): with one conversation conv is never above keep
+static double excl_lift_to(double keep, double conv) { return std::max(keep, conv); }
 static std::string net16(const std::string & h) {   // round 275: an IPv4 address's /16 ("a.b")
     const size_t a = h.find('.'); if (a == std::string::npos) return h;
     const size_t b = h.find('.', a + 1); return b == std::string::npos ? h : h.substr(0, b);
@@ -7316,7 +7397,7 @@ struct Engine {
             else if (ef.what == "badver") saved = ladder_outvote(ef.key, ef.eh, "verified an exam's evidence falsely: outvoted by two other networks (E6)") || saved;
             else if (ef.what == "lift" && ladder_done.insert(ef.eh + " lift " + ef.key).second) {
                 Trust & t = trust[ef.key]; if (t.bad > 0) t.bad--; t.ban_until = std::min(t.ban_until, now_u); ladder_side(ef.eh + " lift " + ef.key); saved = true;
-                for (auto & cv : cands) if (cv.second.key == ef.key) { cv.second.excl_until = cv.second.excl_keep; cv.second.excl_fault_until = cv.second.excl_keep_fault; }
+                for (auto & cv : cands) if (cv.second.key == ef.key) { cv.second.excl_until = excl_lift_to(cv.second.excl_keep, cv.second.excl_conv); cv.second.excl_fault_until = excl_lift_to(cv.second.excl_keep_fault, cv.second.excl_conv); }   /* round 964 (CO-I12) */
                 ev("LIFTED member %s: its outvote from a false exam evidence (%s) withdrawn, its ban lifted (decision 111, appeal 3)", ef.key.substr(0, 16).c_str(), ef.eh.substr(0, 16).c_str());
             }
         }
@@ -7378,7 +7459,7 @@ struct Engine {
         Trust & t = it->second; const double now_u = unix_ms_now();
         if (t.bad != 1 || t.ban_until <= now_u || !(m.own_t * 1000.0 > t.ban_until - 24.0 * 3600000.0)) return;
         t.ban_until = now_u; trust_save();
-        c.excl_until = c.excl_keep; c.excl_fault_until = c.excl_keep_fault;
+        c.excl_until = excl_lift_to(c.excl_keep, c.excl_conv); c.excl_fault_until = excl_lift_to(c.excl_keep_fault, c.excl_conv);   // round 964 (8q (8), CO-I12): another conversation's "this conversation" exclusion stays
         ev("BENCH lifted: member port %d passed its own test after its fault (decision 91)", m.port);
     }
     std::set<std::string> kind_told;   // plan 06.2 (10.8): the nondeterministic members named once in this head's log
@@ -7515,6 +7596,7 @@ struct Engine {
         if (excl == 1) { c.excl_n++; d = std::min(600000.0, 10000.0 * pow(2.0, c.excl_n - 1)); }
         else if (excl == 2) d = 1e15; else if (excl == 3) { d = 60000; c.released_at = t; } else if (excl == 4) d = 10000;
         c.excl_until = std::max(c.excl_until, t + d);
+        if (excl == 2) c.excl_conv = std::max(c.excl_conv, t + d);   // round 964 (8q (8), CO-I12): the process's, whichever conversation set it (a parked one's too)
         if (excl != 3) c.excl_fault_until = std::max(c.excl_fault_until, t + d);   // round 258: a release (3) does not keep it out of a replacement (I7)
         if (!pk) { c.excl_keep = std::max(c.excl_keep, t + d); if (excl != 3) c.excl_keep_fault = std::max(c.excl_keep_fault, t + d); }   // plan 06.2 (round 762: a parked session's at its swap back)
         if (excl == 1 || excl == 4) c.loss_until = std::max(c.loss_until, t + d);   // round 354 (I19c): a loss's bar (and a goodbye's), the last resort's to waive
@@ -8456,7 +8538,7 @@ struct Engine {
     void bait_all() { std::vector<HMem *> w; for (auto & m : ms) if (!m->probe) w.push_back(m.get()); bait_line(w); }
     void exclude_conv(HMem & m) {   // plan 06.6: a member already told BYE, outvoted after it: kept out of this conversation (as gone()'s 2)
         Cand & c = cand(m.host, m.port); const double t = now_ms() + 1e15;
-        c.excl_until = std::max(c.excl_until, t); c.excl_fault_until = std::max(c.excl_fault_until, t); c.excl_keep = std::max(c.excl_keep, t); c.excl_keep_fault = std::max(c.excl_keep_fault, t);
+        c.excl_until = std::max(c.excl_until, t); c.excl_fault_until = std::max(c.excl_fault_until, t); c.excl_keep = std::max(c.excl_keep, t); c.excl_keep_fault = std::max(c.excl_keep_fault, t); c.excl_conv = std::max(c.excl_conv, t);   // round 964 (CO-I12)
         if (!m.key.empty()) kx_set(m.key, t, t, c.excl_n);   // the audit's finding 11 (I19b): by its key too
         ev("step %d: member %d (port %d) is outvoted after its BYE: not taken again in this conversation", cur_step, m.id, m.port);
     }
@@ -8593,6 +8675,13 @@ struct Writer : Source {
 // round 952 (write-correct-spec 10.11, MT_BLOCK_MTP_FLIP's "every"; 10.13's FB1): whether MTP's fresh guess at the answer's word wq
 // is replaced: with every, each time it is made; otherwise once at a listed word (the number taken out), never at another
 static bool mtp_flip_here(bool every, std::set<int> & flips, int wq) { if (every) return true; auto it = flips.find(wq); if (it == flips.end()) return false; flips.erase(it); return true; }
+// round 964 (block-layer-spec 7, D.11's forced run; G.29 (q)): MT_BLOCK_FORCE (a test switch) with MTP's guesses at D = 1, pure: how many
+// of a step's guesses stay: each while it is the forced word at its place; the forced text's last word is never a kept guess (a step's
+// own word is always a forced one). gen: the answer's words before this step
+static int force_kept(const std::vector<llama_token> & force, int gen, const std::vector<llama_token> & drafts) {
+    int a = 0; while (a < (int) drafts.size() && gen + a + 1 < (int) force.size() && force[(size_t) (gen + a)] == drafts[(size_t) a]) a++;
+    return a;
+}
 struct MtpSource : Source {
     llama_context * ctx = nullptr; llama_batch_ext * mb = nullptr; const llama_vocab * vocab = nullptr;
     int n_embd = 0, n_vocab = 0, cap = 0, np = 0;
@@ -9877,7 +9966,7 @@ static int run_head(const char * path, int split, int n_gen, const char * outp, 
     {   // plan 07.15 (b) (block-layer-spec 7, "The asking device's own room"; HR-I1): no start that pages
         if (hd_ngl != head_ngl) { hdok = dry_at(head_ngl, hd, hdw); hd_ngl = head_ngl; }   // round 915 (7 (b) (36)): 8c's dry run when it kept the NGL; else at the NGL it took, or the only one
         {   char hl[480];
-            if (hdok) snprintf(hl, sizeof hl, "HEAD room: its contexts %.0f MB by llama.cpp's dry run (%d contexts, %.0f ms); a decoy's parked copy %.0f MB; their output buffers %.0f MB of it by llama.cpp's rule at 512 rows (block-layer-spec 7, rounds 911 and 911b)", hd.host_mb + (mtp_asked ? hd.host_mtp_mb : 0), hd.n, hd.ms, std::ceil(hd.copy_mb + (mtp_asked ? hd.copy_mtp_mb : 0)), hd.out_mb + (mtp_asked ? hd.out_mtp_mb : 0));   // the copy as more_mb takes it (whole MB, up)   // round 911b: the output buffers
+            if (hdok) snprintf(hl, sizeof hl, "HEAD room: its contexts %.0f MB by llama.cpp's dry run (%d contexts, %.0f ms); a decoy's parked copy %.0f MB; their output buffers %.0f MB of it by llama.cpp's rule at 512 rows (block-layer-spec 7, rounds 911 and 911b)", hd.host_mb + (mtp_asked ? hd.host_mtp_mb : 0), hd.n + hd.n_local, hd.ms, std::ceil(hd.copy_mb + (mtp_asked ? hd.copy_mtp_mb : 0)), hd.out_mb + (mtp_asked ? hd.out_mtp_mb : 0));   // the copy as more_mb takes it (whole MB, up)   // round 911b: the output buffers
             else snprintf(hl, sizeof hl, "HEAD room: its contexts named at %.0f MB: llama.cpp's dry run %s (block-layer-spec 7, round 911)", hr_named_mb(head_ngl), hdw.c_str());
             fprintf(stderr, "%s\n", hl); card_note += (card_note.empty() ? "" : "\n") + std::string(hl);
         }
@@ -11096,13 +11185,14 @@ static int run_head(const char * path, int split, int n_gen, const char * outp, 
     // the plain choice says its own distance below it (FORCED's fifth field, top_dist): the line is judged by that, any rank
     std::vector<llama_token> force;
     if (const char * ff = getenv("MT_BLOCK_FORCE")) if (*ff) {
-        if (wpath || mtp_n > 0 || spec > 0) { fprintf(stderr, "MT_BLOCK_FORCE with a writer, MT_BLOCK_MTP or MT_BLOCK_SPEC: a forced run is a plain run (write-correct-spec 5): refused\n"); return head_exit(1); }
+        if (wpath || spec > 0 || (mtp_n > 0 && pipe_req >= 2)) { fprintf(stderr, "MT_BLOCK_FORCE with a writer, MT_BLOCK_SPEC, or MT_BLOCK_MTP at MT_BLOCK_PIPE of 2 or more: a forced run is a plain run, or one with MTP's guesses a step at a time (write-correct-spec 5; block-layer-spec 7, D.11): refused\n"); return head_exit(1); }   // round 964 (G.29 (q)): MTP at D = 1 taken
         if (getenv("MT_BLOCK_RESUME") && atoi(getenv("MT_BLOCK_RESUME")) != 0) { fprintf(stderr, "MT_BLOCK_FORCE with MT_BLOCK_RESUME: the journal's words and the forced ones would be two sources: refused\n"); return head_exit(1); }
         std::string fs0; FILE * fp = fopen(ff, "rb");
         if (!fp) { fprintf(stderr, "MT_BLOCK_FORCE: %s cannot be read: refused\n", ff); return head_exit(1); }
         { char b[65536]; size_t r; while ((r = fread(b, 1, sizeof b, fp)) > 0 && fs0.size() < (64u << 20)) fs0.append(b, r); fclose(fp); }
         std::string why; if (!force_parse(fs0, n_vocab, force, why)) { fprintf(stderr, "MT_BLOCK_FORCE %s: %s: refused\n", ff, why.c_str()); return head_exit(1); }
-        E.ev("FORCE: %zu words from %s: a forced plain run (write-correct-spec 5)", force.size(), ff);
+        if (mtp_n > 0) E.ev("FORCE: %zu words from %s: a forced run with MTP's guesses (%d a step): a guess stays when it is the forced word, so every count of guesses writes this one text (block-layer-spec 7, D.11; round 964)", force.size(), ff, mtp_n);
+        else E.ev("FORCE: %zu words from %s: a forced plain run (write-correct-spec 5)", force.size(), ff);
     }
     int n_stop = force.empty() ? n_gen : std::min(n_gen, (int) force.size() - 1);
     auto draft = [&](std::vector<llama_token> & d) {   // the longest of the last 3/2 tokens seen before: what followed it
@@ -11242,6 +11332,21 @@ static int run_head(const char * path, int split, int n_gen, const char * outp, 
     }
     llama_token t_conf = -1;                                    // with the writer: P's last word
     int32_t ftags[4] = { -1, -1, -1, -1 }; bool fclear = false;  // the head's own copies (10.6.3)
+    // round 964 (chain-spec 18.5; G.29 (j)): the flight and the source back to the prompt, the head's copies dropped: the redo's own code
+    // (plan 07.9, 10.12, C.9; round 340's PL-J4; decision 188's fallback), made one piece so the chain replay does the same. No start
+    // reaches the chain replay with a source today (a chain refuses the writer and MT_BLOCK_PIPE of 2 or more at its start)
+    auto flight_back = [&](bool chain) {
+        resend.clear(); resend_pos0 = -1; t_conf = -1; for (auto & x : ftags) x = -1;
+        if (PD >= 2) for (int q = 0; q < PD; q++) llama_memory_seq_rm(llama_get_memory(front), 1 + q, -1, -1);   // round 340, phase 3 (PL-J4; decisions 188 and 189): the copies alone (fclear also emptied seq 0, the replay's own, at the first step in flight after it: round 340's PJ2)
+        if (msrc) msrc->restart(); else W.reset(pt, np);
+        static const bool redo_inflight = getenv("MT_BLOCK_REDO_INFLIGHT") && atoi(getenv("MT_BLOCK_REDO_INFLIGHT")) != 0;   // decision 188: the fixed path, named, until its runs pass
+        if (!redo_inflight) {   // decision 188 (2): the fallback, the default: one step at a time from the redo to the answer's end (FALLBACK's D = 1 path)
+            if (wr) W.stop();
+            src = nullptr; PD = 1; fb_pending = false; fb_done = true; { std::lock_guard<std::mutex> gg(E.mu); E.pipe_d = 1; }
+            if (chain) E.ev("REPLAY: the steps in flight end here: the chain replay and the rest of the answer go one step at a time (D = 1; decision 188; chain-spec 18.5)");
+            else E.ev("REDO: the steps in flight end here: the replay and the rest of the answer go one step at a time (D = 1; decision 188; MT_BLOCK_REDO_INFLIGHT=1 keeps them: PL-J4)");
+        }
+    };
     const double wwait_ms = getenv("MT_BLOCK_WRITER_WAIT_MS") ? atof(getenv("MT_BLOCK_WRITER_WAIT_MS")) : 100.0;
     if (wr) {   // W reads the prompt at once: its guess of the answer's first word goes beside the prompt step (10.6.1)
         if (const char * fls = getenv("MT_BLOCK_WRITER_FLIP")) for (const auto & it : split_list(fls)) W.flips.insert(atoi(it.c_str()));
@@ -13834,6 +13939,7 @@ static int run_head(const char * path, int split, int n_gen, const char * outp, 
             if (tail) llama_memory_seq_rm(llama_get_memory(tail), 0, -1, -1);   // plan 04.7 (chain-spec 20.2)
             hn.clear(); mtp_next.clear(); fl.clear(); k_send = 0;
             journal.assign(rec.begin(), rec.end()); rec.clear(); text_at.clear(); k2r.clear(); cmp_from = 0;
+            if (src) flight_back(true);   // round 964 (chain-spec 18.5; G.29 (j)): as the redo: the copies dropped, the source restarted, the flight ended (no start reaches it today)
             pos_at.clear(); hist_at.clear(); gen_at.clear(); pend_at.clear(); tnext_at.clear(); tn_at.clear();
             faults.erase(std::remove_if(faults.begin(), faults.end(), [&](const fault & f) { return f.step < k_sent; }), faults.end());   // fired once
             joins.erase(std::remove_if(joins.begin(), joins.end(), [&](const join_t & j) { return j.step < k_sent; }), joins.end());
@@ -13923,7 +14029,8 @@ static int run_head(const char * path, int split, int n_gen, const char * outp, 
                 if (mtpc) { const float * e = llama_get_embeddings_nextn_ith(heads, 0); if (!e) { fprintf(stderr, "no h_nextn row\n"); return head_exit(1); } hn.assign(e, e + n_embd); }
             } else {
                 dec_embd(heads, h2.data(), n, n_embd, pos);
-                while (a < nd && argmax(llama_get_logits_ith(heads, a), n_vocab) == drafts[a]) a++;
+                if (!force.empty()) a = force_kept(force, gen, drafts);   // round 964 (7, D.11; MT_BLOCK_FORCE, a test switch, with MTP): a guess stays when it is the forced word
+                else while (a < nd && argmax(llama_get_logits_ith(heads, a), n_vocab) == drafts[a]) a++;
                 t = argmax(llama_get_logits_ith(heads, a), n_vocab);
                 n_guessed += nd; n_kept += a;
                 if (mtpc) for (int r = 0, ra = s.replay && k < (int) journal.size() ? std::max(a, std::min(nd, journal[k].a)) : a; r <= ra; r++) { const float * e = llama_get_embeddings_nextn_ith(heads, r); if (!e) { fprintf(stderr, "no h_nextn row %d\n", r); return head_exit(1); } hn.insert(hn.end(), e, e + n_embd); }   // round 342 (10.12, PL-J4's guesser): a replayed step's states to the journal's kept rows too (the feed below takes the journal's a + 1)
@@ -13937,8 +14044,12 @@ static int run_head(const char * path, int split, int n_gen, const char * outp, 
                 int i1 = 0, i2 = 0; const double gp = top_two(l, n_vocab, i1, i2);   // plan 07.1: the same gap, and the two words
                 E.ev("GAP %d %d %.4f %d %d", k, gen + a, gp, i1, i2);
             }
-            if (!force.empty() && nd == 0 && gen + a < (int) force.size()) {   // plan 07.1 (MT_BLOCK_FORCE); round 355 (decision 199; write-correct-spec 5): FORCED says the forced word's own distance below the row's top (the row's own argmax: a replayed step's line is its own row's too, as GAP's)
-                const llama_token f = force[gen + a]; const float * lf = llama_get_logits_ith(own_one ? whole : heads, -1); const llama_token ftop = (llama_token) argmax(lf, n_vocab);
+            if (!force.empty() && !pstep && nd > 0) for (int r = 0; r < a; r++) {   // round 964: a kept guess (the forced word) that is not its row's own choice says so too
+                const float * lr = llama_get_logits_ith(heads, r); const llama_token rtop = (llama_token) argmax(lr, n_vocab);
+                if (drafts[r] != rtop) E.ev("FORCED %d %d %d %d %.4f", k, gen + r, (int) rtop, (int) drafts[r], top_dist(lr, n_vocab, (int) drafts[r]));
+            }
+            if (!force.empty() && gen + a < (int) force.size()) {   // round 964: with guesses the step's own row (a), not the last   // plan 07.1 (MT_BLOCK_FORCE); round 355 (decision 199; write-correct-spec 5): FORCED says the forced word's own distance below the row's top (the row's own argmax: a replayed step's line is its own row's too, as GAP's)
+                const llama_token f = force[gen + a]; const float * lf = llama_get_logits_ith(own_one ? whole : heads, (pstep || nd == 0) ? -1 : a); const llama_token ftop = (llama_token) argmax(lf, n_vocab);
                 if (f != ftop) E.ev("FORCED %d %d %d %d %.4f", k, gen + a, (int) ftop, (int) f, top_dist(lf, n_vocab, (int) f));
                 t = f;
             }
@@ -14344,17 +14455,7 @@ static int run_head(const char * path, int split, int n_gen, const char * outp, 
             if (local) { llama_free(local); local = nullptr; }
             fl.clear(); k_send = 0;
             journal.assign(rec.begin(), rec.begin() + so); rec.clear(); text_at.clear(); k2r.clear(); cmp_from = 0;
-            if (src) {   // plan 07.9 (10.12, C.9): the flight and the source back to the prompt (the replay brings them to P's end), the head's copies dropped
-                resend.clear(); resend_pos0 = -1; t_conf = -1; for (auto & x : ftags) x = -1;
-                if (PD >= 2) for (int q = 0; q < PD; q++) llama_memory_seq_rm(llama_get_memory(front), 1 + q, -1, -1);   // round 340, phase 3 (PL-J4; decisions 188 and 189): the copies alone (fclear also emptied seq 0, the replay's own, at the first step in flight after it: round 340's PJ2)
-                if (msrc) msrc->restart(); else W.reset(pt, np);
-                static const bool redo_inflight = getenv("MT_BLOCK_REDO_INFLIGHT") && atoi(getenv("MT_BLOCK_REDO_INFLIGHT")) != 0;   // decision 188: the fixed path, named, until its runs pass
-                if (!redo_inflight) {   // decision 188 (2): the fallback, the default: one step at a time from the redo to the answer's end (FALLBACK's D = 1 path)
-                    if (wr) W.stop();
-                    src = nullptr; PD = 1; fb_pending = false; fb_done = true; { std::lock_guard<std::mutex> gg(E.mu); E.pipe_d = 1; }
-                    E.ev("REDO: the steps in flight end here: the replay and the rest of the answer go one step at a time (D = 1; decision 188; MT_BLOCK_REDO_INFLIGHT=1 keeps them: PL-J4)");
-                }
-            }
+            if (src) flight_back(false);   // plan 07.9 (10.12, C.9): the flight and the source back to the prompt (the replay brings them to P's end), the head's copies dropped   // round 964: flight_back, the same code moved
             faults.erase(std::remove_if(faults.begin(), faults.end(), [&](const fault & f) { return f.step < k_sent; }), faults.end());   // fired once
             joins.erase(std::remove_if(joins.begin(), joins.end(), [&](const join_t & j) { return j.step < k_sent; }), joins.end());
             journal_rewrite(so);   // the journal file cut back to steps 0 to so - 1 (plan 07.9: R lines kept; plan 04.5, chain-spec 18.2: MTBJ2 and its C lines)
@@ -15098,6 +15199,22 @@ static int selftest() {
     printf("selftest (round 951): MT_BLOCK_TEST_FALLBACK's step: the first from K on with a mismatch while a later step is in flight, with its copy; never before K, with every guess kept, with nothing in flight, without a copy or with the switch off (tfb_due, write-correct-spec 10.13, PL-F2's test): %s\n", fb951ok ? "ok" : "WRONG");
     bool fl952ok; { std::set<int> fs = { 3 }; fl952ok = mtp_flip_here(true, fs, 7) && mtp_flip_here(true, fs, 7) && fs.size() == 1 && mtp_flip_here(false, fs, 3) && !mtp_flip_here(false, fs, 3) && !mtp_flip_here(false, fs, 4) && fs.empty(); }   // round 952 (10.11)
     printf("selftest (round 952): MT_BLOCK_MTP_FLIP's word: every replaces each fresh guess each time, a listed word once, another never (mtp_flip_here, write-correct-spec 10.11, 10.13's FB1): %s\n", fl952ok ? "ok" : "WRONG");
+    {   // round 964: decision 236's verdict and whom such a member serves (8s, Z-I9); a forced run's kept guesses (7, D.11); the logs' audit (CH-I108); a lift (CO-I12)
+        const std::vector<WipeLib> ours = { { "CPU", true, true }, { "CUDA", true, true, true } }, metal = { { "CPU", true, true }, { "MTL", false, false, true } },
+                                   cuda = { { "CPU", true, true }, { "CUDA", true, false, true } }, cpu = { { "CPU", false, true }, { "MTL", false, false, true } }, none;
+        bool ok = nowipe_verdict(ours, true) == 0 && nowipe_verdict(none, true) == 0 && nowipe_verdict(metal, true) == 1 && nowipe_verdict(metal, false) == 2
+               && nowipe_verdict(cuda, true) == 2 && nowipe_verdict(cpu, true) == 2 && nowipe_verdict(none, false) == 2;
+        uint8_t k_own[32], k_dev[32], k_oth[32]; memset(k_own, 1, 32); memset(k_dev, 2, 32); memset(k_oth, 3, 32);
+        const std::set<std::string> devs = { mtid::hex(k_dev, 32) }, nodev;
+        ok = ok && head_served(true, k_own, nodev, k_own) && head_served(true, k_dev, devs, k_own) && !head_served(true, k_dev, nodev, k_own) && !head_served(true, k_oth, devs, k_own) && !head_served(false, k_own, devs, k_own);
+        const std::vector<llama_token> fz = { 5, 6, 7, 8, 9 };
+        ok = ok && force_kept(fz, 0, { 5, 6, 1 }) == 2 && force_kept(fz, 1, { 5 }) == 0 && force_kept(fz, 2, { 7, 8, 9 }) == 2 && force_kept(fz, 4, { 9 }) == 0 && force_kept(fz, 0, {}) == 0 && force_kept({}, 0, { 5 }) == 0;
+        ring::RowLog rl(64 * sizeof(float)); const float rw[8] = { 1, 2, 3, 4, 5, 6, 7, 8 }; size_t nz = 0;
+        ok = ok && rl.add(1, 0, 1, rw, 8) && rl.add(2, 1, 1, rw, 8) && rl.hi == 16; rl.cut(2);
+        const size_t zf = rl.wipe(&nz); ok = ok && zf == 8 && nz == 0 && rl.hi == 0 && rl.used == 0;
+        ok = ok && excl_lift_to(5.0, 0.0) == 5.0 && excl_lift_to(0.0, 1e15) == 1e15 && excl_lift_to(7.0, 3.0) == 7.0;
+        printf("selftest (round 964): a card backend that cannot wipe: its owner's own devices only, CUDA's, the CPU's and an older llama library refused (7 cases; block-layer-spec 8s, Z-I9), whom such a member serves (5 cases); a forced run's kept guesses (6 cases; 7, D.11); a chained session's logs audited after their zeroing, a cut's part too (chain-spec 18.8, CH-I108); a lift keeps another conversation's exclusion (8q, CO-I12) %s\n", ok ? "ok" : "WRONG");
+    }
     {   // round 963: the own test's words by member_zero's reason (zero-backends-design 8, R9); the card's audit figure (G.32 (1))
         bool ok = own_zero_words(MZ_KIND, 0).find("is of a kind the zeroing") != std::string::npos && own_zero_words(MZ_NONE, 0) == own_zero_words(MZ_KIND, 0)
                && own_zero_words(MZ_BACKEND, 0).find("a backend's wipe failed") != std::string::npos && own_zero_words(MZ_BACKEND, 0).find("kind") == std::string::npos

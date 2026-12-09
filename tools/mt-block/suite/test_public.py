@@ -15,6 +15,11 @@
 #     P7 "public": 0 read as false; a friends file with a junk word (skipped, counted), the friend served
 #     P8 a friend removed from MT_BLOCK_FRIENDS mid-answer: told at the next look, handed over, the text the reference's
 #     P9 the friends file changed while another program holds it with no sharing: "cannot be read now", the friend kept
+#   docs\block-layer-spec.md 8s (decision 236, Z-I9: a card backend that cannot wipe; round 964, written, not run): OW1, OW2
+#     OW1 MT_BLOCK_TEST_NOWIPE_OWN=1 (a test switch) with an offer that says public and a friends file: its own key's head and a
+#        head of a key in MT_BLOCK_OWN_KEYS served; a friend's, a stranger's and an unnamed head refused with the bytes a full
+#        member sends; its start line and "OWN KEYS: 1 keys read"
+#     OW2 the same with no MT_BLOCK_OWN_KEYS: "its own key alone is served"; the other device's key refused, its own served
 #   docs\block-layer-spec.md 8h (the node's control token, mt-node v9.6j): K1-K5
 #   docs\block-layer-spec.md 8h's re-read (round 386, mt-block v2.144): K6, K6old, K7, on a real member (no MT_BLOCK_FAKE: the mini's
 #     layers 25 on, on the CPU, under the memory guard; its line watch asks its node `meter` every 60 s, an offer of month_mb 1000)
@@ -574,6 +579,30 @@ def t1():
                % ('equals' if served == new_marked else 'DIFFERS from', 'equals' if new_plain == old_plain else 'DIFFERS from', 'equals' if new_marks == old_marked else 'DIFFERS from', has_note, 'differ (the fix)' if old_marked != new_marked else 'the same'))
     finally: stop(m)
 
+def ow_run(tag, with_keys):   # round 964 (block-layer-spec 8s, Z-I9): a member that serves its owner's own devices only
+    own, dev, fr, st, other = Key(tag + '-own'), Key(tag + '-device'), Key(tag + '-friend'), Key(tag + '-stranger'), Key(tag + '-other')
+    off, ff, kf = F(tag + '.offer'), F(tag + '.friends'), F(tag + '.ownkeys'); write_offer(off, public=True); write_friends(ff, [fr.hex]); write_friends(kf, [dev.hex])
+    env = {'MT_BLOCK_TEST_NOWIPE_OWN': '1'}
+    if with_keys: env['MT_BLOCK_OWN_KEYS'] = kf
+    A = Member(tag + '-A', env=env, key=own, offer=off, friends=ff); Fm = Member(tag + '-full', env={'MT_BLOCK_PLACES': '1'})
+    try:
+        t1, _, _, _, keepf = hello(Fm, 'join', key=other, keep=True)   # the full member's one place held
+        tf, cf, rawf, bf, _ = hello(Fm, 'join', key=st)                # what a full member sends a second head
+        ts, _, raws, _, _ = hello(A, 'join', key=st); tu, _, rawu, _, _ = hello(A, 'join', key=None); tr, _, rawr, _, _ = hello(A, 'join', key=fr)
+        td, _, rawd, _, kd = hello(A, 'join', key=dev, keep=True); to_, _, _, _, ko = hello(A, 'join', key=own, keep=True)
+        at = A.text(); said = 'MEMBER serves its owner\'s own devices only' in at and 'decision 236' in at
+        keys_said = ('OWN KEYS: 1 keys read' in at) if with_keys else ('its own key alone is served' in at)
+        refused = t1 == 2 and tf == 5 and ts == 5 and raws == rawf and tu == 5 and rawu == rawf and tr == 5 and rawr == rawf
+        dev_ok = (td == 2) if with_keys else (td == 5 and rawd == rawf)
+        ok = A.ready and said and keys_said and refused and dev_ok and to_ == 2 and len(A.lines('JOIN session')) == (2 if with_keys else 1)
+        result(tag, ok, 'its start line %s; its keys line %s; a stranger %s, an unnamed head %s, a friend %s (each the full member\'s bytes: %s); its owner\'s other device %s (%s wanted); its own key %s; JOIN lines %d'
+               % ('said' if said else 'NOT SAID', 'said' if keys_said else 'NOT SAID', 'refused' if ts == 5 else 'SERVED', 'refused' if tu == 5 else 'SERVED', 'refused' if tr == 5 else 'SERVED',
+                  'yes' if raws == rawf and rawu == rawf and rawr == rawf else 'NO', 'served' if td == 2 else 'refused', 'served' if with_keys else 'refused', 'served' if to_ == 2 else 'REFUSED', len(A.lines('JOIN session'))))
+        for k in (keepf, kd, ko):
+            try: k.close()
+            except Exception: pass
+    finally: stop(A, Fm)
+
 def main():
     gs = guards_running()
     if gs and not ARGS.guard_ok: log('STOP: a towers guard runs (%s): not started (--guard-ok only on the manager\'s word)' % ','.join(gs)); return 2
@@ -581,6 +610,8 @@ def main():
     if want('P1'): p1()
     if want('P7'): p7()
     if want('P2'): p2()
+    if want('OW1'): ow_run('OW1', True)    # round 964 (block-layer-spec 8s)
+    if want('OW2'): ow_run('OW2', False)
     for k in range(ARGS.passes):
         sfx = '' if ARGS.passes == 1 else '-%d' % (k + 1)
         if want('P3'): p3('P3' + sfx)

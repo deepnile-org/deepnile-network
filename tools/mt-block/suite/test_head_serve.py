@@ -360,6 +360,19 @@ def cases():
             end1 and end1['words'], more, end2 and end2['reason'], end2 and end2['turn'], end2 and end2['words'], U18[1] and U18[1]['words'], turns_after, '=' if whole else 'DIFFERS from', len(a.get(1, '')),
             end3 and end3['reason'], '=' if two else 'DIFFER from', rc))
         stop(*ms)
+    if STUB and want('S19'):   # round 964 (7z, HS-O5; round 963's stand-in code, its case): a continue in READY after a resume whose last answer is marked stopped is the stand-in's turn 1, its words counted on from that answer's text; unmarked, it is refused
+        hm = Head('S19'); n0 = hm.count(); hm.send(open_msg(['41001'], resume=[{'user': 'q', 'answer': 'y' * 40, 'stopped': True}])); _, r1 = hm.wait(lambda x: x.get('ev') in ('ready', 'end', 'refused'), 60, n0)
+        n1 = hm.count(); hm.send({'op': 'continue', 'max_words': 5}); _, e1 = hm.wait(evk('end'), 60, n1)
+        w1 = [x for x in hm.ev[n1:] if x.get('ev') == 'words']; turns = sorted(set(x.get('turn') for x in hm.ev[n1:] if x.get('ev') in ('words', 'end')))
+        n2 = hm.count(); hm.send({'op': 'continue'}); _, e2 = hm.wait(evk('refused'), 30, n2); hm.close_in(); rc1 = hm.done(20)
+        hu = Head('S19u'); n3 = hu.count(); hu.send(open_msg(['41001'], resume=[{'user': 'q', 'answer': 'y' * 40}])); hu.wait(lambda x: x.get('ev') in ('ready', 'end', 'refused'), 60, n3)
+        n4 = hu.count(); hu.send({'op': 'continue', 'max_words': 5}); _, e4 = hu.wait(lambda x: x.get('ev') in ('refused', 'end'), 30, n4); hu.close_in(); rc2 = hu.done(20)
+        ok = (r1 is not None and r1.get('ev') == 'ready' and e1 is not None and e1['turn'] == 1 and e1['reason'] == 'done' and 'code' not in e1 and e1['words'] == 15 and turns == [1]
+              and len(w1) == 5 and w1[0].get('text') == 'w11 ' and w1[-1].get('text') == 'w15 ' and e2 is not None and e2['op'] == 'continue' and e2['code'] == 'wrong_state'
+              and e4 is not None and e4.get('ev') == 'refused' and e4['op'] == 'continue' and e4['code'] == 'wrong_state' and rc1 == 0 and rc2 == 0)
+        result('S19', ok, 'a marked resume: ready %s; its continue: end %s, %d words events (%s to %s), their turns %s; a second continue %s; an unmarked resume\'s continue %s; exits %s %s' % (
+            r1 is not None and r1.get('ev') == 'ready', e1 and (e1['turn'], e1['reason'], e1['words']), len(w1), w1[0].get('text') if w1 else None, w1[-1].get('text') if w1 else None, turns,
+            e2 and e2.get('code'), e4 and (e4.get('ev'), e4.get('code')), rc1, rc2))
     if not STUB and want('HS19'):
         ms = [Member('HS19-m', {'MT_BLOCK_DELAY_MS': '120'})]; got = []
         h = Head('HS19')
