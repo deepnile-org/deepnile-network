@@ -67,6 +67,8 @@
 #         (3) once, the decoy in pause 2 (round 834's first wait); d `unsend 1`, the node's answer nothing lost, no stall; e a cut,
 #         and a node silent on `unsend`: a failure, each CLOSED as a stall; f SX25f's two blocks, D_FINISHING forwards in the hold
 #   (round 842: SX41a-SX41f, HS3.3e1: a decoy's first prompt at his op; card's more_mb)
+#   (round 976: SX21f, SX21g, HS3.3e3: a drawn decoy's project behind MT_BLOCK_EXAM_PROJECTS, its mark at a stall and at a prompt
+#    cut by a close; WRITTEN, NOT RUN)
 #   (round 848: SX41a's and SX41b's plain runs send T2 one second after T1 and read his first words of T2 as the decoy runs: their result
 #         lines carry both times and the difference, read, not judged; tests owed 313)
 #   (round 849: SX41a's and SX41b's result lines carry the abandon's times from the decoy's log (8q HS3.3e2a), read, not judged)
@@ -1515,6 +1517,44 @@ def case_sx41f():   # a drawn decoy (SX46a's frame) waits 4 s after its prompt's
     result('SX41f', ok, 'the entry %s; ready %s; JOINING done seen %s; decoy folders %d, its ends %s; pending/ holds %s; EXAM DECOY %s; his events %s the plain run\'s (%d and %d); exit %s' % (
         e and e[0], rdy, st.get('j'), len(ds), [rec_end(d[1])[:90] for d in ds], left, el, 'EQUAL to' if ev == pl[3] else 'UNLIKE', len(ev), len(pl[3]), rc))
 
+def figs976():   # round 976: SX46's figures with one active cluster of system texts and nearly every conversation holding one, so a drawn plan takes a project
+    return figs46() + 's system 1000000 1000000\nt sys %s 5 %d\n' % ('a' * 16, int(time.time() // 86400))
+def prj976(w, on=True):   # the drawn decoys' environment (the figures file, the seed, the evidence folder), the lab switch on or unset
+    fp = os.path.join(w.d, 'figures.txt'); open(fp, 'w', encoding='utf-8', newline='\n').write(figs976())
+    e = {'MT_BLOCK_EXAM_SHARE': None, 'MT_BLOCK_EXAM_FIGURES': fp, 'MT_BLOCK_EXAM_SEED_FILE': SEEDF, 'MT_BLOCK_EXAM_SEED': '7', 'MT_BLOCK_EVIDENCE_DIR': w.evid}
+    if on: e['MT_BLOCK_EXAM_PROJECTS'] = '1'
+    return fp, e
+def p976(fp): return [l.split(' ') for l in fig_read(fp)['other'] if l.startswith('p ')]   # the figures file's project lines: p kind id seed target uses weight retired
+def mark976(lt): return re.search(r'MARK \(([^)]*)\): its project ([0-9a-f]{16}|none) and its opening ([0-9a-f]{16}|none) retired; (\d+) plans of this process drawn again without them', lt)
+def case_sx21f():   # round 976 (8q HS3.3e3 (10)): SX41b's frame (two blocks, block 1's prompt answer held) with a drawn decoy that carries a project: a stall at his op marks it
+    e = dk46_entry(); w = World('SX21f'); wp = World('SX21f-unset')
+    if e:
+        for x in (w, wp): put46(x, e[0], e[1])
+    fp, env = prj976(w); fpp, envp = prj976(wp, on=False)
+    r = run41b(w, decoy=False, mid=sx41_mid(w), env=env); p = run41b(wp, decoy=False, mid=sx41_mid(wp), env=envp)
+    pj = re.search(r'its project ([0-9a-f]{16})', r['lt']); mk = mark976(r['lt']); re_ = rec_end(r['rt']); pid = pj and pj.group(1)
+    pl = [x for x in p976(fp) if x[2] == pid]; sysline = re.search(r'the system text, \d+ positions', r['lt'] + r['tx'])
+    texts = [x[3] for x in p976(fp)]   # the seeds: a project's text is in no file (PRJ-I2); its seed is the figures file's alone
+    ok = bool(e and r['rdy'] and p['rdy'] and r['st'].get('j') and pid and re_.startswith('CLOSED: a stall at his op') and mk and mk.group(1) == 'a stall' and mk.group(2) == pid
+              and len(pl) == 1 and pl[0][1] == 'sys' and pl[0][7] == '1' and float(pl[0][5]) >= 1 and ('project: ' + pid) in r['rt']
+              and 'EXAM PROJECTS: ' in r['tx'] and 'EXAM PROJECTS: ' not in p['tx'] and 'its project' not in p['lt'] and 'MARK (' not in p['lt'] and not p976(fpp)
+              and done_all(r['ends'], 2) and done_all(p['ends'], 2) and r['ev'] == p['ev'] and r['rc'] == 0 and p['rc'] == 0 and 'DECOY' not in his_lines(r['tx']).replace('EXAM DECOY: ', ''))
+    result('SX21f', ok, 'the entry %s; ready %s and %s; JOINING done seen %s; its project %s; its end "%s"; the MARK line %s; its p line %s; the system text\'s line %s; with the switch unset: project lines %d, a MARK %s; his events %s the unset run\'s (%d and %d); exits %s and %s; %d seeds in the figures file' % (
+        e and e[0], r['rdy'], p['rdy'], r['st'].get('j'), pid, re_[:110], mk and mk.group(0)[:150], pl[:1], bool(sysline), len(p976(fpp)), 'MARK (' in p['lt'], 'EQUAL to' if r['ev'] == p['ev'] else 'UNLIKE', len(r['ev']), len(p['ev']), r['rc'], p['rc'], len(texts)))
+def case_sx21g():   # round 976 (8q HS3.3e3 (10)): SX41d's frame (one block, the decoy's answer held; his close while his T2 streams) with a drawn decoy that carries a project: its prompt cut by a close marks it
+    e = dk46_entry(); w = World('SX21g')
+    if e: put46(w, e[0], e[1])
+    fp, env = prj976(w); m = w.member('m1', SX41_HELD); he = dict(SX15_ENV); he.update(env)
+    h = w.head('h', he); h.send(open_msg([m.addr()])); rdy = h.wait(evk('ready'), 240)[1] is not None; j = fw = False
+    if rdy:
+        turn(h, T1, mw=24); j = dkw46(w, h, r'JOINING done', 120); time.sleep(1.0)
+        n0 = h.count(); h.send({'op': 'turn', 'text': T2, 'max_words': 12}); fw = h.wait(evk('words'), 120, n0)[1] is not None
+    rc = h.close(); time.sleep(0.3); m.kill(); w.stop(); ds = dks46(w); lt, rt = (ds[0][0], ds[0][1]) if len(ds) == 1 else ('', '')
+    pj = re.search(r'its project ([0-9a-f]{16})', lt); mk = mark976(lt); pid = pj and pj.group(1); pl = [x for x in p976(fp) if x[2] == pid]
+    ok = bool(e and rdy and j and fw and pid and rec_end(rt).startswith("CLOSED: his close, in its prompt's abandon") and mk and mk.group(1) == 'its prompt cut by a close' and mk.group(2) == pid
+              and len(pl) == 1 and pl[0][7] == '1' and rc == 0 and len(ds) == 1 and 'DECOY' not in his_lines(h.text()).replace('EXAM DECOY: ', ''))
+    result('SX21g', ok, 'the entry %s; ready %s; JOINING done seen %s; his first words of T2 %s; its project %s; its end "%s"; the MARK line %s; its p line %s; decoy folders %d; exit %s' % (
+        e and e[0], rdy, j, fw, pid, rec_end(rt)[:110], mk and mk.group(0)[:150], pl[:1], len(ds), rc))
 def case_sx41l():   # round 885 (8q HS3.3e2b (8)): SX41a's frame with the exam's share: its T_ENDC, its member's T_WACK, its PARK and its end line before its catch-up in his pause 2
     w = World('SX41l'); r = run47(w, env=sx41_exam(w), m_env=SX41_HELD, mid=sx41_mid(w, r"D_PROMPT's abandon: block 1's answer in"), turns=2, waits=(None, r'answer 1: \w+ after \d+ words'))
     wp = World('SX41l-plain'); p = run47(wp, env=sx41_exam(wp), m_env=SX41_HELD, decoy=False, turns=2, mid=sx41_plain_mid())
@@ -1857,7 +1897,8 @@ CASES = [('SX6a', case_sx6a), ('SX6b', case_sx6b), ('SX6c', case_sx6c), ('SX6d',
          ('SX18c', lambda: case_sx18cd('SX18c', '1', 'the room')), ('SX18d', lambda: case_sx18cd('SX18d', '2', 'the lock')), ('SX41g', case_sx41g), ('SX41m', case_sx41m), ('SX41n', case_sx41n),   # round 886
          ('SX41h', case_sx41h), ('SX41h-b', case_sx41h_base), ('SX41i', case_sx41i), ('SX41j', case_sx41j), ('SX41o', case_sx41o), ('SX41p', case_sx41p), ('SX41q', case_sx41q),
          ('SX46h', case_sx46h), ('SX18e', case_sx18e), ('SX13a', case_sx13a),   # round 917
-         ('SX48a', case_sx48a), ('SX48b', case_sx48b), ('SX49', case_sx49), ('SX41k', case_sx41k), ('SX41r', case_sx41r)]   # round 966 (written, not run)
+         ('SX48a', case_sx48a), ('SX48b', case_sx48b), ('SX49', case_sx49), ('SX41k', case_sx41k), ('SX41r', case_sx41r),   # round 966 (written, not run)
+         ('SX21f', case_sx21f), ('SX21g', case_sx21g)]   # round 976 (written, not run)
 log('test_exams.py (round 673): %s, %s' % (ARGS.exe, time.strftime('%Y-%m-%d %H:%M:%S')))
 for name, fn in CASES:
     if not want(name): continue
