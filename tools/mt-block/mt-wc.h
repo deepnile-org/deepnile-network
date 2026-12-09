@@ -153,6 +153,50 @@ inline Rules rules_load() {
     std::string t; if (!read_file(dir() + "/rules.txt", t, 262144)) { r.why = "rules.txt cannot be read, or is over 256 KB"; return r; }
     r = rules_parse(t); if (!r.ok) r.why = "rules.txt: " + r.why; return r;
 }
+// round 973 (block-layer-spec 8l.12): a file's time and size, to read it again only when it changed (false: no such file, or not readable)
+inline bool file_stamp(const std::string & path, long long & t, unsigned long long & sz) {
+    std::error_code e1, e2; const auto wt = std::filesystem::last_write_time(path, e1); const auto z = std::filesystem::file_size(path, e2);
+    if (e1 || e2) return false;
+    t = (long long) wt.time_since_epoch().count(); sz = (unsigned long long) z; return true;
+}
+// rules.txt through a kept copy: read again only when its time or size differs from the kept read's; a read that fails is not kept
+// (where a member hands a witness's record over: a few an answer; a join and a new channel read the file itself, 8l.7)
+inline Rules rules_cached() {
+    static std::mutex mu; static Rules kept; static long long kt = 0; static unsigned long long ks = 0; static bool have = false;
+    if (dir().empty()) return rules_load();
+    long long t = 0; unsigned long long sz = 0; const bool st = file_stamp(dir() + "/rules.txt", t, sz);
+    std::lock_guard<std::mutex> g(mu);
+    if (st && have && t == kt && sz == ks) return kept;
+    Rules r = rules_load(); have = st && r.ok; if (have) { kept = r; kt = t; ks = sz; }
+    return r;
+}
+// round 973 (block-layer-spec 8l.7, 8l.12, WC-I9): denied.txt, the denied tickets' ids: an id a line, 32 lower-case hex; `#` a
+// comment; any other line skipped (returned: how many). A form proposed to the node's lane, which writes the file
+inline size_t denied_parse(const std::string & text, std::set<std::string> & ids) {
+    ids.clear(); size_t skipped = 0, i = 0;
+    while (i < text.size()) {
+        size_t j = text.find('\n', i); if (j == std::string::npos) j = text.size();
+        std::string ln = text.substr(i, j - i); i = j + 1;
+        if (!ln.empty() && ln.back() == '\r') ln.pop_back();
+        if (ln.empty() || ln[0] == '#') continue;
+        if (hex_ok(ln, 16)) ids.insert(ln); else skipped++;
+    }
+    return skipped;
+}
+// 0: not in the list, or the folder holds no list; 1: denied; 2: a list is there and cannot be read whole (why)
+inline int denied_has(const B & id16, std::string & why) {
+    static std::mutex mu; static std::set<std::string> kept; static long long kt = 0; static unsigned long long ks = 0; static bool have = false;
+    why.clear(); if (dir().empty()) return 0;
+    const std::string path = dir() + "/denied.txt"; long long t = 0; unsigned long long sz = 0;
+    if (!file_stamp(path, t, sz)) return 0;
+    std::lock_guard<std::mutex> g(mu);
+    if (!(have && t == kt && sz == ks)) {
+        std::string txt; have = false;
+        if (!read_file(path, txt, 1048576)) { why = "denied.txt cannot be read, or is over 1 MB"; return 2; }
+        denied_parse(txt, kept); kt = t; ks = sz; have = true;
+    }
+    return kept.count(hex(id16)) ? 1 : 0;
+}
 
 // ---- a session's slice as a count names it: the model's hash, its first unit, its units, and A, the sum of those units' active
 // parameters (economy-protocol-spec 3.2: A comes from the release, never from the member). split..last: the slice's layers;
@@ -328,6 +372,7 @@ inline std::string ticket_ok(const Rules & r, const B & tk, const B & head_pk, u
 inline std::string member_begin(MemSess & w, const Rules & r, const Slice & sl, const B & head_pk, const B & my_pk, const B & tk, const B & chan16, uint64_t now) {
     w = MemSess(); const uint32_t ep = (uint32_t) (now / 86400); dnecon::PTicket t;
     const std::string e = ticket_ok(r, tk, head_pk, ep, t); if (!e.empty()) return e;
+    { std::string dw; const int dn = denied_has(t.id, dw); if (dn == 1) return "a denied ticket (denied.txt: the ledger's list)"; if (dn == 2) return dw; }   // round 973 (block-layer-spec 8l.12, WC-I9): before the channel is held
     if (!chan_hold(ep, chan16)) return "a channel this member already holds this epoch";
     w.net = net_of(r); w.t = t; w.ticket = tk; w.intake = r.intake; w.rk = r; w.rk.active.clear();
     w.s.kind = 1; w.s.tier = dnecon::WS_TIER_ANY; w.s.m_lo = 0; w.s.m_hi = 0xffff;   // the tier and m are not judged yet (block-layer-spec 8l.5)

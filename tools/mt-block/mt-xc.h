@@ -104,7 +104,7 @@ inline std::string wrec_seal(const B & xkey32, const B & wrec, const uint8_t eph
 // the member, where it keeps a WREC: 0 written; 1 the switch is off (nothing); 2 not written (why): the record stays in memory alone
 inline int hand_wrec(const B & wrec, uint64_t now, const uint8_t eph_sk[32], std::string & path, std::string & why) {
     path.clear(); why.clear(); if (!mtwc::on()) return 1;
-    const mtwc::Rules r = mtwc::rules_load(); if (!r.ok) { why = r.why; return 2; }
+    const mtwc::Rules r = mtwc::rules_cached(); if (!r.ok) { why = r.why; return 2; }   // round 973 (block-layer-spec 8l.12): read again only when the file changed
     B sealed; std::string e = wrec_seal(r.xkey, wrec, eph_sk, sealed); if (!e.empty()) { why = e; return 2; }
     e = write_item(mtwc::dir(), (uint32_t) (now / 86400), TAG_WREC, FORM_SEALED, sealed, id_of(TAG_WREC, wrec), path); if (!e.empty()) { why = e; return 2; }
     return 0;
