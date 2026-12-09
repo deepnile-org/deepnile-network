@@ -54,7 +54,7 @@ ap.add_argument('--card-exe', default=os.path.join(HERE, '..', '..', 'mt-dir', '
 ap.add_argument('--only', default='main,own,life,slots,restart,cut'); ap.add_argument('--out', default=''); ap.add_argument('--json', default='')
 AR = ap.parse_args()
 ONLY = set(w for w in AR.only.split(',') if w)
-WORDS = ['main', 'own', 'life', 'slots', 'restart', 'cut', 'lan', 'hard']
+WORDS = ['main', 'own', 'life', 'slots', 'restart', 'cut', 'lan', 'hard', 'hardold']   # (round 962: hardold FI16; with lan and hard outside the default list)
 if ONLY - set(WORDS): sys.exit('--only takes %s: not %s' % (', '.join(WORDS), AR.only))
 BIN = os.path.abspath(AR.bin); CARD = os.path.abspath(AR.card_exe)
 OUT = os.path.abspath(os.path.join(AR.out or HERE, 'frinvite-' + time.strftime('%H%M%S'))); os.makedirs(OUT, exist_ok=True)
@@ -368,11 +368,12 @@ def cut_chain():   # FI10
 # ---- lan and hard: nodes behind natbox.py's homes (test_pake.py's way: MTL_NATBOX, --bind 127.<home>.0.<host>)
 NBP = lambda h: 44400 + (h - 90)
 class Inner:   # a home (an owner's node) inside a natbox home; the lines it needs here
-    def __init__(s, tag, home, host, i, owner, dht, env=None):
+    def __init__(s, tag, home, host, i, owner, dht, env=None, more=()):   # (round 962: more, further arguments: a relay)
         s.tag, s.udp, s.ctl = tag, 44404 + 2 * i, 44405 + 2 * i; s.key = Fp(tag + '.key'); card('proof', s.key, 0); s.dev, s.link = keys(s.key)
         s.d = Fp(tag + '-dir'); s.peers = Fp(tag + '.peers'); open(s.peers, 'w').close(); s.out = Fp(tag + '.out')
         args = [BIN, '--udp', str(s.udp), '--ctl', '127.0.0.1:%d' % s.ctl, '--device-key', s.key, '--peers', s.peers, '--dir', s.d, '--owner-key', owner, '--bind', '127.%d.0.%d' % (home, host)]
         args += ['--stun', '127.0.0.1:%d' % STUNP, '--dht-boot', '127.0.0.1:%d' % DHTP] if dht else ['--stun', 'none', '--dht-boot', 'off']
+        args += list(more)
         e = {'MTL_NATBOX': '127.0.0.1:%d' % NBP(home), 'MTL_FIXED_PORT': '1', 'MTL_TEST': '1'}; e.update(env or {}); s.p = start(args, s.out, e, public=False)
         for _ in range(60):
             if ctl(s.ctl, 'pake status', 1.0).startswith('PAKE'): break
@@ -396,13 +397,34 @@ def lan_chain():   # FI14
     check('FI14', text is not None and tk == 'ok' and f.get('ok') and qo >= 2 and qi >= 1 and bc >= 1 and X.fl()[0] == ['state=mutual'] and Y.fl()[0] == ['state=mutual'],
           'two homes of two owners inside one natbox home (no hairpin, its broadcast on), no DHT: the invite made (%s), taken "%s": %s and %s after %s s; the queries sent %d, answered %d, beacons taken %d; the lists %s and %s' % (r, tk, f.get('h'), f.get('n'), f.get('s'), qo, qi, bc, X.fl()[0], Y.fl()[0]))
     X.stop(); Y.stop()
-def hard_chain():   # FI15: the named gap
-    natbox(91, 'apdm', 'apdf', 1, 0); natbox(92, 'apdm', 'apdf', 1, 0); time.sleep(1.0)
-    X = Inner('HX', 91, 2, 2, owner_key(72), True, env={'MTL_TEST_INV_LIFE_S': '40'}); Y = Inner('HY', 92, 2, 3, owner_key(73), True)
+RELAYP = 44440; HARD = {'boxes': False, 'relay': None}
+def hard_frame():   # the two routers and a relay both homes reach (a node of its own with a key, serving; it is nobody's partner)
+    if not HARD['boxes']: natbox(91, 'apdm', 'apdf', 1, 0); natbox(92, 'apdm', 'apdf', 1, 0); HARD['boxes'] = True; time.sleep(1.0)
+    if HARD['relay'] is None:
+        rk = Fp('relay.key'); card('proof', rk, 0); HARD['relay'] = Fp('relay.out')
+        start([BIN, '--udp', str(RELAYP), '--ctl', '127.0.0.1:%d' % (RELAYP + 1), '--device-key', rk, '--relay-serve', '--stun', 'none', '--dht-boot', 'off'], HARD['relay'], {'MTL_TEST_PUBLIC': '1', 'MTL_FIXED_PORT': '1'}, public=False)
+        for _ in range(60):
+            if ctl(RELAYP + 1, 'status', 1.0): break
+            time.sleep(0.1)
+def relay_line(): return next((l for l in ctl(RELAYP + 1, 'status').splitlines() if ' | serving' in l), '')
+def hard_chain():   # FI15 (turned in round 962, mt-node v9.8u; 3b.12 "Through a relay", FRI-I10): no direct path, a relay both reach: the invite pairs through it by the meeting key
+    hard_frame(); rl = ['--relay', '127.0.0.1:%d' % RELAYP]
+    X = Inner('HX', 91, 2, 2, owner_key(72), True, env={'MTL_TEST_INV_LIFE_S': '90'}, more=rl); Y = Inner('HY', 92, 2, 3, owner_key(73), True, more=rl)
+    text, kn, r = inew(X); tk = itake(Y, text) if text else '-'; f = iends(X, Y, 120) if tk == 'ok' else dict(ok=False, h=X.end('made'), n=('-', tk), s=0); time.sleep(0.5)
+    rs = relay_line(); m = re.search(r'passed=(\d+)', rs); passed = int(m.group(1)) if m else -1
+    try: rout = open(HARD['relay'], encoding='utf-8', errors='replace').read()
+    except OSError: rout = ''
+    outs = ''.join(open(n.out, encoding='utf-8', errors='replace').read() for n in (X, Y))
+    check('FI15', text is not None and tk == 'ok' and f.get('ok') and X.fl()[0] == ['state=mutual'] and Y.fl()[0] == ['state=mutual'] and passed > 0 and Y.link not in rout and Y.link[:16] not in rout and text not in outs + rout,
+          'two homes behind two routers with no direct path, the DHT on, a relay both reach, an invite of 90 s (%s), taken "%s": %s and %s after %s s; the lists %s and %s; the relay passed %d packets (`%s`); the invited side\'s link key in the relay\'s output: %s; the invite\'s text in any output: %s' % (
+              r, tk, f.get('h'), f.get('n'), f.get('s'), X.fl()[0], Y.fl()[0], passed, rs.split(' | serving')[-1][:90], Y.link in rout or Y.link[:16] in rout, text is not None and text in outs + rout))
+    X.stop(); Y.stop()
+def hardold_chain():   # FI16 (round 962): the same frame, the inviting home with no meeting key (MTL_TEST_INV_NO_MEET, as v9.8r-v9.8t): both "expired", as before v9.8u
+    hard_frame(); rl = ['--relay', '127.0.0.1:%d' % RELAYP]
+    X = Inner('HP', 91, 3, 4, owner_key(74), True, env={'MTL_TEST_INV_LIFE_S': '40', 'MTL_TEST_INV_NO_MEET': '1'}, more=rl); Y = Inner('HQ', 92, 3, 5, owner_key(75), True, more=rl)
     text, kn, r = inew(X); tk = itake(Y, text) if text else '-'; f = iends(X, Y, 70) if tk == 'ok' else dict(ok=False, h=X.end('made'), n=('-', tk), s=0)
-    check('FI15', text is not None and tk == 'ok' and f.get('h') == ('failed', 'expired') and f.get('n') == ('failed', 'expired') and X.fl()[1] == 'ok 0' and Y.fl()[1] == 'ok 0',
-          'two homes behind two routers with no direct path, the DHT on, an invite of 40 s (%s), taken "%s": %s and %s after %s s; the lists "%s" and "%s". 3b.12\'s named gap (no relay carries an invite\'s first contact): a pairing here means the gap is closed, or a path opened that the spec does not name' % (
-              r, tk, f.get('h'), f.get('n'), f.get('s'), X.fl()[1], Y.fl()[1]))
+    check('FI16', text is not None and tk == 'ok' and f.get('h') == ('failed', 'expired') and f.get('n') == ('failed', 'expired') and X.fl()[1] == 'ok 0' and Y.fl()[1] == 'ok 0',
+          'the same two routers and relay, the inviting home without the meeting key (as v9.8r-v9.8t), an invite of 40 s (%s), taken "%s": %s and %s after %s s; the lists "%s" and "%s"' % (r, tk, f.get('h'), f.get('n'), f.get('s'), X.fl()[1], Y.fl()[1]))
     X.stop(); Y.stop()
 
 if not os.path.exists(BIN) or not os.path.exists(CARD): sys.exit('test_frinvite: %s or %s missing' % (BIN, CARD))
@@ -418,7 +440,7 @@ try:
             except Exception as e: check(name, False, 'the test itself failed: %r' % (e,))
         return run
     def small():
-        for key, fn, nm in (('own', own_chain, 'FI3'), ('life', life_chain, 'FI5-FI6'), ('slots', slots_chain, 'FI7'), ('restart', restart_chain, 'FI8-FI9'), ('lan', lan_chain, 'FI14'), ('hard', hard_chain, 'FI15')):
+        for key, fn, nm in (('own', own_chain, 'FI3'), ('life', life_chain, 'FI5-FI6'), ('slots', slots_chain, 'FI7'), ('restart', restart_chain, 'FI8-FI9'), ('lan', lan_chain, 'FI14'), ('hard', hard_chain, 'FI15'), ('hardold', hardold_chain, 'FI16')):
             if key in ONLY: guard(fn, nm)()
     side = [threading.Thread(target=small, daemon=True)] + ([threading.Thread(target=guard(cut_chain, 'FI10'), daemon=True)] if 'cut' in ONLY else [])
     for th in side: th.start(); time.sleep(0.5)

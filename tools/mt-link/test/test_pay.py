@@ -38,10 +38,10 @@ ap = argparse.ArgumentParser(); ap.add_argument('bin')
 HERE = os.path.dirname(os.path.abspath(__file__))
 ap.add_argument('--card-exe', default=os.path.join(HERE, '..', '..', 'mt-dir', 'out', 'mt-card.exe'))
 ap.add_argument('--ledger-exe', default=os.path.join(HERE, '..', '..', 'ledger', 'out', 'dn-ledger-l3.exe'))
-ap.add_argument('--only', default='main,stale,lie,down,replay,direct,held,fwd,recnew'); ap.add_argument('--out', default=''); ap.add_argument('--json', default='')
+ap.add_argument('--only', default='main,stale,lie,down,replay,direct,held,fwd,recnew,check'); ap.add_argument('--out', default=''); ap.add_argument('--json', default='')
 AR = ap.parse_args()
 ONLY = set(w for w in AR.only.split(',') if w)
-WORDS = ['main', 'stale', 'lie', 'down', 'replay', 'direct', 'held', 'fwd', 'recnew']
+WORDS = ['main', 'stale', 'lie', 'down', 'replay', 'direct', 'held', 'fwd', 'recnew', 'check']
 if ONLY - set(WORDS): sys.exit('--only takes %s: not %s' % (', '.join(WORDS), AR.only))
 BIN = os.path.abspath(AR.bin); CARD = os.path.abspath(AR.card_exe); LED = os.path.abspath(AR.ledger_exe)
 OUT = os.path.abspath(os.path.join(AR.out or HERE, 'pay-' + time.strftime('%H%M%S'))); os.makedirs(OUT, exist_ok=True)
@@ -359,6 +359,15 @@ def fwd_chain(L, A, A2):   # PY11: A as a forwarder, asked by its own paired com
     check('PY11', all(x.startswith('ok ') for x in r1 + known) and num(c1, 'fwd') == num(c0, 'fwd') and num(c1, 'fwd_no') == num(c0, 'fwd_no') + 3 and num(c2, 'fwd') == num(c1, 'fwd') + 5 and num(c2, 'fwd_no') >= num(c1, 'fwd_no') + 15 and c3 == c2 and 'not taken' in L.log(),
           'an unknown intake three times: `%s` to `%s`; its own intake 20 at once: `%s` (5 carried; the rest busy, and each carried one answered `not taken` by the intake); a body too short dropped `%s`' % (c0, c1, c2, c3))
 
+def check_chain(L, A, A2, ad_a, ad_b):   # PY13 (round 962, mt-node v9.8u; economy-protocol-spec 15.6): `dir pay check` judges an address and signs, sends and keeps nothing; the status line's key word
+    bad_ad = ad_b[:-1] + ('0' if ad_b[-1] != '0' else '1'); n0 = len(L.lines('SEND')); s0 = len(A.sends())
+    r = [A.pay('check %s' % ad_b).strip(), A.pay('check %s' % bad_ad).strip(), A.pay('check %s' % ad_a).strip(), A.pay('check').strip(), A.pay('check %s x' % ad_b).strip(), A2.pay('check %s' % ad_b).strip(), A2.pay('check %s' % ad_a).strip()]
+    time.sleep(3.0); n1 = len(L.lines('SEND')); s1 = len(A.sends()); sa, s2 = A.ps(), A2.ps()
+    check('PY13', r == ['ok', 'err pay check: the address does not check', 'err pay check: your own address', 'err pay check: dir pay check ADDRESS', 'err pay check: dir pay check ADDRESS', 'ok', 'err pay check: your own address']
+          and n1 == n0 and s1 == s0 and word(sa, 'key') == 'ok' and word(s2, 'key') == 'ok',
+          'on the home: another payee\'s address, one character changed, its own, no address, a word too many: %s; on its paired computer: the other\'s and its owner\'s own: %s; the ledger\'s SEND lines %d -> %d, the home\'s transfers %d -> %d; the status lines\' key word `%s` and `%s`' % (
+              r[:5], r[5:], n0, n1, s0, s1, word(sa, 'key'), word(s2, 'key')))
+
 def recnew_chain(L, Z):   # PY12 (its ledger half)
     new_rec = hashlib.blake2b(b'test_pay new recovery', digest_size=32).digest(); t = L.clock(); orec = R.ownrec(Z.seed, R.ed_pub(new_rec), t)
     signed = R.recnew(Z.rec, orec); rn = signed[:178]
@@ -378,10 +387,11 @@ try:
         try: return fn(*a)
         except Exception as e: check(name, False, 'the test itself failed: %r' % (e,)); return None
     L = Ledger('ledger', LEDP).start(); M = None; Z = Y = None
-    if ONLY & {'main', 'stale', 'lie', 'down', 'held', 'fwd'}: M = guard(main_chain, 'PY main', L)   # (the chains below stand on the main one's two homes)
+    if ONLY & {'main', 'stale', 'lie', 'down', 'held', 'fwd', 'check'}: M = guard(main_chain, 'PY main', L)   # (the chains below stand on the main one's two homes)
     if M:
         A, B, A2, e0, e1, e2, ad_a, ad_b = M
         if 'stale' in ONLY: guard(stale_chain, 'PY3', L, A, e1)
+        if 'check' in ONLY: guard(check_chain, 'PY13', L, A, A2, ad_a, ad_b)   # (round 962)
         if 'fwd' in ONLY: guard(fwd_chain, 'PY11', L, A, A2)
         if 'lie' in ONLY: guard(lie_chain, 'PY4', L, A, B, A2)
         if 'down' in ONLY: guard(down_chain, 'PY7', L, A, ad_b)

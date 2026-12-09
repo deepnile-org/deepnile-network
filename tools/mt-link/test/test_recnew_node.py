@@ -556,8 +556,11 @@ def again_chain():   # RC15: an unsigned RECNEW with a higher made replaces a wa
     e4 = shot(ownr(waiting=nw[2]))   # at once after: a still higher made refused (one an hour at most)
     tg, _ = wait(lambda: G.rst().get('hash') == hh[1], 45); ev1 = K.nev()
     rn = ctl(K.ctl, 'dir owner recno').strip(); tn = all_held([G, K], r0, 45); ev2 = K.nev()
-    def refused(e, h): return e[0] >= 1 and e[2] - e[1] == e[0] and e[3]['state'] == 'waiting' and e[3].get('hash') == h
-    check('RC15', tm is not None and r1 == 'ok waiting %d' % AG_WAIT and tk is not None and dt1 < AGAIN - 1 and refused(e1, hh[0]) and refused(e2, hh[0]) and f3 >= 1 and t3 is not None and int(k3.get('left', -1)) >= AG_WAIT - 3 and int(k3.get('left', -1)) > l3 >= 0
+    def refused(e, h): return e[0] >= 1 and e[2] == e[1] and e[3]['state'] == 'waiting' and e[3].get('hash') == h   # (round 962, mt-node v9.8u: not taken and NOT counted bad; v9.8o-v9.8t: o_bad rose by one a session)
+    def soon(e): return int(e[3].get('soon') or 0)
+    wk, wg = (K.evs('cancelled') or [{}])[-1].get('why'), (G.evs('cancelled') or [{}])[-1].get('why')   # RC20 (round 962): the event says why: this computer's own no, another computer's
+    check('RC20', rn == 'ok' and tn is not None and wk == 'stop-here' and wg == 'stop', 'K6\'s own recno: its cancelled event says why "%s" (stop-here), G6\'s "%s" (stop)' % (wk, wg))
+    check('RC15', tm is not None and r1 == 'ok waiting %d' % AG_WAIT and tk is not None and dt1 < AGAIN - 1 and refused(e1, hh[0]) and refused(e2, hh[0]) and soon(e1) >= 1 and soon(e2) == soon(e1) and soon(e4) > int(k3.get('soon') or 0) and f3 >= 1 and t3 is not None and int(k3.get('left', -1)) >= AG_WAIT - 3 and int(k3.get('left', -1)) > l3 >= 0
           and refused(e4, hh[1]) and tg is not None and ev1[0] - ev0[0] == 2 and ev1[1] == ev0[1] and ev1[2] == ev0[2] and rn == 'ok' and tn is not None and ev2[2] - ev0[2] == 1 and ev2[1] == ev0[1],
           'the wait %d s, so the hour between two unsigned ones %.0f s; unsigned on G6 "%s", K6 waits after %s s; a higher made in an OWNR frame %.1f s after K6 first waited: over %d session(s), K6\'s o_bad %d -> %d, it waits for the first %s; '
           'past the hour a made below the waiting one\'s: o_bad %d -> %d, the first still %s; the higher made again: K6 waits for it after %s s (5), left %s (was %d; the whole wait again); a still higher made at once after: o_bad %d -> %d, K6 keeps the second %s; '

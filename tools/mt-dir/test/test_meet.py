@@ -254,6 +254,10 @@ def m7(run, expose):   # (round 531) a link partner's route through its partner 
             dials = [l for l in wlog().splitlines() if re.search(r'DIAL \S+: device %s, link key [0-9a-f]+, with maps' % dp[:16], l) or ('DIR: the dial of %s:' % name) in l]
             check('M7 pass %d: a partner\'s card gets a .route through the partner session <= 3 s, no dial, an echo through it' % run, t_card is not None and t_r is not None and ech and not dials,
                   '(card after %s s; route %s after %s s more; echo %s; the view\'s dial lines %d%s)' % (t_card, r, t_r, ech, len(dials), (': ' + dials[0][:160]) if dials else ''))
+            if b'E.17 (d)' in open(BIN, 'rb').read():   # M7c (round 962, mt-node v9.8u; open item E.17 (d)): the swarm core's own datagrams to the link partner go over its session; before, each was dialled as a short contact and refused
+                time.sleep(8.0); sc = [l for l in wlog().splitlines() if ('DIR: a short contact to %s' % dp[:16]) in l]
+                check('M7c pass %d: no short contact to the link partner is dialled or refused in 8 s (its datagrams go over the partner session)' % run, t_card is not None and not sc, '(lines %d%s)' % (len(sc), (': ' + sc[0][:160]) if sc else ''))
+            else: print('NOTE M7c pass %d: %s is before v9.8u: the short contact to a partner is expected there, not judged' % (run, os.path.basename(BIN)), flush=True)
             dr = ctl(CTL0 + 13, 'drop lab').strip(); t_g = wait(lambda: os.path.exists(rf + '.gone') and not os.path.exists(rf), 2.0) if t_r is not None else None
             check('M7 pass %d: the partner dropped: its .route renamed .route.gone <= 2 s (DIR-I82)' % run, t_g is not None, '(drop: %s; after %s s)' % (dr, t_g))
         else:

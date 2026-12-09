@@ -85,14 +85,16 @@ import argparse, json, os, re, socket, subprocess, sys, threading, time
 ap = argparse.ArgumentParser(); ap.add_argument('bin')
 HERE = os.path.dirname(os.path.abspath(__file__))
 ap.add_argument('--card-exe', default=os.path.join(HERE, '..', '..', 'mt-dir', 'out', 'mt-card.exe'))
-ap.add_argument('--only', default='main,cut,own,replay,max,early,clock,old,unconf,oldm,early2'); ap.add_argument('--out', default=''); ap.add_argument('--json', default='')
+ap.add_argument('--only', default='main,cut,own,replay,max,early,clock,old,unconf,oldm,early2,unchk'); ap.add_argument('--out', default=''); ap.add_argument('--json', default='')
 ap.add_argument('--old-m', default='')   # (FC22) a v9.8m node; by default mt-node-v98m.exe beside BIN
+ap.add_argument('--old-t', default='')   # (FC26, round 962) a v9.8t node; by default mt-node-v98t.exe beside BIN
 AR = ap.parse_args()
 ONLY = set(w for w in AR.only.split(',') if w)
-WORDS = ['main', 'cut', 'own', 'replay', 'max', 'early', 'clock', 'old', 'flist', 'meet', 'unconf', 'oldm', 'early2']
+WORDS = ['main', 'cut', 'own', 'replay', 'max', 'early', 'clock', 'old', 'flist', 'meet', 'unconf', 'oldm', 'early2', 'unchk', 'inmeet', 'oldt']   # (round 962: unchk FC24; inmeet FC25, a timing case, and oldt FC26, both outside the default list)
 if ONLY - set(WORDS): sys.exit('--only takes %s: not %s' % (', '.join(WORDS), AR.only))
 BIN = os.path.abspath(AR.bin); CARD = os.path.abspath(AR.card_exe)
 OLD_M = os.path.abspath(AR.old_m or os.path.join(os.path.dirname(BIN), 'mt-node-v98m.exe'))
+OLD_T = os.path.abspath(AR.old_t or os.path.join(os.path.dirname(BIN), 'mt-node-v98t.exe'))
 OUT = os.path.abspath(os.path.join(AR.out or HERE, 'frcarry-' + time.strftime('%H%M%S'))); os.makedirs(OUT, exist_ok=True)
 DHTP, STUNP = 44301, 44310; HELLO_S = 6
 NAME_F = 'gazelle%20friend'; NAME_2, SYS_2 = 'zebra%20desk', 'Linux'
@@ -399,9 +401,9 @@ def replay_chain():   # FC5
 
 def max_chain():   # FC11
     E = Node('E', 16, owner=owner_key(23)); F = Node('F', 17, owner=owner_key(24)); K = Node('K', 18, owner=owner_key(25)); ENG.extend([E, F, K])
-    rf = ctl(E.ctl, 'dir friend test-fill 256', 20.0).strip(); o0 = num(E.fst(), 'over'); f = fpair(E, F, 40); time.sleep(0.5); le = E.fl()[2]; o1 = num(E.fst(), 'over')
-    ok_a = rf == 'ok 256' and f['h'] == ('failed', 'too many friends') and f['n'] == ('failed', 'no answer') and le == 'ok 256' and F.fl()[2] == 'ok 0' and o1 > o0
-    da = 'a home of 256 friends ("%s"): the 257th step: it %s, the other %s after %s s; its list "%s", the other\'s "%s"; its over count %d -> %d' % (rf, f['h'], f['n'], f.get('s'), le, F.fl()[2], o0, o1)
+    rf = ctl(E.ctl, 'dir friend test-fill 256', 20.0).strip(); o0 = num(E.fst(), 'over'); f = fpair(E, F, 40); time.sleep(0.5); le = E.fl()[2]; o1 = num(E.fst(), 'over'); sd = (E.fpst().get('f_said'), F.fpst().get('f_said'))
+    ok_a = rf == 'ok 256' and f['h'] == ('failed', 'too many friends') and f['n'] == ('failed', 'too many friends') and sd == ('-', 'other') and le == 'ok 256' and F.fl()[2] == 'ok 0' and o1 > o0   # (round 962, FRC-I11: the other side says the same word, told; v9.8n-v9.8t: "no answer")
+    da = 'a home of 256 friends ("%s"): the 257th step: it %s, the other %s after %s s (f_said %s and %s); its list "%s", the other\'s "%s"; its over count %d -> %d' % (rf, f['h'], f['n'], f.get('s'), sd[0], sd[1], le, F.fl()[2], o0, o1)
     E.stop(); E.engine = False
     g = fpair(K, F, 60); time.sleep(0.5); d0 = F.one()[2]; ov0 = num(F.fst(), 'over'); look(K, F)
     wait(lambda: int(F.one('up') or 0) >= 1 and int(K.one('up') or 0) >= 1, 120, 0.5)   # (the two have met once: the contacts are held)
@@ -421,15 +423,16 @@ def okey(n):   # owner n's public key as hex, read from its OWNREC ("DNOK1" | th
     try: l = open(k + '.ownrec').read().split()[0]
     except (OSError, IndexError): return ''
     return l[10:74] if len(l) >= 74 else ''
-TC_KEYS = ('meets_max', 'meet_held', 'flist_out', 'flist_in', 'flist_parts', 'dial_max')
+TC_KEYS = ('meets_max', 'meet_held', 'flist_out', 'flist_in', 'flist_parts', 'dial_max', 'meet_over')   # (round 962: meet_over, FRC-I10)
 def tcount(n):   # `dir friend test-counts` (v9.8r, under MTL_TEST alone): a field the node does not say is -1
     l = n.line('TESTC ', 'dir friend test-counts'); return dict((k, num(l, k)) for k in TC_KEYS)
 def succ_for(n_old, n_new, name):   # a SUCCEED of owner n_old's key by his recovery key, naming owner n_new's (mt-card's `owner succeed`): the file, or ''
     ko, kn2 = okey(n_old), okey(n_new); out = Fp(name)
     if not ko or not kn2: return ''
     r = card('owner', 'succeed', Fp('owner%d-recovery.key' % n_old), ko, kn2, out); return out if r.returncode == 0 and os.path.exists(out) else ''
-def hold_succ(n, f):   # written as a stopped home's D\owner\succeeds (the file the node reads at its start)
+def hold_succ(n, f, n_old=0):   # written as a stopped home's D\owner\succeeds (the file the node reads at its start); round 962 (3b.2): with owner n_old's OWNREC in D\owner\succrecs, which the start's check needs (0: the SUCCEED alone)
     os.makedirs(os.path.join(n.d, 'owner'), exist_ok=True); open(os.path.join(n.d, 'owner', 'succeeds'), 'w').write(open(f).read())
+    if n_old: open(os.path.join(n.d, 'owner', 'succrecs'), 'w').write(open(owner_key(n_old) + '.ownrec').read().split()[0] + '\n')
 def nsucc(n): return num(n.line('OWNER ', 'dir owner status'), 'succeeds')
 def kept(*ns): return [n.tag for n in ns if n.fl()[2] != 'ok 0' or flines(n)]   # the homes that keep anything of a friend
 
@@ -440,8 +443,9 @@ def clock_chain():   # FC17
             kx, ky = okey(40 + 2 * j), okey(41 + 2 * j); low = (X if kx < ky else Y) if kx and ky and kx != ky else None   # (L by the owner keys' order)
             f = fpair(X, Y, 40); time.sleep(0.5); ends = {X: f['h'], Y: f['n']}; fb = [n.fpst().get('f_bad') for n in (X, Y)]
             if nm != 'control':
-                apart = [n for n in (X, Y) if ends[n] == ('failed', 'clocks apart')]; U = apart[0] if len(apart) == 1 else None; L = None if U is None else (Y if U is X else X); k = kept(X, Y)
-                check('FC17 ' + nm, U is not None and ends[L] == ('failed', 'no answer') and low is not None and L is low and not k and fb == ['0', '0'],
+                sd = dict((n, n.fpst().get('f_said')) for n in (X, Y)); apart = [n for n in (X, Y) if ends[n] == ('failed', 'clocks apart')]; mine = [n for n in apart if sd[n] == '-']   # (round 962, FRC-I11: both say the word; U found it, L was told)
+                U = mine[0] if len(mine) == 1 else None; L = None if U is None else (Y if U is X else X); k = kept(X, Y)
+                check('FC17 ' + nm, U is not None and ends[L] == ('failed', 'clocks apart') and sd[L] == 'other' and low is not None and L is low and not k and fb == ['0', '0'],
                       'the entering home\'s directory clock moved %+d s: the showing home %s, the entering one %s after %s s; "clocks apart" on %d side(s), on the holder of the higher owner key (U) %s; the moved clock was %s\'s; homes that keep anything: %s; f_bad %s' % (
                           off, f['h'], f['n'], f.get('s'), len(apart), low is not None and L is low, '-' if low is None else ('L' if low is Y else 'U'), k or 'none', fb))
             else:
@@ -457,11 +461,12 @@ def old_chain():   # FC18
         sf = succ_for(51, 52, 'old-succeed.hex'); n0 = nsucc(R)
         rc = ctl(R.ctl, 'dir owner succeed old-succeed.hex').strip() if sf else 'not made'; n0b = nsucc(R)   # (the control line takes a SUCCEED of the home's own owner alone)
         R.stop()
-        if sf: hold_succ(R, sf)
+        if sf: hold_succ(R, sf, 51)
         R.start(); n1 = nsucc(R)
-        f1 = fpair(R, S, 40); time.sleep(0.5); b1 = [n.fpst().get('f_bad') for n in (R, S)]; k1 = kept(R, S)
-        f2 = fpair(S, R, 40); time.sleep(0.5); b2 = [n.fpst().get('f_bad') for n in (R, S)]; k2 = kept(R, S)
-        check('FC18', bool(sf) and rc.startswith('bad: not a SUCCEED of this device\'s owner') and (n0, n0b, n1) == (0, 0, 1) and f1['h'] == ('failed', 'old owner') and f1['n'] == ('failed', 'no answer') and f2['n'] == ('failed', 'old owner') and f2['h'] == ('failed', 'no answer')
+        f1 = fpair(R, S, 40); time.sleep(0.5); b1 = [n.fpst().get('f_bad') for n in (R, S)]; k1 = kept(R, S); s1 = [n.fpst().get('f_said') for n in (R, S)]
+        f2 = fpair(S, R, 40); time.sleep(0.5); b2 = [n.fpst().get('f_bad') for n in (R, S)]; k2 = kept(R, S); s2 = [n.fpst().get('f_said') for n in (R, S)]
+        check('FC18', bool(sf) and rc.startswith('bad: not a SUCCEED of this device\'s owner') and (n0, n0b, n1) == (0, 0, 1) and f1['h'] == ('failed', 'old owner') and f1['n'] == ('failed', 'old owner') and f2['n'] == ('failed', 'old owner') and f2['h'] == ('failed', 'old owner')
+              and s1 == ['-', 'other'] and s2 == ['-', 'other']   # (round 962, FRC-I11: the other side is told and says the same word)
               and not k1 and not k2 and b1 == ['0', '0'] and b2 == ['0', '0'],
               'a SUCCEED of the other owner\'s key made %s; given by `dir owner succeed`: "%s" (held %d -> %d); in the stopped home\'s file: held %d; the home shows the code: it %s, the other %s after %s s; the other shows it: the home %s, the other %s after %s s; homes that keep anything %s and %s; f_bad %s and %s' % (
                   bool(sf), rc[:44], n0, n0b, n1, f1['h'], f1['n'], f1.get('s'), f2['n'], f2['h'], f2.get('s'), k1 or 'none', k2 or 'none', b1, b2))
@@ -552,19 +557,69 @@ def early2_chain():   # FC23
     E = Node('E3', take(), owner=owner_key(70), env={'MTL_TEST_FR_EARLY': '1'}); F = Node('F3', take(), owner=owner_key(71)); ENG.extend([E, F])
     try:
         rf = ctl(E.ctl, 'dir friend test-fill 256', 20.0).strip(); o0 = num(E.fst(), 'over'); f = fpair(E, F, 40); time.sleep(0.5); a, b2 = E.fpst(), F.fpst(); o1 = num(E.fst(), 'over'); le = E.fl()[2]
-        check('FC23 too many', rf == 'ok 256' and f['h'] == ('failed', 'too many friends') and f['n'] == ('failed', 'no answer') and int(a.get('f_early') or 0) >= 1 and a.get('f_bad') == '0' and b2.get('f_bad') == '0' and le == 'ok 256' and not kept(F) and o1 > o0,
+        check('FC23 too many', rf == 'ok 256' and f['h'] == ('failed', 'too many friends') and f['n'] == ('failed', 'too many friends') and b2.get('f_said') == 'other' and a.get('f_said') == '-' and int(a.get('f_early') or 0) >= 1 and a.get('f_bad') == '0' and b2.get('f_bad') == '0' and le == 'ok 256' and not kept(F) and o1 > o0,
               'a home of 256 friends ("%s") held back 1.5 s, the other\'s offer early: it %s, the other %s after %s s; its f_early %s, f_bad %s and %s; its list "%s", its over count %d -> %d; the other keeps %s' % (
                   rf, f['h'], f['n'], f.get('s'), a.get('f_early'), a.get('f_bad'), b2.get('f_bad'), le, o0, o1, kept(F) or 'nothing'))
     finally: give(E, F)
     R = Node('R3', take(), owner=owner_key(72), env={'MTL_TEST_FR_EARLY': '1'}, go=False); S = Node('S3', take(), owner=owner_key(73)); ENG.extend([R, S])
     try:
         sf = succ_for(73, 74, 'old-succeed2.hex')
-        if sf: hold_succ(R, sf)
+        if sf: hold_succ(R, sf, 73)
         R.start(); n1 = nsucc(R); f = fpair(R, S, 40); time.sleep(0.5); a, b2 = R.fpst(), S.fpst(); k = kept(R, S)
-        check('FC23 old owner', bool(sf) and n1 == 1 and f['h'] == ('failed', 'old owner') and f['n'] == ('failed', 'no answer') and int(a.get('f_early') or 0) >= 1 and a.get('f_bad') == '0' and b2.get('f_bad') == '0' and not k,
+        check('FC23 old owner', bool(sf) and n1 == 1 and f['h'] == ('failed', 'old owner') and f['n'] == ('failed', 'old owner') and b2.get('f_said') == 'other' and a.get('f_said') == '-' and int(a.get('f_early') or 0) >= 1 and a.get('f_bad') == '0' and b2.get('f_bad') == '0' and not k,
               'a home holding a SUCCEED of the other owner\'s key (made %s, held %d) held back 1.5 s, the other\'s offer early: it %s, the other %s after %s s; its f_early %s, f_bad %s and %s; homes that keep anything: %s' % (
                   bool(sf), n1, f['h'], f['n'], f.get('s'), a.get('f_early'), a.get('f_bad'), b2.get('f_bad'), k or 'none'))
     finally: give(R, S)
+
+# ======== round 962 (mt-node v9.8u): written, not run
+def unchk_chain():   # FC24 (3b.2): a held SUCCEED line that checks against no OWNREC kept beside it is dropped at the start, said once, never trusted
+    R = Node('R4', take(), owner=owner_key(84), go=False); S = Node('S4', take(), owner=owner_key(85)); ENG.extend([R, S])
+    try:
+        sf = succ_for(85, 86, 'old-succeed3.hex')
+        if sf: hold_succ(R, sf)   # (the SUCCEED alone, as v9.8t's own file or anybody's writing: no OWNREC beside it)
+        R.start(); n1 = nsucc(R); said = R.log().count('do not check against an OWNREC kept here')
+        try: left = open(os.path.join(R.d, 'owner', 'succeeds')).read().strip()
+        except OSError: left = '(no file)'
+        f = fpair(R, S, 40); time.sleep(0.5)
+        check('FC24', bool(sf) and n1 == 0 and said == 1 and left in ('', '(no file)') and f['ok'] and R.one('state') == 'mutual' and S.one('state') == 'mutual',
+              'a home whose succeeds file holds a SUCCEED of the other owner\'s key (made %s) and no OWNREC beside it: held after its start %d, said %d time(s), the file\'s lines left "%s"; the two become friends all the same: %s (%s, %s)' % (
+                  bool(sf), n1, said, left[:16], f['ok'], f['h'], f['n']))
+    finally: give(R, S)
+
+def inmeet_chain():   # FC25 (FRC-I10; a timing case: ten passes; not in the default list): the bound holds an incoming meeting back too
+    W = [Node('V%d' % j, take(), owner=owner_key(88 + j), go=False) for j in range(3)]; W.sort(key=lambda n: n.dev); F1, F2, M = W   # (M: the highest device key, the side its two friends dial at once)
+    try:
+        M.env = {'MTL_TEST_FRC_MEET_MAX': '1'}
+        for n in W: n.engine = False; n.start()
+        ENG.extend(W)
+        a = fpair(M, F1, 60); b = fpair(M, F2, 60); time.sleep(0.5); c0 = tcount(M)
+        for n in W: n.engine = True   # (the three friends files written at once: both friends' meetings due together)
+        def both():
+            look(*W); F = M.fl()[0]
+            return len(F) == 2 and all(int(v.get('seen') or -1) >= 0 for v in F.values()) and num(F1.fst(), 'met') >= 1 and num(F2.fst(), 'met') >= 1 and num(M.fst(), 'met') >= 2
+        t, _ = wait(both, 400, 2.0); c1 = tcount(M); over = num(M.fst(), 'meet_over')
+        check('FC25', a['ok'] and b['ok'] and c0['meet_over'] == 0 and t is not None and c1['meets_max'] == 1 and over >= 1 and c1['meet_over'] == over,
+              'a home of two friends that both dial it, its bound of meetings at a time 1: the steps %s and %s; all three met %s s after the friends files were written (400); the most meetings in flight on it at one time %s; incoming FHELLOs not taken at the bound %s (the status line) and %s (the test counts); its met count %s, theirs %s and %s' % (
+                  a['ok'], b['ok'], t, c1['meets_max'], over, c1['meet_over'], num(M.fst(), 'met'), num(F1.fst(), 'met'), num(F2.fst(), 'met')))
+    finally: give(*W)
+
+def oldt_chain():   # FC26 (FRC-I11 beside a v9.8t node; --old-t; not in the default list)
+    if not os.path.exists(OLD_T): print('SKIP FC26  no v9.8t node at %s (--old-t): the case of a v9.8t partner not run' % os.path.basename(OLD_T), flush=True); return
+    E = Node('E5', take(), owner=owner_key(92)); O = Node('O5', take(), owner=owner_key(93), go=False)
+    try:
+        O.bin = OLD_T; O.start(); ENG.extend([E, O])
+        rf = ctl(E.ctl, 'dir friend test-fill 256', 20.0).strip(); f = fpair(E, O, 40); time.sleep(0.5); a, b2 = E.fpst(), O.fpst(); up = O.on(); k = kept(O)
+        check('FC26 the newer refuses', rf == 'ok 256' and f['h'] == ('failed', 'too many friends') and f['n'] == ('failed', 'no answer') and a.get('f_said') == '-' and b2.get('f_bad') in ('0', '1', '2') and 'f_said' not in b2 and up and not k,
+              'a v9.8u home of 256 friends ("%s") and a v9.8t home: it %s (f_said %s), the older %s after %s s; the older one\'s f_bad %s (the two copies of a kind it does not know: 0 to 2), it runs on %s and keeps %s' % (
+                  rf, f['h'], a.get('f_said'), f['n'], f.get('s'), b2.get('f_bad'), up, k or 'nothing'))
+    finally: give(E, O)
+    E = Node('E6', take(), owner=owner_key(94), go=False); N = Node('N6', take(), owner=owner_key(95))
+    try:
+        E.bin = OLD_T; E.start(); ENG.extend([E, N])
+        rf = ctl(E.ctl, 'dir friend test-fill 256', 20.0).strip(); f = fpair(E, N, 40); time.sleep(0.5); b2 = N.fpst(); k = kept(N)
+        check('FC26 the older refuses', rf == 'ok 256' and f['h'] == ('failed', 'too many friends') and f['n'] == ('failed', 'no answer') and b2.get('f_said') == '-' and b2.get('f_bad') == '0' and not k,
+              'a v9.8t home of 256 friends ("%s") and a v9.8u home: the older %s, the newer %s after %s s (it was told nothing: f_said %s, f_bad %s); the newer keeps %s' % (rf, f['h'], f['n'], f.get('s'), b2.get('f_said'), b2.get('f_bad'), k or 'nothing'))
+    finally: give(E, N)
 
 if not os.path.exists(BIN) or not os.path.exists(CARD): sys.exit('test_frcarry: %s or %s missing' % (BIN, CARD))
 start([sys.executable, os.path.join(HERE, 'fake_dht.py'), '%d,%d,%d' % (DHTP, DHTP + 1, DHTP + 2)], Fp('dht.out'))
@@ -580,12 +635,12 @@ try:
         return run
     def small():
         for key, fn, nm in (('own', own_chain, 'FC2'), ('replay', replay_chain, 'FC5'), ('max', max_chain, 'FC11'), ('early', early_chain, 'FC14-FC16'),
-                             ('clock', clock_chain, 'FC17'), ('old', old_chain, 'FC18'), ('unconf', unconf_chain, 'FC21'), ('oldm', oldm_chain, 'FC22'), ('early2', early2_chain, 'FC23'), ('flist', flist_chain, 'FC19'), ('meet', meet_chain, 'FC20')):
+                             ('clock', clock_chain, 'FC17'), ('old', old_chain, 'FC18'), ('unconf', unconf_chain, 'FC21'), ('oldm', oldm_chain, 'FC22'), ('early2', early2_chain, 'FC23'), ('unchk', unchk_chain, 'FC24'), ('oldt', oldt_chain, 'FC26'), ('flist', flist_chain, 'FC19'), ('meet', meet_chain, 'FC20'), ('inmeet', inmeet_chain, 'FC25')):
             if key in ONLY: guard(fn, nm)()
     side = [threading.Thread(target=small, daemon=True)] + ([threading.Thread(target=guard(cut_chain, 'FC4'), daemon=True)] if 'cut' in ONLY else [])
     for th in side: th.start(); time.sleep(0.5)
     if 'main' in ONLY: guard(main_chain, 'FC main')()
-    for th in side: th.join(1800 if ONLY & {'flist', 'meet'} else 900)
+    for th in side: th.join(1800 if ONLY & {'flist', 'meet', 'inmeet'} else 900)
     if 'FC1' in MEND and 'FC2' in MEND:   # round 957: the early offer's mend
         m1, m2 = MEND['FC1'], MEND['FC2']; fb = [x.get('f_bad') for x in (m1[3], m1[4], m2[3], m2[4])]; fe = [x.get('f_early') for x in (m1[3], m1[4], m2[3], m2[4])]
         sp = list(m1[5]) + list(m2[5])   # (round 957e: each side's step, first seen signing to its end)

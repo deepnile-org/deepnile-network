@@ -423,13 +423,14 @@ def succeed_chain():   # OD17 (a SUCCEED's change of owner: the old owner's reco
     look(HS, NS, H2); time.sleep(8.0); d4 = NS.devs(); s4 = NS.ost(); dhs = HS.devs(); ev1 = len(NS.evs('devices'))
     me, hm = d3[1].get(NS.dev, {}), d3[1].get(H2.dev, {})
     before = set(d1[1]) == old3 and d1[2] == 'ok 3' and ('paired=' + A[:16]) in s1
-    kept = mk.returncode == 0 and rs == 'ok' and set(d2[1]) == old3 and ('paired=' + A[:16]) in s2 and num(s2, 'succeeds') == 1 and num(s2, 'devrecs') == 3
+    kept = mk.returncode == 0 and rs == 'ok' and len(d2[1]) == 0 and ('paired=' + A[:16]) in s2 and num(s2, 'succeeds') == 1 and num(s2, 'devrecs') == 0 \
+        and len(rd_lines(os.path.join(NS.d, 'owner', 'devrecs'))) == 0 and len(rd_lines(os.path.join(NS.d, 'owner', 'succrecs'))) == 1 and tb is None   # (round 962, mt-node v9.8u, ODV-I12: the replaced owner's records dropped at the SUCCEED, none taken after; v9.8m-v9.8t kept them until the new owner's OWNSIG)
     after = p2['ok'] and set(d3[1]) == {H2.dev, NS.dev} and d3[2] == 'ok 2' and d3[0] is None and hm.get('home') == '1' and hm.get('self') == '0' and me.get('home') == '0' and me.get('self') == '1' and me.get('seq') == '1' \
         and me.get('name') == NAME_D and me.get('system') == SYS_D and static(d3[1]) == static(dh2) and ('paired=' + B[:16]) in s3 and num(s3, 'devrecs') == 2 and num(s3, 'gones') == 0 and num(s3, 'succeeds') == 1 \
         and len(recs) == 2 and len(gl) == 0 and len(own) == 2 and own[1] == rb and ev1 > ev0
     later = set(d4[1]) == {H2.dev, NS.dev} and num(s4, 'devrecs') == 2 and ('paired=' + B[:16]) in s4 and set(dhs[1]) == old3 and NS.on() and HS.on()
     check('OD17', before and kept and after and later,
-          'NS paired to the home of A lists %d records (%s), paired to A %s; the SUCCEED made %s and given to NS "%s": succeeds=%d, still A\'s %d records and paired to A %s (as built: dropped at the new owner\'s OWNSIG, not here); '
+          'NS paired to the home of A lists %d records (%s), paired to A %s; the SUCCEED made %s and given to NS "%s": succeeds=%d, still A\'s %d records and paired to A %s (round 962, ODV-I12: dropped here, at once, and the name A\'s home signs after is not taken); '
           'a rename signed by A\'s home after that ("%s") taken by NS: %s (shown, not judged); NS paired to the home of B %s: it lists %d (%s), exactly B\'s home and itself %s, home=1 on the home\'s %s, its own seq %s with the name and system entered now %s, '
           'the same as the new home\'s %s; status paired to B %s devrecs=%d gones=%d; devrecs file %d line(s), gones file %d, .owner\'s OWNREC B\'s %s; devices events %d -> %d; 8 s later still those two %s; the old home still lists its %d' % (
               len(d1[1]), d1[2], ('paired=' + A[:16]) in s1, mk.returncode == 0, rs, num(s2, 'succeeds'), len(d2[1]), ('paired=' + A[:16]) in s2, rn, ('after %s s' % tb) if tb is not None else 'not in 45 s',
