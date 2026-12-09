@@ -474,6 +474,16 @@
 //       CPACE-X25519-SHA512 of draft-irtf-cfrg-cpace-21, on Monocypher's X25519 and Elligator map and dn-sign.h's SHA-512)
 //       included; its PK0 (the draft's A.1 and B.1 vectors byte for byte) a NEW selftest line. Nothing calls it yet: no new
 //       message, no wire change
+// v9.8q (round 958; docs\directory-spec.md 3b.11 "The date", REC-I5, REC-I7; the owner's decision of 9 Dec 2026): the two days of
+//       an unsigned RECNEW are counted by the real date. It is due when the directory's clock reaches the date written when it
+//       was first held (first + the wait; never moved), or when this computer has itself run one whole wait with it held (the
+//       bound of a clock set back; v9.8o and v9.8p counted running time alone, so the date slipped by the time a computer was
+//       off). A due RECNEW is applied by the return rule: every other computer that has a say heard since the date came, or
+//       3,600 s listened and the computers in touch heard (60 s at most): a computer that was off across the date learns a RECNO
+//       before it applies. A computer that holds a REVOKE of itself drops a waiting RECNEW. `dir owner recstat` gains due= and
+//       hear= at its line's end; D\owner\recnew is 7 words (a 5-word line of v9.8o or v9.8p is read as the date). No frame's
+//       bytes changed: the answer to an OWNR_ASK ends with OWN_RECS, and a due computer asks its own sessions. NEW test switch
+//       under MTL_TEST alone: MTL_TEST_REC_HEAR_S. The selftest's REC line gains the date's cases
 // v9.8p (round 957f): v9.8o with one test switch under MTL_TEST alone, MTL_TEST_FR_EARLY (1: this side begins its friend's step
 //       1.5 s after its link pairing is done, so the other side's offers come early; 2: the same, and an early offer dropped and
 //       counted as v9.8n did): the running case of v9.8o's mend of 3b.10 rule 1. No message and no rule changed
@@ -1057,7 +1067,7 @@ static bool os_random(uint8_t * p, size_t n) { while (n > 0) { const size_t k = 
 // secret; signed cards come with the directory)
 static bool v7 = false; static uint8_t my_sk[32], my_pk[32]; static std::map<std::string, std::string> peer_pk;   // role -> 32 bytes
 static const char V7_PROLOGUE[] = "MTL3 lab";
-static const char * const MT_NODE_VERSION = "mt-node v9.8p";   // v9.0: the one version string (the start line and the selftest)
+static const char * const MT_NODE_VERSION = "mt-node v9.8q";   // v9.0: the one version string (the start line and the selftest)
 static uint64_t own_echo = 0;   // v9.3l (link-security-spec 8b, SEC-I1): our own broadcast come back, dropped before any check
 static uint64_t v7_hs_ok = 0, v7_hs_bad = 0, v7_drops = 0, v7_plain_refused = 0, v7_replays = 0, v7_stale = 0, v7_glare = 0;   // v8.0: sealed packets of an old session number, dropped; v8.1: crossing first messages left unanswered
 // v8.8 (docs\link-security-spec.md 9a): WireGuard's cookie under load. First messages 'J' carry mac1 (keyed with the
@@ -7213,26 +7223,46 @@ static double odv_period(int misses, double since_gets, bool looking) {   // rul
 }
 // ======== v9.8o (docs\directory-spec.md 3b.11; round 957): new recovery words on every computer of an owner. A RECNEW carries the
 // new OWNREC and, when the owner typed his current words, the old recovery key's signature. Every computer judges it by itself:
-// signed by the recovery key it holds, the OWNREC is replaced at once; unsigned, it waits two days of this computer's own running
-// time and is shown, and a RECNO of any computer of the owner drops it (REC-I1). The home's node replaces its OWNREC in memory and
+// signed by the recovery key it holds, the OWNREC is replaced at once; unsigned, it waits two days by this computer's clock (v9.8q:
+// the real date, not its running time) and is shown, and a RECNO of any computer of the owner drops it (REC-I1). The home's node replaces its OWNREC in memory and
 // its engine writes the two files; a joined computer's node writes <device key file>.owner again. No recovery key, signature or
 // hash goes to a log, a status line or an event (REC-I6)
 enum : uint8_t { OWN_RECS = 0x6E, OWNR_ASK = 0x6F, OWNR = 0x70 };   // the directory's datagrams (user 1): type | 8 zero bytes | body, over an own session alone (v9.8n drops them as unknown)
-static const size_t REC_NOS_MAX = 8; static const double REC_WAIT_S = 172800, REC_WRITE_S = 600, REC_AGAIN_S = 3600;
+static const size_t REC_NOS_MAX = 8; static const double REC_WAIT_S = 172800, REC_WRITE_S = 600, REC_AGAIN_S = 3600, REC_HEAR_S = 3600, REC_ASK_S = 60, REC_REASK_S = 1.5, REC_DUE_WRITE_S = 60;   // (v9.8q: the listening time of the return rule, the wait for the computers in touch, the ask said again, the line written while due)
 static double rec_wait_s() { static const double v = getenv("MTL_TEST") && getenv("MTL_TEST_REC_WAIT_S") && atof(getenv("MTL_TEST_REC_WAIT_S")) >= 1 ? atof(getenv("MTL_TEST_REC_WAIT_S")) : REC_WAIT_S; return v; }   // a test switch (named, 3b.11's RC2-RC9): the two days as that many seconds; the 10 minutes between writes and the hour between two unsigned ones by the same scale
 static double rec_write_s() { return std::max(0.5, REC_WRITE_S * rec_wait_s() / REC_WAIT_S); }
 static double rec_again_s() { return REC_AGAIN_S * rec_wait_s() / REC_WAIT_S; }
+static double rec_hear_s() { static const double v = getenv("MTL_TEST") && getenv("MTL_TEST_REC_HEAR_S") && atof(getenv("MTL_TEST_REC_HEAR_S")) >= 0 ? atof(getenv("MTL_TEST_REC_HEAR_S")) : std::max(0.5, REC_HEAR_S * rec_wait_s() / REC_WAIT_S); return v; }   // v9.8q: a test switch (named, RC7, RC12, RC13): the listening time as that many seconds; without it by the wait's scale
+static double rec_ask_s() { return std::max(2.0, REC_ASK_S * rec_wait_s() / REC_WAIT_S); }
+static double rec_due_write_s() { return std::max(0.5, REC_DUE_WRITE_S * rec_wait_s() / REC_WAIT_S); }
 static std::string rec_wait, rec_last; static std::vector<std::string> rec_nos;   // the waiting RECNEW; the last one applied (handed on); the RECNOs held, by their time
-static uint64_t rec_first = 0; static double rec_left = 0, rec_t_mark = 0, rec_t_begin = -1e18, rec_t_write = -1e18; static bool rec_mine = false, rec_quiet = false, rec_write_said = false;   // (rec_left: the seconds left at rec_t_mark, counted down by the running clock alone)
+static uint64_t rec_first = 0; static double rec_until = 0, rec_ran = 0, rec_gran = 0, rec_t_mark = 0, rec_t_due = -1, rec_t_begin = -1e18, rec_t_write = -1e18; static bool rec_mine = false, rec_quiet = false, rec_write_said = false;   // (v9.8q: rec_until the date, unix seconds, written once; rec_ran the seconds run with it held and rec_gran those run while due, both counted up to rec_t_mark; rec_t_due when the date came in this run, below 0 while not due)
+static double rec_t_start = now(), rec_clock_test = -1;   // (when this run began; rec_clock_test: the selftest's clock alone: no switch and no control line sets it)
 static uint64_t rec_gen = 0, rec_n_in = 0, rec_n_out = 0, rec_n_applied = 0, rec_n_cancelled = 0;
 static void rec_in(Session & s, uint8_t ty, const std::string & body);   // (below, with the own sessions)
 static const std::string & rec_held() { return dir_owner_ok ? dir_ownrec_mine : dir_my_ownrec; }   // the OWNREC held now
 static std::string rec_held_rk() { std::string o, k; return mtcard::ownrec_check(rec_held(), o, k).empty() ? k : std::string(); }
-static double rec_left_now(double t) { return rec_wait.empty() ? 0.0 : std::max(0.0, rec_left - (t - rec_t_mark)); }
-// REC-I5 (pure): what is left at a start: the larger of `until` on the disk less now, and what was left at the last write; never more
-// than the whole wait. So the time a node is down does not count, a clock set forth while it was down shortens nothing, and a clock
-// set back lengthens the wait by no more than one whole wait
-static double rec_left_at_start(double until_s, double left_kept, double now_s, double wait) { return std::min(wait, std::max(0.0, std::max(until_s - now_s, left_kept))); }
+static double rec_clock() { return rec_clock_test >= 0 ? rec_clock_test : (double) dir_unix_us() / 1e6; }   // the directory's clock, in seconds
+// REC-I5 (pure, v9.8q): the seconds to the date: the smaller of the date less the clock and the whole wait less what this computer
+// has run with the RECNEW held; 0: the date has come. So the time a node is off counts (the date is the date), a clock set back
+// never lengthens the wait beyond one whole wait of this computer's running (and never shortens it: running time is never more
+// than real time), and a clock set forward ends it early (named in the spec: the return rule below then still holds)
+static double rec_left_calc(double until_s, double now_s, double ran, double wait) { return std::max(0.0, std::min(until_s - now_s, wait - ran)); }
+// REC-I7 (pure, v9.8q): the return rule: may a due RECNEW be applied now. all_heard: every other computer that has a say was heard
+// since the date came in this run; touch_heard: every computer in touch now was; run_s: how long this run has lasted; gran: the
+// seconds run while due, over runs; due_s: since the date came in this run
+static bool rec_may_apply(bool all_heard, bool touch_heard, double run_s, double gran, double due_s, double hear, double ask) { return all_heard || (std::max(run_s, gran) >= hear && (touch_heard || due_s >= ask)); }
+// (pure, v9.8q) a line of D\owner\recnew after its hex: 7 words, `first until ran gran mine 2`; 5 words, v9.8o's and v9.8p's `first
+// until left mine` (their left was running time): the date is first + the wait, ran the wait less that left. false: another form
+static bool rec_line_read(const std::vector<std::string> & w, double wait, double hear, uint64_t & first, double & until, double & ran, double & gran, bool & mine) {
+    auto num = [](const std::string & x, double & v) { if (x.empty() || x.size() > 19) return false; for (char ch : x) if (ch < '0' || ch > '9') return false; v = (double) strtoull(x.c_str(), nullptr, 10); return true; };
+    double f = 0, u = 0, a = 0, g = 0;
+    if (w.size() == 7 && w[6] == "2") { if (!num(w[1], f) || !num(w[2], u) || !num(w[3], a) || !num(w[4], g) || (w[5] != "0" && w[5] != "1")) return false; mine = w[5] == "1"; }
+    else if (w.size() == 5) { double l = 0; if (!num(w[1], f) || !num(w[2], u) || !num(w[3], l) || (w[4] != "0" && w[4] != "1")) return false; mine = w[4] == "1"; u = f + wait; a = wait - std::min(wait, l); }
+    else return false;
+    first = (uint64_t) f; until = u; ran = std::min(wait, std::max(0.0, a)); gran = std::min(hear, std::max(0.0, g)); return true;
+}
+static double rec_left_now(double t) { return rec_wait.empty() ? 0.0 : rec_left_calc(rec_until, rec_clock(), rec_ran + std::max(0.0, t - rec_t_mark), rec_wait_s()); }
 static std::string rec_recs() {   // `recs`: what this device holds, named without sending it
     std::vector<std::string> h; for (auto & x : rec_nos) h.push_back(mtcard::recnew_hash(x));
     return mtcard::recs_hash(rec_held(), rec_wait.empty() ? std::string() : mtcard::recnew_hash(rec_wait), h);
@@ -7241,7 +7271,7 @@ static void rec_ev(const char * what) { if (rec_quiet) return; ev_emit(std::stri
 static void rec_save(double t) {   // D\owner\recnew (the waiting RECNEW, when it was first held, until, the seconds left, mine), recnos, recnew.last: each a file renamed over the old one
     if (dir_d.empty() || rec_quiet) return;   // (no --dir: the selftest)
     dir_mkdir(dir_d + "/owner"); std::string s;
-    if (!rec_wait.empty()) { const double left = std::ceil(rec_left_now(t)); char b2[120]; snprintf(b2, sizeof b2, " %llu %llu %llu %d\n", (unsigned long long) rec_first, (unsigned long long) (dir_unix_s() + (uint64_t) left), (unsigned long long) left, rec_mine ? 1 : 0); s = dir_hexs(rec_wait) + b2; }
+    if (!rec_wait.empty()) { char b2[160]; snprintf(b2, sizeof b2, " %llu %llu %llu %llu %d 2\n", (unsigned long long) rec_first, (unsigned long long) rec_until, (unsigned long long) std::min(rec_ran, rec_wait_s()), (unsigned long long) std::min(rec_gran, rec_hear_s()), rec_mine ? 1 : 0); s = dir_hexs(rec_wait) + b2; }   // (v9.8q: first, the date, ran, gran, mine, the form's number)
     dir_write(dir_d + "/owner/recnew", s, true);
     std::string n; for (auto & x : rec_nos) n += dir_hexs(x) + "\n"; dir_write(dir_d + "/owner/recnos", n, false);
     dir_write(dir_d + "/owner/recnew.last", rec_last.empty() ? std::string() : dir_hexs(rec_last) + "\n", true);
@@ -7281,7 +7311,7 @@ static int rec_take(const std::string & raw, double t, bool mine, bool at_once) 
         if (raw == rec_wait) return 0;
         if (made <= mtcard::ownrec_made(rec_wait.substr(5, mtcard::OWNREC_B)) || t - rec_t_begin < rec_again_s()) return -1;   // only a higher made replaces it, once an hour at most
     }
-    rec_wait = raw; rec_first = dir_unix_s(); rec_left = rec_wait_s(); rec_t_mark = rec_t_begin = t; rec_mine = mine; rec_gen++; rec_save(t); rec_ev("waiting"); return 1;   // counted from when this device first held it (never from its `made`)
+    const double c = rec_clock(); rec_wait = raw; rec_first = (uint64_t) c; rec_until = std::ceil(c + rec_wait_s()); rec_ran = rec_gran = 0; rec_t_due = -1; rec_t_mark = rec_t_begin = t; rec_mine = mine; rec_gen++; rec_save(t); rec_ev("waiting"); return 1;   // counted from when this device first held it (never from its `made`); v9.8q: the date, a whole second, never moved after
 }
 static void rec_no_apply(const std::string & raw, const std::string & hash, double t, int & r) {   // a RECNO that checks: the waiting RECNEW it names dropped; one that names no RECNEW waiting here is kept and changes nothing (REC-I2)
     const bool hit = !rec_wait.empty() && mtcard::recnew_hash(rec_wait) == hash; const size_t n0 = rec_nos.size(); const std::vector<std::string> v0 = rec_nos;
@@ -7301,10 +7331,15 @@ static bool rec_alone(uint64_t un, double wait) {   // the home's rule 3: no oth
     for (auto & kv : odv_recs) { if (kv.first == self) continue; uint64_t f = 0; if (!odv_rev(kv.first, &f) || (double) un <= (double) f + wait) return false; }
     return true;
 }
-static void rec_tick(double t) {   // every 0.5 s: the wait's end; the time left written every 10 minutes
+static bool rec_heard(bool touch_only);   // (below, with the own sessions)
+static void rec_tick(double t) {   // every 0.5 s (v9.8q): a removed computer's RECNEW dropped; the date judged again; the return rule; the line written every 10 minutes, every minute while due
     if (rec_wait.empty()) return;
-    if (rec_left_now(t) <= 0) { const std::string w = rec_wait; rec_apply(w, t); return; }
-    if (t - rec_t_write >= rec_write_s()) rec_save(t);
+    if (odv_rev(odv_self())) { rec_wait.clear(); rec_mine = false; rec_t_due = -1; rec_n_cancelled++; rec_gen++; rec_save(t); rec_ev("cancelled"); return; }   // a REVOKE of this computer is held: it applies nothing
+    const double dt = std::max(0.0, t - rec_t_mark); rec_t_mark = t; rec_ran = std::min(rec_wait_s(), rec_ran + dt);
+    if (rec_left_calc(rec_until, rec_clock(), rec_ran, rec_wait_s()) > 0) { rec_t_due = -1; rec_gran = 0; if (t - rec_t_write >= rec_write_s()) rec_save(t); return; }   // not due (or no longer: a forward clock set right)
+    if (rec_t_due < 0) rec_t_due = t; else rec_gran = std::min(rec_hear_s(), rec_gran + dt);
+    if (rec_may_apply(rec_heard(false), rec_heard(true), t - rec_t_start, rec_gran, t - rec_t_due, rec_hear_s(), rec_ask_s())) { const std::string w = rec_wait; rec_apply(w, t); return; }   // REC-I7
+    if (t - rec_t_write >= std::min(rec_write_s(), rec_due_write_s())) rec_save(t);
 }
 static void rec_load() {   // at the start, after the device records: the three files; a line that does not check dropped and said once
     rec_wait.clear(); rec_last.clear(); rec_nos.clear(); rec_mine = false; const std::string ow = odv_owner(); if (ow.empty() || dir_d.empty() || rec_held().empty()) return;
@@ -7314,10 +7349,10 @@ static void rec_load() {   // at the start, after the device records: the three 
     { const std::vector<std::string> v = dir_hex_lines(dc_read(dir_d + "/owner/recnos", 65536)); for (auto & x : v) { std::string o, h, d; uint64_t tt = 0; if (mtcard::recno_check(x, o, h, d, tt).empty() && o == ow) rec_no_keep(x, false); else bad++; } }
     { const std::string s = dc_read(dir_d + "/owner/recnew", 4096); std::vector<std::string> w; std::string l; for (char ch : s) { if (ch == ' ' || ch == '\n' || ch == '\r') { if (!l.empty()) w.push_back(l); l.clear(); } else l.push_back(ch); } if (!l.empty()) w.push_back(l);
       if (!w.empty()) { std::string raw(w[0].size() / 2, '\0'), rec, o; uint64_t made = 0;
-          if (w.size() != 5 || w[0].size() != 2 * mtcard::RECNEW_B || !mtid::unhex(w[0], (uint8_t *) &raw[0], raw.size()) || !mtcard::recnew_check(raw, rec, o, made).empty() || o != ow) bad++;
+          uint64_t lf = 0; double lu = 0, la = 0, lg = 0; bool lm = false;
+          if (!rec_line_read(w, rec_wait_s(), rec_hear_s(), lf, lu, la, lg, lm) || w[0].size() != 2 * mtcard::RECNEW_B || !mtid::unhex(w[0], (uint8_t *) &raw[0], raw.size()) || !mtcard::recnew_check(raw, rec, o, made).empty() || o != ow) bad++;
           else if (made > mtcard::ownrec_made(rec_held()) && !rec_no_names(mtcard::recnew_hash(raw)) && !rec_succeeded()) {
-              rec_wait = raw; rec_first = strtoull(w[1].c_str(), nullptr, 10); rec_mine = w[4] == "1"; rec_t_mark = rec_t_begin = t;
-              rec_left = rec_left_at_start((double) strtoull(w[2].c_str(), nullptr, 10), (double) strtoull(w[3].c_str(), nullptr, 10), (double) dir_unix_s(), rec_wait_s()); } } }
+              rec_wait = raw; rec_first = lf; rec_until = lu; rec_ran = la; rec_gran = lg; rec_mine = lm; rec_t_due = -1; rec_t_mark = rec_t_begin = t; } } }   // (v9.8q: the date as it was written; the first tick judges it, after this computer's own checks)
     rec_quiet = q0; if (!rec_wait.empty()) rec_save(t);
     if (bad) { tlog("DIR: %d line(s) of the owner's change of recovery words do not check: dropped, the rest kept (directory-spec 3b.11)\n", bad); fflush(stdout); }
 }
@@ -7325,7 +7360,9 @@ static std::string rec_control(const std::vector<std::string> & w) {   // `dir o
     const double t = now();
     if (w[2] == "recstat" && w.size() == 3) {   // the engine alone is told: the state, then the OWNREC held now
         std::string o = "REC state=none\n";
-        if (!rec_wait.empty()) { char b2[160]; snprintf(b2, sizeof b2, "REC state=waiting left=%lld mine=%d hash=%s\n", (long long) std::ceil(rec_left_now(t)), rec_mine ? 1 : 0, hex_of((const uint8_t *) mtcard::recnew_hash(rec_wait).data(), 8).c_str()); o = b2; }
+        if (!rec_wait.empty()) { const double left = rec_left_now(t); const bool due = left <= 0;   // v9.8q: left the seconds to the date; due and hear at the line's end (the return rule holds it; the most this computer still listens)
+            const double hr = !due ? 0.0 : std::max(0.0, std::max(rec_hear_s() - std::max(t - rec_t_start, rec_gran), rec_ask_s() - (rec_t_due >= 0 ? t - rec_t_due : 0.0)));
+            char b2[220]; snprintf(b2, sizeof b2, "REC state=waiting left=%lld mine=%d hash=%s due=%d hear=%lld\n", (long long) std::ceil(left), rec_mine ? 1 : 0, hex_of((const uint8_t *) mtcard::recnew_hash(rec_wait).data(), 8).c_str(), due ? 1 : 0, (long long) std::ceil(hr)); o = b2; }
         if (!odv_owner().empty() && rec_held().size() == mtcard::OWNREC_B) o += "OWNREC " + dir_hexs(rec_held()) + "\n";
         return o + "ok\n";
     }
@@ -8678,7 +8715,7 @@ static std::string fr_status() {
 // OWNL_ASK and OWNL. A session to tell: its FHELLO checked under a removed computer's key; it carries that computer's REVOKE (at
 // the FHELLO and once a second, 10 times at most) and the OWN_GONE that answers it, nothing else. Every other session: dropped and
 // counted (o_bad), nothing answered (ODV-I5, PRV-I6)
-struct OdvSess { double t_up = 0, t_meet = 0; std::string key, sum_out; bool asked = false, echoed = false; uint32_t stat_out = 0; double t_asked_in = -1e18; std::string rec_out; bool rec_asked = false; uint64_t rec_gen = 0; double t_rasked_in = -1e18; };   // (v9.8o, 3b.11: rec_*)
+struct OdvSess { double t_up = 0, t_meet = 0; std::string key, sum_out; bool asked = false, echoed = false; uint32_t stat_out = 0; double t_asked_in = -1e18; std::string rec_out; bool rec_asked = false; uint64_t rec_gen = 0; double t_rasked_in = -1e18; std::string rec_peer; double t_rheard = -1e18, t_rdue = -2, t_rdue_ask = -1e18; int rdue_n = 0; };   // (v9.8o, 3b.11: rec_*; v9.8q: rec_peer the `recs` it sent last, t_rheard when an OWNR of it last came, t_rdue, t_rdue_ask and rdue_n the asks of the date that has come)
 static std::map<const void *, OdvSess> odv_sess;   // the own sessions (a session's address, checked against its t_up)
 struct OdvTell { double t_up = 0, t_last = -1e18; std::string key; int n = 0; };
 static std::map<const void *, OdvTell> odv_tells;   // the sessions to tell
@@ -8758,17 +8795,37 @@ static void rec_in(Session & s, uint8_t ty, const std::string & body) {   // 0x6
     const double t = now(); std::string key; { auto m = fr_marks.find(&s); if (m != fr_marks.end() && m->second.t_up == s.t_up && odv_own_key(m->second.key)) key = m->second.key; }
     if (key.empty()) { odv_n_bad++; return; }   // REC-I3: a stranger, another owner's device, a removed computer: dropped, counted, nothing answered
     OdvSess & o = odv_sess[&s]; if (o.t_up != s.t_up || o.key != key) { o = OdvSess(); o.t_up = s.t_up; o.key = key; o.t_meet = t; o.rec_gen = rec_gen; }
-    if (ty == OWN_RECS) { if (body.size() != 16) { odv_n_bad++; return; } odv_seen(key, t); if (body != rec_recs() && !o.rec_asked) { o.rec_asked = true; dir_own_send(s, OWNR_ASK, std::string()); } return; }
-    if (ty == OWNR_ASK) { if (!body.empty()) { odv_n_bad++; return; } odv_seen(key, t); if (t - o.t_rasked_in < 1.0) return; o.t_rasked_in = t; rec_ownr_to(s); return; }   // (answered once a second a session at most)
+    if (ty == OWN_RECS) { if (body.size() != 16) { odv_n_bad++; return; } odv_seen(key, t); o.rec_peer = body; if (body != rec_recs() && !o.rec_asked) { o.rec_asked = true; dir_own_send(s, OWNR_ASK, std::string()); } return; }
+    if (ty == OWNR_ASK) { if (!body.empty()) { odv_n_bad++; return; } odv_seen(key, t); if (t - o.t_rasked_in < 1.0) return; o.t_rasked_in = t; rec_ownr_to(s); o.rec_out = rec_recs(); dir_own_send(s, OWN_RECS, o.rec_out); return; }   // (answered once a second a session at most)
     if (body.size() < 2 || ((uint8_t) body[0] & ~3)) { odv_n_bad++; return; }
     size_t p = 1; std::string last, wait;
     if (body[0] & 1) { if (p + mtcard::RECNEW_B > body.size()) { odv_n_bad++; return; } last = body.substr(p, mtcard::RECNEW_B); p += mtcard::RECNEW_B; }
     if (body[0] & 2) { if (p + mtcard::RECNEW_B > body.size()) { odv_n_bad++; return; } wait = body.substr(p, mtcard::RECNEW_B); p += mtcard::RECNEW_B; }
     if (p >= body.size()) { odv_n_bad++; return; } const size_t n = (uint8_t) body[p++]; if (n > 2 || p + n * mtcard::RECNO_B != body.size()) { odv_n_bad++; return; }
-    odv_seen(key, t); rec_n_in++;
+    odv_seen(key, t); rec_n_in++; o.t_rheard = t;
     for (size_t i = 0; i < n; i++) if (rec_no_take(body.substr(p + i * mtcard::RECNO_B, mtcard::RECNO_B), t) < 0) odv_n_bad++;   // (the RECNOs first: a RECNEW one of them names is then dropped as it comes)
     if (!last.empty() && rec_take(last, t, false, false) < 0) odv_n_bad++;
     if (!wait.empty() && rec_take(wait, t, false, false) < 0) odv_n_bad++;
+}
+// v9.8q (3b.11, REC-I7): the return rule's "heard". rec_level: that computer's `recs` is the hash of the RECNOs held here with the
+// OWNREC held here or the waiting RECNEW's, that RECNEW waiting or not: it holds exactly the RECNOs held here (a lost frame of a
+// long answer cannot pass for "no RECNO"). rec_heard(false): every other computer that has a say was heard since the date came in
+// this run (a joined computer always counts its home: with no other computer heard it is false); rec_heard(true): every computer
+// in touch now (an own session that has sent its `recs`) was
+static bool rec_level(const std::string & theirs) {
+    if (theirs.size() != 16 || rec_wait.size() != mtcard::RECNEW_B) return false;
+    std::vector<std::string> h; for (auto & x : rec_nos) h.push_back(mtcard::recnew_hash(x));
+    const std::string wh = mtcard::recnew_hash(rec_wait), nw = rec_wait.substr(5, mtcard::OWNREC_B), none;
+    for (const std::string * r : { &rec_held(), &nw }) for (const std::string * w : { &wh, &none }) if (mtcard::recs_hash(*r, *w, h) == theirs) return true;
+    return false;
+}
+static bool rec_heard(bool touch_only) {
+    if (rec_wait.empty() || rec_t_due < 0) return false;
+    std::set<std::string> ok, touch;
+    for (auto & kv : odv_sess) { const OdvSess & o = kv.second; if (o.rec_peer.empty() || !fr_live(kv.first, o.t_up) || !odv_own_key(o.key)) continue; touch.insert(o.key); if (o.t_rheard >= rec_t_due && rec_level(o.rec_peer)) ok.insert(o.key); }
+    if (touch_only) { for (auto & k : touch) if (!ok.count(k)) return false; return true; }
+    const std::string self = odv_self(); for (auto & kv : odv_recs) { if (kv.first == self || odv_rev(kv.first)) continue; if (!ok.count(kv.first)) return false; }
+    return dir_owner_ok || !ok.empty();
 }
 static void odv_tick(double t) {   // every 0.5 s: the own sessions' meetings, the sessions to tell, which computers are on, the `devices` event (once a second at most)
     static double t_next = 0; if (t < t_next) return; t_next = t + 0.5;
@@ -8786,6 +8843,9 @@ static void odv_tick(double t) {   // every 0.5 s: the own sessions' meetings, t
         if (o.sum_out != odv_devs() + mtcard::revokes_hash(dir_revokes)) odv_sum_to(s, o);   // OWN_SUM again whenever our lists change while the session is up
         if (odv_stat_seq && o.stat_out != odv_stat_seq) odv_stat_to(s, o);   // and the engine's words when they change
         if (o.rec_gen != rec_gen) { o.rec_gen = rec_gen; rec_ownr_to(s); o.rec_out = rec_recs(); dir_own_send(s, OWN_RECS, o.rec_out); }   // v9.8o (3b.11): a RECNEW or a RECNO made or taken: sent at once over every open own session
+        if (!rec_wait.empty() && rec_t_due >= 0) {   // v9.8q (3b.11, REC-I7): the date has come: this session asked, and twice more while no OWNR came (an answer is given once a second at most)
+            if (o.t_rdue != rec_t_due) { o.t_rdue = rec_t_due; o.rdue_n = 0; o.t_rdue_ask = -1e18; }
+            if (o.t_rheard < rec_t_due && o.rdue_n < 3 && t - o.t_rdue_ask >= REC_REASK_S) { o.rdue_n++; o.t_rdue_ask = t; dir_own_send(s, OWNR_ASK, std::string()); } }
     }
     for (auto & sp : sessions) { auto x = odv_tells.find(sp.get()); if (x == odv_tells.end() || x->second.t_up != sp->t_up || !sp->up || sp->dc_closing) continue;
         if (odv_tell_key(x->second.key) && x->second.n < ODV_TELL_MAX && t - x->second.t_last >= 1.0) odv_tell_send(*sp, x->second, t); }   // once a second until its GONE, 10 times a session at most
@@ -9017,16 +9077,28 @@ static bool odv_selftest(std::string & why) {
 // ---- the selftest's REC (no socket, no file: dir_d empty): 3b.11's rules on a joined computer and on the home
 static bool rec_selftest(std::string & why) {
     const mtid::DevKey k0 = dir_key, o0 = dir_owner; const bool ko0 = dir_key_ok, oo0 = dir_owner_ok, q0 = rec_quiet; const std::string f0 = dir_my_f13, m0 = dir_my_ownrec, n0 = dir_ownrec_mine, d0 = dir_d, kf0 = dir_dev_key_file; const auto rv0 = dir_revokes; const auto sc0 = dir_succeeds; const auto rc0 = odv_recs; const auto gn0 = odv_gones; const bool ev0 = odv_ev_due;
-    const std::string w0 = rec_wait, l0 = rec_last; const auto ns0 = rec_nos; const uint64_t g0 = rec_gen, a0 = rec_n_applied, c0 = rec_n_cancelled; const double tb0 = rec_t_begin;
+    const std::string w0 = rec_wait, l0 = rec_last; const auto ns0 = rec_nos; const uint64_t g0 = rec_gen, a0 = rec_n_applied, c0 = rec_n_cancelled; const double tb0 = rec_t_begin, ts0 = rec_t_start;
     auto done = [&](bool ok, const char * w) { dir_key = k0; dir_owner = o0; dir_key_ok = ko0; dir_owner_ok = oo0; rec_quiet = q0; dir_my_f13 = f0; dir_my_ownrec = m0; dir_ownrec_mine = n0; dir_d = d0; dir_dev_key_file = kf0; dir_revokes = rv0; dir_succeeds = sc0; odv_recs = rc0; odv_gones = gn0; odv_revd_n = (size_t) -1; odv_ev_due = ev0;
-        rec_wait = w0; rec_last = l0; rec_nos = ns0; rec_gen = g0; rec_n_applied = a0; rec_n_cancelled = c0; rec_t_begin = tb0; rec_mine = false; if (!ok) why = w; return ok; };
+        rec_wait = w0; rec_last = l0; rec_nos = ns0; rec_gen = g0; rec_n_applied = a0; rec_n_cancelled = c0; rec_t_begin = tb0; rec_t_start = ts0; rec_clock_test = -1; rec_t_due = -1; rec_mine = false; if (!ok) why = w; return ok; };
     mtid::DevKey owner, owner2, home, dev, dev2, rk0, rk1, rk2; for (mtid::DevKey * x : { &owner, &owner2, &home, &dev, &dev2, &rk0, &rk1, &rk2 }) mtid::load_key(nullptr, *x);
     const std::string O((const char *) owner.pk, 32), O2((const char *) owner2.pk, 32), HM((const char *) home.pk, 32), DV((const char *) dev.pk, 32), RK0((const char *) rk0.pk, 32), RK2((const char *) rk2.pk, 32); const uint64_t un = dir_unix_s(); const double W = rec_wait_s(), A = rec_again_s();
-    dir_d.clear(); dir_dev_key_file.clear(); dir_revokes.clear(); dir_succeeds.clear(); odv_recs.clear(); odv_gones.clear(); odv_revd_n = (size_t) -1; rec_wait.clear(); rec_last.clear(); rec_nos.clear(); rec_t_begin = -1e18; rec_quiet = true;
+    dir_d.clear(); dir_dev_key_file.clear(); dir_revokes.clear(); dir_succeeds.clear(); odv_recs.clear(); odv_gones.clear(); odv_revd_n = (size_t) -1; rec_wait.clear(); rec_last.clear(); rec_nos.clear(); rec_t_begin = -1e18; rec_quiet = true; rec_t_start = -1e18; rec_clock_test = (double) un;   // (v9.8q: the wait's clock held still at now; this "run" has listened for ever unless a case says otherwise)
     auto fresh = [&]() { odv_revd_n = (size_t) -1; };
-    // (pure) what is left at a start (REC-I5)
-    if (rec_left_at_start(un + 500.0, 300, (double) un, 172800) != 500 || rec_left_at_start(un - 10.0, 300, (double) un, 172800) != 300 || rec_left_at_start(un + 400000.0, 300, (double) un, 172800) != 172800 || rec_left_at_start(un - 10.0, 0, (double) un, 172800) != 0)
-        return done(false, "REC-I5: at a start the larger of until less now and what was left; a clock set forth shortens nothing; never more than the whole wait");
+    // (pure, v9.8q) the seconds to the date (REC-I5), the return rule (REC-I7), the line on the disk
+    { const double ck = (double) un, Wd = 172800;
+      if (rec_left_calc(ck + Wd, ck, 0, Wd) != Wd || rec_left_calc(ck + Wd, ck + 500, 100, Wd) != Wd - 500 || rec_left_calc(ck + Wd, ck + Wd + 10, 100, Wd) != 0)
+          return done(false, "REC-I5: the seconds to the date fall while the node is off, and a node stopped during the wait and started after the date finds it past");
+      if (rec_left_calc(ck + Wd, ck + 400000, 0, Wd) != 0) return done(false, "the clock set forward: the date comes early (named: the return rule then holds)");
+      if (rec_left_calc(ck + Wd, ck - 100000, 300, Wd) != Wd - 300 || rec_left_calc(ck + Wd, ck - 100000, Wd, Wd) != 0 || rec_left_calc(ck + Wd, ck - 100000, 0, Wd) != Wd || rec_left_calc(ck + Wd, ck + 600, 300, Wd) != Wd - 600)
+          return done(false, "REC-I5: the clock set back: what is left of one whole wait of running and never more; set right again, the date as it was written");
+      if (!rec_may_apply(true, false, 0, 0, 0, 3600, 60) || rec_may_apply(false, true, 3599, 0, 1000, 3600, 60) || rec_may_apply(false, true, 10, 3599, 1000, 3600, 60) || !rec_may_apply(false, true, 3600, 0, 0, 3600, 60) || !rec_may_apply(false, true, 10, 3600, 0, 3600, 60)
+          || rec_may_apply(false, false, 99999, 0, 59, 3600, 60) || !rec_may_apply(false, false, 99999, 0, 60, 3600, 60))
+          return done(false, "REC-I7: every computer heard, or the listening time (this run's or the kept one) with the computers in touch heard or 60 s");
+      uint64_t f = 0; double u = 0, a = 0, g = 0; bool mn = false;
+      const std::vector<std::string> q7 = { "x", "1000", "173800", "500", "40", "1", "2" }, q5 = { "x", "1000", "99999999", "172000", "1" }, q6 = { "x", "1000", "173800", "500", "40", "1" }, q3 = { "x", "1000", "173800", "500", "40", "1", "3" }, qx = { "x", "1000", "17x800", "500", "40", "1", "2" }, qb = { "x", "1", "2", "999999", "999999", "0", "2" };
+      if (!rec_line_read(q7, Wd, 3600, f, u, a, g, mn) || f != 1000 || u != 173800 || a != 500 || g != 40 || !mn) return done(false, "the line on the disk: first, the date, ran, gran, mine, 2");
+      if (!rec_line_read(q5, Wd, 3600, f, u, a, g, mn) || f != 1000 || u != 1000 + Wd || a != 800 || g != 0 || !mn) return done(false, "a line of v9.8o or v9.8p: the date is first + the wait, ran the wait less its left");
+      if (rec_line_read(q6, Wd, 3600, f, u, a, g, mn) || rec_line_read(q3, Wd, 3600, f, u, a, g, mn) || rec_line_read(qx, Wd, 3600, f, u, a, g, mn) || !rec_line_read(qb, Wd, 3600, f, u, a, g, mn) || a != Wd || g != 3600 || mn) return done(false, "a line of another form refused; ran and gran never above their bounds"); }
     // the home: its records, its rule 3
     dir_owner = owner; dir_owner_ok = true; dir_key = home; dir_key_ok = true; dir_my_f13 = mtcard::owner_field(owner, home.pk);
     const std::string r0 = mtcard::ownrec_make(owner, rk0.pk, un - 1000); dir_ownrec_mine = dir_my_ownrec = r0;
@@ -9063,6 +9135,30 @@ static bool rec_selftest(std::string & why) {
     if (rec_take(u3, t, false, false) != 1) return done(false, "a new unsigned RECNEW after a stopped one not held");
     rec_tick(t + W - 1); if (rec_held() != r0 || rec_wait.empty()) return done(false, "REC-I1: the OWNREC replaced before the wait's end");
     rec_tick(t + W); if (rec_held() != r3 || !rec_wait.empty() || rec_last != u3) return done(false, "the OWNREC not replaced at the wait's end");
+    // v9.8q: the date by the clock; off across it (the return rule); the clock forth and right again, and back; a removed computer
+    { const double ck = rec_clock_test, G = rec_hear_s();
+      const std::string ra = mtcard::ownrec_make(owner, rk2.pk, un - 690), ua = mtcard::recnew_make(ra, RK0, nullptr), rb = mtcard::ownrec_make(owner, rk2.pk, un - 680), ub = mtcard::recnew_make(rb, RK0, nullptr);
+      const std::string rc = mtcard::ownrec_make(owner, rk2.pk, un - 670), uc = mtcard::recnew_make(rc, RK0, nullptr), rd = mtcard::ownrec_make(owner, rk2.pk, un - 660), ud = mtcard::recnew_make(rd, RK0, nullptr);
+      t += 2 * A; if (rec_take(ua, t, false, false) != 1 || rec_until != ck + W || rec_first != un) return done(false, "the date is not the clock when first held + the wait");
+      rec_t_start = t;   // (this run began as the RECNEW came: it has listened to nobody yet)
+      rec_clock_test = ck + W - 1; rec_tick(t + 1); if (rec_wait != ua || rec_t_due >= 0 || rec_left_now(t + 1) != 1) return done(false, "a second before the date: due, or left not 1");
+      rec_clock_test = ck + W + 50; rec_tick(t + 2);   // as a node stopped during the wait and started after the date: 2 s run, the date 50 s past
+      if (rec_wait != ua || rec_held() != r3 || rec_t_due != t + 2 || rec_left_now(t + 2) != 0) return done(false, "REC-I7: off across the date: applied before any computer was heard, or not due with left 0");
+      rec_tick(t + 3); if (rec_wait != ua || rec_gran != 1) return done(false, "REC-I7: due and held: applied, or the seconds run while due not counted");
+      rec_clock_test = ck + 10; rec_tick(t + 4); if (rec_wait != ua || rec_t_due >= 0 || rec_gran != 0 || rec_left_now(t + 4) != W - 10) return done(false, "a forward clock set right again: the date not waited for again");
+      rec_clock_test = ck + W + 50; rec_tick(t + 5); if (rec_wait != ua || rec_t_due != t + 5) return done(false, "the date come again: not due");
+      if (rec_no_take(mtcard::recno_make(home, O, mtcard::recnew_hash(ua), un + 5), t + 6) != 1 || !rec_wait.empty() || rec_held() != r3) return done(false, "REC-I7: a RECNO that comes after the date, before the change was applied, does not stop it");
+      rec_tick(t + 7 + G); if (rec_held() != r3) return done(false, "a stopped RECNEW applied after the listening time");
+      t += 8 + G; rec_clock_test = ck; if (rec_take(ub, t, false, false) != 1) return done(false, "a new unsigned RECNEW after the stopped one not held");
+      rec_t_start = t; rec_clock_test = ck + W; rec_tick(t + 1); rec_tick(t + G - 1); if (rec_wait != ub || rec_held() != r3 || rec_t_due != t + 1) return done(false, "REC-I7: a computer of the owner never heard: applied before the listening time's end");
+      rec_tick(t + G); if (!rec_wait.empty() || rec_held() != rb || rec_last != ub) return done(false, "REC-I7: a computer of the owner never heard: not applied at the listening time's end");
+      t += G + 1; rec_clock_test = ck; rec_t_start = -1e18; if (rec_take(uc, t, false, false) != 1) return done(false, "a third unsigned RECNEW not held");
+      rec_clock_test = ck - 100000; rec_tick(t + W - 1); if (rec_wait != uc || rec_left_now(t + W - 1) != 1) return done(false, "REC-I5: the clock set back: left is not what is left of one whole wait of running");
+      rec_tick(t + W); if (!rec_wait.empty() || rec_held() != rc) return done(false, "REC-I5: the clock set back: not applied when this computer has run one whole wait");
+      t += 2 * W; rec_clock_test = ck; if (rec_take(ud, t, false, false) != 1) return done(false, "a fourth unsigned RECNEW not held");
+      dir_revokes.push_back(mtcard::revoke_make(owner, DV, un - 5)); fresh(); rec_clock_test = ck + 2 * W; rec_tick(t + 1);
+      if (!rec_wait.empty() || rec_held() != rc) return done(false, "a removed computer applied a RECNEW, or keeps one waiting");
+      dir_revokes.clear(); fresh(); rec_clock_test = ck; }
     const std::string r4 = mtcard::ownrec_make(owner, rk1.pk, un - 600), u4 = mtcard::recnew_make(r4, RK2, nullptr), r5 = mtcard::ownrec_make(owner, rk0.pk, un - 500), s5 = mtcard::recnew_make(r5, RK2, &rk2); t += 2 * W;
     if (rec_take(u4, t, false, false) != 1 || rec_take(s5, t + 1, false, false) != 2 || rec_held() != r5 || !rec_wait.empty() || rec_last != s5) return done(false, "a signed RECNEW while one waits: that one applied at once, the waiting one dropped");
     if (rec_take(u4, t + 2, false, false) != 0) return done(false, "the dropped RECNEW, older than the OWNREC now held, taken again");
@@ -9090,7 +9186,7 @@ static bool rec_selftest(std::string & why) {
     if (rline("dir owner recnew " + dir_hexs(r7) + " " + dir_hexs(RK0) + " -") != "err recnew: not newer than the record held\n" || rline("dir owner recnew " + dir_hexs(mtcard::ownrec_make(owner2, rk1.pk, un)) + " " + dir_hexs(RK0) + " -") != "err recnew: the record does not check\n") return done(false, "an older record, or another owner's, not refused at the home");
     odv_recs.erase(DV); const std::string r9 = mtcard::ownrec_make(owner, rk2.pk, un - 50);
     if (rline("dir owner recnew " + dir_hexs(r9) + " " + std::string(64, '0') + " -") != "ok applied\n" || dir_ownrec_mine != r9) return done(false, "rule 3: the home alone, unsigned: not at once");
-    if (OWN_RECS != 0x6E || OWNR_ASK != 0x6F || OWNR != 0x70 || mtcard::RECNEW_B != 242 || mtcard::RECNO_B != 173 || REC_NOS_MAX != 8 || REC_WAIT_S != 172800 || REC_WRITE_S != 600 || REC_AGAIN_S != 3600 || 1 + 2 * mtcard::RECNEW_B + 1 + 2 * mtcard::RECNO_B != 832) return done(false, "the frames' numbers, the sizes and the bounds");
+    if (OWN_RECS != 0x6E || OWNR_ASK != 0x6F || OWNR != 0x70 || mtcard::RECNEW_B != 242 || mtcard::RECNO_B != 173 || REC_NOS_MAX != 8 || REC_WAIT_S != 172800 || REC_WRITE_S != 600 || REC_AGAIN_S != 3600 || REC_HEAR_S != 3600 || REC_ASK_S != 60 || 1 + 2 * mtcard::RECNEW_B + 1 + 2 * mtcard::RECNO_B != 832) return done(false, "the frames' numbers, the sizes and the bounds");
     return done(true, "");
 }
 // round 390 (directory-spec 10.12a): FRP, the gets' periods (FR-I10) and the known nodes' drop (DHT-K1), every rule found broken listed
@@ -13864,7 +13960,7 @@ int main(int argc, char ** argv) {
             std::string odvwhy; const bool odvok = odv_selftest(odvwhy);   // v9.8m (directory-spec 3b.9)
             std::string frcwhy; const bool frcok = frc_selftest(frcwhy);   // v9.8n (directory-spec 3b.10)
             std::string recwhy; const bool recok = rec_selftest(recwhy);   // v9.8o (directory-spec 3b.11)
-            st_line("selftest: recovery words REC %s%s\n", recok ? "ok (3b.11: a RECNEW signed by the recovery key held replaces the OWNREC at once; unsigned, with a wrong signature or signed by a key not held, it waits the two days from when this device first held it and is applied at their end; one waits at most, replaced only by a higher made after an hour; a RECNO of the owner's computer drops it and the same RECNEW is refused after; a RECNO of another owner, of a device no record names, of a removed computer or with a wrong signature refused; one of another RECNEW kept, nothing changed; 8 RECNOs held; a SUCCEED held drops them; at a start the larger of until and what was left; the home: unsigned at once only alone or two days after the others were removed, one waits, a signature that does not check refused)" : "WRONG at ", recok ? "" : recwhy.c_str());
+            st_line("selftest: recovery words REC %s%s\n", recok ? "ok (3b.11: a RECNEW signed by the recovery key held replaces the OWNREC at once; unsigned, with a wrong signature or signed by a key not held, it waits the two days from when this device first held it and is applied at their end; one waits at most, replaced only by a higher made after an hour; a RECNO of the owner's computer drops it and the same RECNEW is refused after; a RECNO of another owner, of a device no record names, of a removed computer or with a wrong signature refused; one of another RECNEW kept, nothing changed; 8 RECNOs held; a SUCCEED held drops them; v9.8q: the wait by the real date: the date is the clock when first held + two days, written once; a node stopped during the wait and started after the date finds it past; the clock set back: one whole wait of this computer's running at most, never shorter; the clock set forward ends it early (named); off across the date: not applied before every other computer was heard or 3,600 s were listened, a RECNO that comes meanwhile stops it; a forward clock set right waits again; a removed computer applies nothing; the line of 7 words, a v9.8o line read as the date; the home: unsigned at once only alone or two days after the others were removed, one waits, a signature that does not check refused)" : "WRONG at ", recok ? "" : recwhy.c_str());
             st_line("selftest: friendships FRC %s%s\n", frcok ? "ok (3b.10: a FRIEND of two other owners or with one signature refused; U's kept as unconfirmed with its one known device, trusting no key and told to no computer; confirmed, mutual; a friend's device only by his FRDEV and the friends file; an FRDEV of 33 devices or a lower seq leaves the older list; an FRLAB of another owner, or over a friends' session, refused; an UNFRIEND by neither key refused, by either ends at once, an older FRIEND never revives, a newer one does; our owner's ending told to each device until it answers, 30 days; only the home makes an FRDEV, a name, an ending; the 257th friend refused; a friend's session ends 2 s after its step)" : "WRONG at ", frcok ? "" : frcwhy.c_str());
             st_line("selftest: device records ODV %s%s\n", odvok ? "ok (3b.9: a DEVREC made and checked, a changed byte, a set flag bit other than 0, a name with a control byte and 65 bytes of name refused; only the owner's node makes one, the home's with the home flag, a rename seq + 1 with the same since; a device takes its own owner's only, the higher seq replaces, the same and a lower dropped; devs equal for equal sets in any order, another after a rename or a GONE; an own key needs a record, no REVOKE and the friends file; a removed computer is a key to tell for 30 days until its GONE, signed by itself and of a held REVOKE; the gets' gaps; a control line's name)" : "WRONG at ", odvok ? "" : odvwhy.c_str());
             std::string dbwhy; const bool dbok = dialback::selftest(dbwhy);   // v9.5i (directory-spec 13)

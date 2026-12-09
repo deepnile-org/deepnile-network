@@ -20,10 +20,20 @@
 #   RC4  the same with the no said on H
 #   RC9  unsigned waits; H's line with a signed one: `err recnew: one waits`; the signed one in an OWNR frame from H (made by the
 #        test): N and C apply it at once, H takes it back from them; the waiting one never applied
-#   RC7  unsigned waits. N stopped 6 s in, started WAIT + 5 s after it first waited: as built NOT applied at its start (3b.11's as
-#        built: the wait counts running time), `left` what it had when stopped, applied after that much running. C stopped, started
-#        with the directory's clock 100,000 s forth: nothing shortened; 100,000 s back: left = WAIT, never more; the true clock:
-#        applied within WAIT + 7 s (REC-I5)
+#   RC7  (mt-node v9.8q, round 958: the wait by the real date; D is off here and has a say, so rule (a) of REC-I7 cannot hold)
+#        unsigned waits. N stopped 6 s in, started WAIT + 5 s after it first waited with a listening time of 8 s
+#        (MTL_TEST_REC_HEAR_S): at its start waiting with left 0 and due=1, applied after the listening time and not before
+#        (rule b). C stopped, started with the directory's clock 100,000 s forth and a listening time of 600 s: due at once
+#        (a clock set forward ends the wait early: named in the spec), held by the return rule, its OWNREC unchanged 3 s later;
+#        started with the clock 100,000 s back: not due, left what it still has to run of one whole wait, applied after that
+#        much running (REC-I5); started on the true clock: it holds the new OWNREC
+#   RC12 (the chain `date`: a home P and two computers Q and R, all on) unsigned waits on the three; Q stopped 5 s in; P and R
+#        apply on the date; Q started WAIT + 5 s after it first waited with a listening time of 600 s: waiting with left 0 and
+#        due=1, applied once P and R were heard (rule a), long before the 600 s
+#   RC13 the same, and R says no while Q is off (P and R none, the OWNREC unchanged): Q started after the date is cancelled
+#        with its OLD OWNREC, never applied, and holds the RECNO (REC-I7: the case that made v9.8o count running time)
+#   Not emulated: a clock that changes while a node runs (MTD_TEST_CLOCK_OFFSET_S is read once at a start); a v9.8o or v9.8p
+#   computer beside v9.8q ones; a lost frame of an OWNR answer of several frames
 #   RC5  C removed on H; unsigned waits on H and N; a RECNO signed by C's key for it in OWNR frames over N's own sessions and over
 #        C's: H and N still wait, H's o_bad up; `dir owner recno` on C refused. Cancelled by N
 #   RC10 forged frames to H over N's own session: a RECNEW of another owner, one whose OWNREC does not check, a RECNO with a wrong
@@ -35,16 +45,16 @@
 #        `ok waiting`; cancelled; WAIT + 3 s after the removal a new one: `ok applied`
 #   RC11 REC-I6: no recovery public key, no RECNEW's hash (its 16 hex either), no signature in any node's output, `status`,
 #        `dir owner status` or `pake status`; every `recnew` event holds ev and what alone
-#   python test_recnew_node.py BIN [--card-exe ..\..\mt-dir\out\mt-card.exe] [--only main,alone,friend] [--wait 20] [--out DIR] [--json out.json]
-# Ports 44400-44499 (no other test uses them). About 7 minutes.
+#   python test_recnew_node.py BIN [--card-exe ..\..\mt-dir\out\mt-card.exe] [--only main,alone,friend,date] [--wait 20] [--out DIR] [--json out.json]
+# Ports 44400-44499 (no other test uses them). About 8 minutes. Needs mt-node v9.8q (RC7, RC12 and RC13 read due= and the date).
 import argparse, hashlib, json, os, re, socket, subprocess, sys, threading, time
 ap = argparse.ArgumentParser(); ap.add_argument('bin')
 HERE = os.path.dirname(os.path.abspath(__file__))
 ap.add_argument('--card-exe', default=os.path.join(HERE, '..', '..', 'mt-dir', 'out', 'mt-card.exe'))
-ap.add_argument('--only', default='main,alone,friend'); ap.add_argument('--wait', type=int, default=20); ap.add_argument('--out', default=''); ap.add_argument('--json', default='')
+ap.add_argument('--only', default='main,alone,friend,date'); ap.add_argument('--wait', type=int, default=20); ap.add_argument('--out', default=''); ap.add_argument('--json', default='')
 AR = ap.parse_args()
 ONLY = set(w for w in AR.only.split(',') if w)
-if ONLY - {'main', 'alone', 'friend'}: sys.exit('--only takes main, alone, friend: not %s' % AR.only)
+if ONLY - {'main', 'alone', 'friend', 'date'}: sys.exit('--only takes main, alone, friend, date: not %s' % AR.only)
 sys.path.insert(0, os.path.join(HERE, '..', '..', 'mt-block', 'suite'))
 import ed25519
 BIN = os.path.abspath(AR.bin); CARD = os.path.abspath(AR.card_exe); WAIT = AR.wait
@@ -297,23 +307,27 @@ def main_chain():
     if t9 is None: return
     cur = rec; ci = len(rk) - 1
 
-    # ---- RC7
+    # ---- RC7 (v9.8q, round 958: the wait by the real date. D is off and has a say, so rule (a) cannot hold on N or C: the
+    # listening time, rule (b), is what applies; RC12 and RC13 hold rule (a))
+    HEAR = 8
     rec = new_rec(); r7 = line_new(H, rec, pk(rk[ci])); t_h = time.time(); tws = all_state([H, N, C], 'waiting'); t_w = time.time()
-    time.sleep(max(0.0, t_h + 6 - time.time())); ln = int(N.rst().get('left', -1)); N.stop(); t_nstop = time.time(); lc = int(C.rst().get('left', -1)); C.stop()
-    C.start({'MTD_TEST_CLOCK_OFFSET_S': '100000'}); c1 = C.rst(); C.stop()
-    C.start({'MTD_TEST_CLOCK_OFFSET_S': '-100000'}); c2 = C.rst(); C.stop()
-    C.start(); c3 = C.rst(); t_c3 = time.time(); l3 = int(c3.get('left', -1))
-    time.sleep(max(0.0, t_w + WAIT + 5 - time.time())); h7 = H.rst(); N.start(); n7 = N.rst(); t_n = time.time(); l7 = int(n7.get('left', -1)); look(H, N, C)
-    tc = tn = None; t_end = time.time() + WAIT + 12
+    time.sleep(max(0.0, t_h + 6 - time.time())); ln = int(N.rst().get('left', -1)); N.stop(); lc = int(C.rst().get('left', -1)); C.stop()
+    C.start({'MTD_TEST_CLOCK_OFFSET_S': '100000', 'MTL_TEST_REC_HEAR_S': '600'}); c1 = C.rst(); time.sleep(3.0); c1b = C.rst(); C.stop()   # the clock forth: due at once, held by the return rule
+    C.start({'MTD_TEST_CLOCK_OFFSET_S': '-100000'}); c2 = C.rst(); t_c2 = time.time(); l2 = int(c2.get('left', -1))   # the clock back: what it still has to run
+    t_nstart = t_w + WAIT + 5; h7 = n7 = {}; t_n = None; tc = tn = None; t_end = t_nstart + HEAR + 14
     while time.time() < t_end and (tc is None or tn is None):   # (both followed in one loop: each time is its own)
-        if tc is None and C.rst()['state'] == 'none' and C.held() == rec.hex(): tc = round(time.time() - t_c3, 1)
-        if tn is None and N.rst()['state'] == 'none' and N.held() == rec.hex(): tn = round(time.time() - t_n, 1)
+        if t_n is None and time.time() >= t_nstart: h7 = H.rst(); N.start({'MTL_TEST_REC_HEAR_S': str(HEAR)}); n7 = N.rst(); t_n = time.time(); look(H, N)
+        if tc is None and C.rst()['state'] == 'none' and C.held() == rec.hex(): tc = round(time.time() - t_c2, 1)
+        if t_n is not None and tn is None and N.rst()['state'] == 'none' and N.held() == rec.hex(): tn = round(time.time() - t_n, 1)
         time.sleep(0.15)
-    okn = n7['state'] == 'waiting' and ln - 3 <= l7 <= ln + 1 and tn is not None and l7 - 2.5 <= tn <= l7 + 6 and h7['state'] == 'none' and h7['ownrec'] == rec.hex()
-    okc = c1['state'] == 'waiting' and lc - 3 <= int(c1.get('left', -1)) <= lc + 1 and c2['state'] == 'waiting' and int(c2.get('left', -1)) == WAIT and c3['state'] == 'waiting' and WAIT - 6 <= l3 <= WAIT and tc is not None and l3 - 2.5 <= tc <= WAIT + 7
+    C.stop(); C.start(); c3 = C.rst()   # on the true clock again for the cases that follow
+    okn = n7.get('state') == 'waiting' and n7.get('left') == '0' and n7.get('due') == '1' and tn is not None and HEAR - 2 <= tn <= HEAR + 6 and h7.get('state') == 'none' and h7.get('ownrec') == rec.hex()
+    okc = all(x['state'] == 'waiting' and x.get('left') == '0' and x.get('due') == '1' and x['ownrec'] == cur.hex() for x in (c1, c1b)) and c2['state'] == 'waiting' and c2.get('due') == '0' and lc - 9 <= l2 <= lc - 2 \
+        and tc is not None and l2 - 2.5 <= tc <= l2 + 6 and c3['state'] == 'none' and c3['ownrec'] == rec.hex()
     check('RC7', r7 == 'ok waiting %d' % WAIT and tws is not None and okn and okc,
-          'unsigned "%s". N stopped with left %d, started %.1f s after it first waited (H %s by then): %s, left %d (as built: not applied at its start), applied %s s after its start (%.1f to %d). C stopped with left %d; the clock 100,000 s forth: %s left %s; 100,000 s back: %s left %s (the whole wait %d); the true clock: %s left %d, applied %s s after (%.1f to %d)' % (
-              r7, ln, t_n - t_w, h7['state'], n7['state'], l7, tn, l7 - 2.5, l7 + 6, lc, c1['state'], c1.get('left'), c2['state'], c2.get('left'), WAIT, c3['state'], l3, tc, l3 - 2.5, WAIT + 7))
+          'unsigned "%s". N stopped with left %d, started %.1f s after it first waited (H %s by then) with a listening time of %d s: %s left %s due %s hear %s, applied %s s after its start (%d to %d: rule b, D is off). C stopped with left %d; the clock 100,000 s forth: %s left %s due %s, 3 s later %s due %s with its OWNREC unchanged %s; 100,000 s back: %s left %s due %s (%d to %d: what it still had to run), applied %s s after that start (%.1f to %d); on the true clock again: %s with the new OWNREC %s' % (
+              r7, ln, (t_n or 0) - t_w, h7.get('state'), HEAR, n7.get('state'), n7.get('left'), n7.get('due'), n7.get('hear'), tn, HEAR - 2, HEAR + 6, lc, c1['state'], c1.get('left'), c1.get('due'), c1b['state'], c1b.get('due'), c1b['ownrec'] == cur.hex(),
+              c2['state'], c2.get('left'), c2.get('due'), lc - 9, lc - 2, tc, l2 - 2.5, l2 + 6, c3['state'], c3['ownrec'] == rec.hex()))
     if tn is None or tc is None: return
     cur = rec; ci = len(rk) - 1
 
@@ -384,6 +398,39 @@ def alone_chain():   # RC6
           'a home alone, unsigned: "%s", its events (waiting, applied, cancelled) %s; a home whose one other computer was removed just now ("%s"): "%s", its own recno "%s"; %d s after the removal a new one: "%s"; the removed computer still holds the first OWNREC %s, state %s' % (
               ra, A.nev(), rv, rb1, rno, WAIT + 3, rb2, b2x['ownrec'] == r7.hex(), b2x['state']))
 
+def date_chain():   # RC12 and RC13 (mt-node v9.8q, round 958; 3b.11 "The date", REC-I7): a computer off across the date, every other computer of its owner on
+    O4 = owner_key(4); s4 = seed_of(O4); r0 = bytes.fromhex(open(O4 + '.ownrec').read().split()[0]); k4 = seed_of(Fp('owner4-recovery.key')); SECRET.update([r0[37:69].hex(), r0[77:109].hex()])
+    P = Node('P', 10, owner=O4); Q = Node('Q', 11); R = Node('R', 12); ENG.extend([P, Q, R]); EXTRA.extend([P, Q, R])
+    p = [pair(P, X, nm, 'Linux') for X, nm in ((Q, 'heron'), (R, 'ibis'))]
+    if not all(x['ok'] for x in p): check('RC12', False, 'the two pairings: %s' % p); return
+    def met(cap=150):   # each of the three says each other is up (Q and R meet through their friends files, which this test's engine writes)
+        look(P, Q, R); return wait(lambda: all(of(a, b_, 'up') == '1' for a in (P, Q, R) for b_ in (P, Q, R) if a is not b_), cap, 0.5)[0]
+    mk = [made_of(r0)]; cur = r0; HEAR = 600
+    def new_rec(): mk.append(mk[-1] + 7); return ownrec(s4, pk(os.urandom(32)), mk[-1])
+    tm = met()
+    if tm is None: check('RC12', False, 'P, Q and R do not all say each other up after 150 s'); return
+    # ---- RC12: no RECNO was said: applied at its start once the others were heard (rule a)
+    rec = new_rec(); recnew(rec, pk(k4)); r12 = line_new(P, rec, pk(k4)); tws = all_state([P, Q, R], 'waiting'); t_w = time.time()
+    time.sleep(5.0); lq = Q.rst().get('left'); Q.stop(); tpr = all_held([P, R], rec, WAIT + 10)
+    time.sleep(max(0.0, t_w + WAIT + 5 - time.time())); ev0 = Q.nev(); Q.start({'MTL_TEST_REC_HEAR_S': str(HEAR)}); q0 = Q.rst(); t_q = time.time(); look(P, Q, R)
+    tq, _ = wait(lambda: Q.rst()['state'] == 'none' and Q.held() == rec.hex(), 120); ev1 = Q.nev()
+    check('RC12', r12 == 'ok waiting %d' % WAIT and tws is not None and tpr is not None and q0['state'] == 'waiting' and q0.get('left') == '0' and q0.get('due') == '1' and q0['ownrec'] == cur.hex() and tq is not None
+          and ev1[1] - ev0[1] == 1 and ev1[2] == ev0[2],
+          'the three met after %s s; unsigned "%s", the three wait after %s s; Q stopped with left %s; P and R hold the new OWNREC %s s after (the date; Q off: rule b); Q started %.1f s after it first waited with a listening time of %d s: %s left %s due %s hear %s; it holds the new OWNREC %s s after its start (120: P and R heard, rule a); its events (waiting, applied, cancelled) %s -> %s' % (
+              tm, r12, tws, lq, tpr, t_q - t_w, HEAR, q0['state'], q0.get('left'), q0.get('due'), q0.get('hear'), tq, ev0, ev1))
+    if tq is None: return
+    cur = rec
+    # ---- RC13: a RECNO was said while it was off: never applied
+    tm2 = met()
+    rec = new_rec(); recnew(rec, pk(k4)); r13 = line_new(P, rec, pk(k4)); tws = all_state([P, Q, R], 'waiting', 45); t_w = time.time()
+    time.sleep(5.0); Q.stop(); rno = ctl(R.ctl, 'dir owner recno').strip(); tpr = all_held([P, R], cur)
+    time.sleep(max(0.0, t_w + WAIT + 5 - time.time())); ev0 = Q.nev(); Q.start({'MTL_TEST_REC_HEAR_S': str(HEAR)}); q0 = Q.rst(); t_q = time.time(); look(P, Q, R)
+    tq, _ = wait(lambda: Q.rst()['state'] == 'none', 120); time.sleep(3.0); q1 = Q.rst(); ev1 = Q.nev(); nq = num(Q.ost(), 'recnos')
+    check('RC13', tm2 is not None and r13 == 'ok waiting %d' % WAIT and tws is not None and rno == 'ok' and tpr is not None and q0['state'] == 'waiting' and q0.get('left') == '0' and q0.get('due') == '1' and tq is not None
+          and q1['state'] == 'none' and q1['ownrec'] == cur.hex() and ev1[1] == ev0[1] and ev1[2] - ev0[2] == 1 and nq == 1 and all(n.held() == cur.hex() for n in (P, R)),
+          'the three met again after %s s; unsigned "%s", the three wait after %s s (45); Q stopped; R\'s recno "%s": P and R none with the OWNREC unchanged after %s s; Q started %.1f s after it first waited (the date past) with a listening time of %d s: %s left %s due %s; %s s after its start (120) it is %s with its OLD OWNREC %s, holding %d RECNO; its events (waiting, applied, cancelled) %s -> %s: never applied' % (
+              tm2, r13, tws, rno, tpr, t_q - t_w, HEAR, q0['state'], q0.get('left'), q0.get('due'), tq, q1['state'], q1['ownrec'] == cur.hex(), nq, ev0, ev1))
+
 def friend_chain():   # RC10's last part: the frames over a session of two owners' homes (REC-I3)
     HF = Node('HF', 8, owner=owner_key(2), engine=False, head=True, go=False); F = Node('F', 9, owner=owner_key(3), engine=False, member=(MODEL, 0, 15), priv=True, go=False); EXTRA.extend([HF, F])
     friends(HF.fr, [F.dev]); friends(F.fr, [HF.dev]); HF.start(); F.start(); ctl(HF.ctl, 'dir want %s 0 15' % MODEL)
@@ -411,10 +458,10 @@ try:
             try: fn()
             except Exception as e: check(name, False, 'the test itself failed: %r' % (e,))
         return run
-    side = [threading.Thread(target=guard(fn, nm), daemon=True) for key, fn, nm in (('alone', alone_chain, 'RC6'), ('friend', friend_chain, 'RC10 friend')) if key in ONLY]
+    side = [threading.Thread(target=guard(fn, nm), daemon=True) for key, fn, nm in (('alone', alone_chain, 'RC6'), ('friend', friend_chain, 'RC10 friend'), ('date', date_chain, 'RC12 and RC13')) if key in ONLY]
     for th in side: th.start(); time.sleep(0.5)
     if 'main' in ONLY: guard(main_chain, 'RC main')()
-    for th in side: th.join(300)
+    for th in side: th.join(600)
 except SystemExit: pass
 finally:
     ENG_STOP = True
