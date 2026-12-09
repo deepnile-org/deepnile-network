@@ -82,6 +82,10 @@
 #   (round 911: 7 (b), the head's contexts reckoned: SX41e's more_mb from the dry run's copy; HS25c in test_head_serve.py)
 #   (round 917: 8q HS3.3e2d (13): NEW SX41h (SX41h-b its baseline on v2.227), SX41i, SX41j, SX41o, SX41p, SX41q, SX46h, SX18e, SX13a; MT_BLOCK_MTP 0,
 #         one reference and one plain run shared; the decoy's conversation's hash lines compared with the reference's)
+#   (round 966, WRITTEN, NOT RUN: 8q HS3.3e2e (10): NEW SX48a (a slot at his op, MT_BLOCK_TEST_SLOT_EST_MS=5:1500), SX48b (41: not taken at
+#         his op, the slot in his open pause), SX49 (his pause waits for the slot's driver); 8q HS3.3e2f (7): NEW SX41k (his op inside the
+#         decoy's gap before its step's send), SX41r (the same with MT_BLOCK_TEST_DFIN_REFUSE=1: the HOLD line, W-I1). Each case's timing
+#         premise is read from the code, not seen: its result says whether the premise held)
 #   (round 840: SX25h's continue waits for his pause 2 as SX25f's: its check needs the slot)
 #   (round 836: SX25f's continue sent once the decoy's log says what it did in his pause 2, at most 30 s: the gate's (1) reads his op exactly;
 #         SX15e and SX15f allow one EXAM DROP line of 8q (m)'s form with 0 commands in his log, nothing else with EXAM or DECOY)
@@ -789,6 +793,71 @@ def case_sx25i():   # round 777 (tests owed 272; 8q BYE-I1, D_FINISHING's mend):
               and [e[0] for e in ends] == ['done', 'stopped', 'done', 'done'] and all((e[1] or 0) > 0 for e in ends) and rc == 0 and nd == 1 and 'DECOY' not in his_lines(tx))
     result('SX25i', ok, 'ready %s; its step 1 seen %s; a member killed %s s after its step 1; the held answer (%s) read %s: %s; faults in its log %s; its end "%s"; his ends %s; exit %s' % (
         rdy, st.get('s1'), st.get('k'), bool(held), st.get('late'), pa.group(0)[:150] if pa else None, faults, rec_end(rt)[:120], ends, rc))
+# ---- round 966 (block-layer-spec 8q, HS3.3e2e and HS3.3e2f): written, not run
+def sx966_plain():
+    if 'p' not in SX25F_PLAIN: wp = World('SX25f-plain'); SX25F_PLAIN['p'] = sx25fg_run(wp, 'plain', {}, True); wp.stop()
+    return SX25F_PLAIN['p']
+SX966_SLOT = r'its slot in his pause (\d+): HPARK back, the same bytes; its front rows of step (\d+) computed again at its start: the same as sent'
+def case_sx48a():   # 8q HS3.3e2e (3), SL-O1: the continue sent at once on turn 2's end; the slot at his op (the estimate forced to 5 ms); his events the plain run's
+    pl = sx966_plain(); w = World('SX48a'); st = {}
+    def t1(h, ms_): st['s1'] = sx25f_step1(w, h)
+    env = dk_env(w); env['MT_BLOCK_TEST_SLOT_EST_MS'] = '5:1500'
+    ev, tx, rc, rdy = sx25fg_run(w, 'h', env, True, on_t1=t1); w.stop(); lt, rt, nd = dk_read(w)
+    fi = re.search(r'D_FINISHING at block 1, step (\d+) ', lt)
+    tk = re.search(r'its slot at his op, in his pause (\d+) \(moment \(a\)\): its estimate 5\.0 ms \(MT_BLOCK_TEST_SLOT_EST_MS, a test switch\)', lt)
+    sl = re.search(SX966_SLOT, lt); bk = re.search(r'his HPARK back, the same bytes; its slot at his op took (\d+) ms in all', lt)
+    an = re.findall(r'^answer (\d+): (\w+) after (\d+) words, in his pause (\d+)', rt, re.M)
+    bad = [x for x in ('DECOY', 'D_FINISHING') if x in his_lines(tx)]
+    prem = bool(fi) and 'its slot not taken at his op' not in lt   # the premise: a finishing was waiting with its driver done when the continue was taken
+    ok = bool(rdy and st.get('s1') and fi and tk and sl and bk and tk.group(1) == sl.group(1) and sl.group(2) == fi.group(1) and an and an[0][1] == 'stopped'
+              and 'not run in his pause' not in lt and ev == pl[0] and pl[3] and rc == 0 and nd == 1 and not bad and 'slot mismatch' not in lt + rt and 'HPARK LOST' not in tx)
+    result('SX48a', ok, 'the premise (a finishing waiting, its driver done, at his continue) %s; ready %s; D_FINISHING %s; taken at his op %s; its slot %s; his HPARK back after %s ms in all; its answers %s; his events %s the plain run\'s (%d and %d); in his log %s; exit %s' % (
+        'held' if prem else 'NOT MET (tune the frame, not the code)', rdy, fi.groups() if fi else None, tk.groups() if tk else None, sl.groups() if sl else None, bk.group(1) if bk else None, an[:3],
+        'EQUAL to' if ev == pl[0] else 'UNLIKE', len(ev), len(pl[0]), bad, rc))
+def case_sx48b():   # 8q HS3.3e2e (3), (2): the estimate forced to 41 ms: not taken at his continue nor at his T3; the slot in his open pause after T3 (moment (d))
+    pl = sx966_plain(); w = World('SX48b'); st = {}
+    def t1(h, ms_): st['s1'] = sx25f_step1(w, h)
+    def late(h, ms_): st['d'] = dk_wait(w, h, SX966_SLOT, 60)
+    env = dk_env(w); env['MT_BLOCK_TEST_SLOT_EST_MS'] = '41:1500'
+    ev, tx, rc, rdy = sx25fg_run(w, 'h', env, True, on_t1=t1, before_close=late); w.stop(); lt, rt, nd = dk_read(w)
+    nt = re.findall(r'its slot not taken at his op \(his pause (\d+)\): its estimate over 40 ms; its estimate 41\.0 ms \(MT_BLOCK_TEST_SLOT_EST_MS, a test switch\)', lt)
+    sl = re.search(SX966_SLOT, lt); bad = [x for x in ('DECOY', 'D_FINISHING') if x in his_lines(tx)]
+    ok = bool(rdy and st.get('s1') and nt == ['2', '3'] and sl and sl.group(1) == '4' and 'its slot at his op' not in lt and ev == pl[0] and pl[3] and rc == 0 and nd == 1 and not bad and 'HPARK LOST' not in tx)
+    result('SX48b', ok, 'ready %s; not taken at his op in his pauses %s (the premise: a finishing waiting at each op; want 2 and 3); its slot %s (want his pause 4); his events %s the plain run\'s (%d and %d); in his log %s; exit %s' % (
+        rdy, nt, sl.groups() if sl else None, 'EQUAL to' if ev == pl[0] else 'UNLIKE', len(ev), len(pl[0]), bad, rc))
+def case_sx49():   # 8q HS3.3e2e (2), SL-O3: one block of two members, the decoy's session's answer to the step in flight held 3.5 s: his pause 2 waits for the driver, then runs the slot
+    w = World('SX49'); st = {}
+    def t1(h, ms_): st['s1'] = sx25f_step1(w, h)
+    def p2(h, ms_): st['p2'] = dk_wait(w, h, r'its slot in his pause 2|not run in his pause 2|^end: ', 60)
+    hold = {'MT_BLOCK_TEST_ANSWER_DELAY_MS': '3500:2:3'}
+    ev, tx, rc, rdy = sx25fg_run(w, 'h', dk_env(w), False, on_t1=t1, m_env=[dict(hold), dict(hold)], after_t2=p2); w.stop(); lt, rt, nd = dk_read(w)
+    wt = re.search(r'its slot waits in his pause 2: its step still finishing', lt); dn = re.search(r'its driver done (\d+) ms into the wait of his pause 2: its slot runs', lt)
+    sl = re.search(SX966_SLOT, lt); dl = re.search(r'D_FINISHING at block 1, step \d+ [^\n]*its deadline in (\d+) ms', lt)
+    ends = [(x.get('reason'), x.get('words')) for x in ev if x.get('ev') == 'end']
+    ok = bool(rdy and st.get('s1') and wt and dn and sl and sl.group(1) == '2' and 'a member lost' not in rt and [e[0] for e in ends] == ['done', 'stopped', 'done', 'done'] and all((e[1] or 0) > 0 for e in ends)
+              and rc == 0 and nd == 1 and 'DECOY' not in his_lines(tx))
+    result('SX49', ok, 'the premise (the driver still busy at his pause 2\'s start, done inside it, the held answer under the step\'s deadline of %s ms) %s; ready %s; its driver done after %s ms of the wait; its slot %s; its end "%s"; his ends %s; exit %s' % (
+        dl.group(1) if dl else None, 'held' if wt else 'NOT MET (tune the hold, not the code)', rdy, dn.group(1) if dn else None, sl.groups() if sl else None, rec_end(rt)[:120], ends, rc))
+def sx41kr(name, refuse):   # 8q HS3.3e2f: the steps 2 s apart; his T2 half a second after the decoy's step 1, inside its gap before step 2's send
+    pl = sx966_plain(); w = World(name); st = {}
+    def t1(h, ms_): st['s1'] = sx25f_step1(w, h)
+    env = dk_env(w); env['MT_BLOCK_TEST_STEP_GAP_MS'] = '2000'
+    if refuse: env['MT_BLOCK_TEST_DFIN_REFUSE'] = '1'
+    ev, tx, rc, rdy = sx25fg_run(w, 'h', env, True, on_t1=t1); w.stop(); lt, rt, nd = dk_read(w)
+    fi = re.search(r'D_FINISHING at block 1, step (\d+) ', lt); cut = re.search(r"the swap's times: its wait cut (\d+) ms after his op", lt)
+    rf = re.search(r'D_FINISHING refused at block 1, step (\d+): MT_BLOCK_TEST_DFIN_REFUSE=1 \(a test switch\)', lt)
+    hl = re.search(r"HOLD: block \d+'s member [^\n]*a step message of 8 rows or fewer of the step in flight \(step (\d+)\)[^\n]*W-I1", lt)
+    an = re.findall(r'^answer (\d+): (\w+) after (\d+) words, in his pause (\d+)', rt, re.M)
+    lost = [x for x in ('a member lost', 'is gone (its connection closed)', 'missed its deadline', 'a stall at his op') if x in lt + rt]
+    bad = [x for x in ('DECOY', 'D_FINISHING') if x in his_lines(tx)]
+    base = bool(rdy and st.get('s1') and not lost and ev == pl[0] and pl[3] and rc == 0 and nd == 1 and not bad)
+    if refuse: prem = bool(rf); ok = base and bool(rf and hl and hl.group(1) == rf.group(1) and not fi and an and an[0][1] == 'stopped')
+    else: prem = bool(cut and int(cut.group(1)) >= 300); ok = base and bool(fi and prem)
+    result(name, ok, 'the premise (his turn 2 inside the decoy\'s gap before its step\'s send) %s; ready %s; D_FINISHING %s; its wait cut %s ms after his op; refused %s; the HOLD line %s; its answers %s; losses or stalls %s; his events %s the plain run\'s (%d and %d); in his log %s; exit %s' % (
+        'held' if prem else 'NOT MET (tune the frame, not the code)', rdy, fi.groups() if fi else None, cut.group(1) if cut else None, rf.groups() if rf else None, hl.groups() if hl else None, an[:3], lost,
+        'EQUAL to' if ev == pl[0] else 'UNLIKE', len(ev), len(pl[0]), bad, rc))
+def case_sx41k(): sx41kr('SX41k', False)   # D_FINISHING entered after the send: no member lost (v2.235 passes it too: it pins the round's reading)
+def case_sx41r(): sx41kr('SX41r', True)    # D_FINISHING refused: the step in flight's message marked at the I/O thread's look and written (W-I1)
 def offer_put(p, why=None, stop_now=False, seq=1):   # round 779: the owner's offer file (member-offer-spec 12's form), written whole then renamed
     o = {'v': 1, 'seq': seq, 'stop_now': stop_now}
     if why is not None: o['stop_why'] = why
@@ -1787,7 +1856,8 @@ CASES = [('SX6a', case_sx6a), ('SX6b', case_sx6b), ('SX6c', case_sx6c), ('SX6d',
          ('SX41l', case_sx41l),   # round 885
          ('SX18c', lambda: case_sx18cd('SX18c', '1', 'the room')), ('SX18d', lambda: case_sx18cd('SX18d', '2', 'the lock')), ('SX41g', case_sx41g), ('SX41m', case_sx41m), ('SX41n', case_sx41n),   # round 886
          ('SX41h', case_sx41h), ('SX41h-b', case_sx41h_base), ('SX41i', case_sx41i), ('SX41j', case_sx41j), ('SX41o', case_sx41o), ('SX41p', case_sx41p), ('SX41q', case_sx41q),
-         ('SX46h', case_sx46h), ('SX18e', case_sx18e), ('SX13a', case_sx13a)]   # round 917
+         ('SX46h', case_sx46h), ('SX18e', case_sx18e), ('SX13a', case_sx13a),   # round 917
+         ('SX48a', case_sx48a), ('SX48b', case_sx48b), ('SX49', case_sx49), ('SX41k', case_sx41k), ('SX41r', case_sx41r)]   # round 966 (written, not run)
 log('test_exams.py (round 673): %s, %s' % (ARGS.exe, time.strftime('%Y-%m-%d %H:%M:%S')))
 for name, fn in CASES:
     if not want(name): continue

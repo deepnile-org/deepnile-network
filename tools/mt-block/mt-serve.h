@@ -575,6 +575,7 @@ struct Serve {
     std::atomic<int> st{ NEW };
     std::atomic<bool> stop_req{ false }, stop_any{ false }, closing{ false }, gone{ false };
     std::atomic<double> t_op{ -1.0 };                 // round 849 (block-layer-spec 8q, HS3.3e2a): his last op's moment (a turn, a continue queued), now_ms; -1 before any
+    std::atomic<bool> op_held{ false };              // round 966 (block-layer-spec 8q, HS3.3e2e (3)): his op taken from the queue and held while a decoy's slot runs first: read as queued (turn_waiting), a second op refused
     std::atomic<unsigned> dr_set{ 0 }, dr_clr{ 0 };   // round 832 (block-layer-spec 8q, HS3.3d1 (3), (c)): his ops queued (a turn, a continue) and cleared: the stop flag is their difference
     std::atomic<void (*)()> wake_fn{ nullptr };      // run_head's: its condition variable notified (a stop or a close seen)
     std::mutex out_mu; FILE * out = nullptr; bool broken = false;
@@ -622,13 +623,15 @@ struct Serve {
         if (op->s == "turn") {
             Turn t; std::string f; const char * no = turn_check(j, t, f); if (no) { refused("turn", no, f.c_str()); return; }
             if (s == NEW || s == STREAMING || s == CLOSED) { refused("turn", "wrong_state"); return; }
-            std::unique_lock<std::mutex> g(mu); for (auto & e : q) if (e.first == 2 || e.first == 3) { refused("turn", "wrong_state"); return; }   // round 401: one op waits
+            std::unique_lock<std::mutex> g(mu); if (op_held.load()) { refused("turn", "wrong_state"); return; }   // round 966: one op waits, the held one too
+            for (auto & e : q) if (e.first == 2 || e.first == 3) { refused("turn", "wrong_state"); return; }   // round 401: one op waits
             t_op = now_ms(); dr_set++; q.push_back({ 2, j }); cv.notify_all(); g.unlock(); if (auto w = wake_fn.load()) w(); return;   // round 770 (block-layer-spec 8q, HS3.3c2's D_FINISHING (1)): the head's waits woken (a decoy's step wait cut at once)
         }
         if (op->s == "continue") {   // round 401 (7z, AT-R1): the answer that ended stopped goes on
             Turn t; std::string f; const char * no = cont_check(j, t, f); if (no) { refused("continue", no, f.c_str()); return; }
             if (!cont_ok(s, last_stopped.load(), resume_stopped.load())) { refused("continue", "wrong_state"); return; }   // round 954 (7z, HS-O5): or in READY after a marked resume
-            std::unique_lock<std::mutex> g(mu); for (auto & e : q) if (e.first == 2 || e.first == 3) { refused("continue", "wrong_state"); return; }
+            std::unique_lock<std::mutex> g(mu); if (op_held.load()) { refused("continue", "wrong_state"); return; }   // round 966: as a turn
+            for (auto & e : q) if (e.first == 2 || e.first == 3) { refused("continue", "wrong_state"); return; }
             t_op = now_ms(); dr_set++; q.push_back({ 3, j }); cv.notify_all(); g.unlock(); if (auto w = wake_fn.load()) w(); return;   // round 770: as a turn
         }
         if (op->s == "stop") {
@@ -679,7 +682,7 @@ struct Serve {
     }
     bool dr_flag() const { return dr_set.load() != dr_clr.load(); }   // round 832 (8q HS3.3d1 (c)): set from his op's queueing until his end
     void dr_clear() { std::lock_guard<std::mutex> g(mu); unsigned w = 0; for (auto & e : q) if (e.first == 2 || e.first == 3) w++; dr_clr = dr_set.load() - w; }   // an op still queued keeps it set
-    bool turn_waiting() { std::lock_guard<std::mutex> g(mu); if (closing.load()) return true; for (auto & e : q) if (e.first == 2 || e.first == 3) return true; return false; }   // round 673 (block-layer-spec 8p): his next op came (T_PARK's wait ends)
+    bool turn_waiting() { std::lock_guard<std::mutex> g(mu); if (closing.load() || op_held.load()) return true; for (auto & e : q) if (e.first == 2 || e.first == 3) return true; return false; }   // round 673 (block-layer-spec 8p): his next op came (T_PARK's wait ends)
     void ready(const std::string & ver, int used0, int lim) { limit = lim; used = used0; resume_stopped = open.stopped; st = READY; emit(ev_ready(ver, used0, lim)); }   // round 954 (7z, HS-O5): the mark before the state
     void card(int ngl, int card_mb, int ram_mb, int more_mb = -1) { emit(ev_card(ngl, card_mb, ram_mb, more_mb)); }   // round 842: more_mb (MORE-I1)   // round 407 (7z, HS-I20): once, in LOADING, before ready
     void want(const std::vector<WantBlock> & b) { emit(ev_want(b)); }   // round 450 (7z, HS-I26): once, with choose, in LOADING, before card
