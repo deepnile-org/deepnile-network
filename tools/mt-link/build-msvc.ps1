@@ -12,7 +12,10 @@
 # Round 529 (update-trust-spec 3c3's CK-4, 3d): -ReleaseKeys FILE (the ceremony's public\release-keys.txt, 1 to 16 lines of 64 lower-case
 # hex) compiled in as MT_RELEASE_KEYS_BUILTIN, build-block.ps1's form; without it the list is empty (a statement only from the switch or
 # the file, as every lab build). The real keys only on release day.
-param([Parameter(Mandatory = $true)][string]$Name, [switch]$Repro, [string]$ReleaseKeys = '')
+# -NoPay (round 960 / L3): the path to the ledger of credits left out (/DMT_NO_PAY), as a tree with no tools\ledger builds
+# by itself (the published tree has none: mt-node.cpp includes ..\ledger\dn-econ.h only when that file is there).
+# -OutDir DIR: the binary into DIR instead of out (a scratch build, to read its selftest before a name is taken).
+param([Parameter(Mandatory = $true)][string]$Name, [switch]$Repro, [string]$ReleaseKeys = '', [switch]$NoPay, [string]$OutDir = '')
 $ErrorActionPreference = 'Stop'
 $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
 $dump = cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul 2>&1 && set"
@@ -35,6 +38,8 @@ if ($LASTEXITCODE -ne 0) { Pop-Location; "C sources: build exit $LASTEXITCODE"; 
 $objs = Get-ChildItem "$O\*.obj" | Where-Object { $_.Name -ne 'mt-node.obj' } | ForEach-Object { $_.FullName }
 if ($Repro) { $objs = $objs | Sort-Object }   # (the link order fixed by name, whatever the folder's listing gives)
 $exe = Join-Path $H "out\mt-node-$Name.exe"
+if ($OutDir) { New-Item -ItemType Directory -Force $OutDir | Out-Null; $exe = Join-Path $OutDir "mt-node-$Name.exe" }   # round 960: a scratch build
+if ($NoPay) { $rc += @('/DMT_NO_PAY'); 'mt-node: the path to the ledger of credits is left out (-NoPay)' }
 cl /nologo /O2 /MT /EHsc /std:c++17 /W3 /bigobj /D_CRT_SECURE_NO_WARNINGS /D_WINSOCK_DEPRECATED_NO_WARNINGS /DNOMINMAX @rc /I "$H" /I "$H\zstd\lib" "$H\mt-node.cpp" $objs /Fe:$exe /link ws2_32.lib winmm.lib /MANIFEST:EMBED "/MANIFESTINPUT:$H\utf8.manifest" /MANIFESTUAC:NO @rl | Where-Object { $_ -match "warning|error" } | Select-Object -First 40
 "build exit $LASTEXITCODE"
 Pop-Location

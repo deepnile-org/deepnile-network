@@ -474,6 +474,16 @@
 //       CPACE-X25519-SHA512 of draft-irtf-cfrg-cpace-21, on Monocypher's X25519 and Elligator map and dn-sign.h's SHA-512)
 //       included; its PK0 (the draft's A.1 and B.1 vectors byte for byte) a NEW selftest line. Nothing calls it yet: no new
 //       message, no wire change
+// v9.8s (round 960 / L3; docs\economy-protocol-spec.md 15): the path to the ledger of credits. A node given a signers file
+// (--pay-signers) asks the ledger about its owner's payee at its start, every 6 hours and on demand, checks the answer
+// against that file's signers and threshold, keeps the newest root (an older one is refused), registers the payee (the home
+// alone), signs a transfer with the owner key inside the home's node and carries it until its fate is known, and reads the
+// history's pages. It reaches an intake through a link partner that forwards: two new directory datagrams, PAY_FWD 0x71 and
+// PAY_FWDA 0x72 (v9.8r drops them as unknown); --pay-forward makes this node such a forwarder, for intakes of its own
+// signers file alone. `dir pay status | ask | address | send | sends | history`; the event `pay`. A LAB SHORTCUT, named:
+// --pay-intake-direct ADDRESS,KEY (the node dials the intake itself; never the design). The whole path is left out of a
+// build with MT_NO_PAY or with no ../ledger/dn-econ.h beside the tree (the published tree has none): `dir pay` then
+// answers "not in this build" and the two datagrams stay unknown. Built, the self check alone ran.
 // v9.8r (round 959; docs\directory-spec.md 3b.12; link-pake-spec 9's invite link): a friendship from an invite. The invite is
 //       link-pairing-spec 2's: the inviting home's link key, 32 random bytes and its end (24 hours), 75 bytes with a check, as the
 //       letter k and 120 base32 characters. `dir friend invite-new NAME` makes one (kept in D\owner\invite until spent, cancelled
@@ -644,6 +654,12 @@ static bool would_block(int e) { return e == EAGAIN || e == EWOULDBLOCK || e == 
 #include "../crypto/dn-sign.h"   // v9.3i (round 308, plan 08.3): SHA-512 and Ed25519, the one copy mt-block and mt-card use too
 #else
 #include "dn-sign.h"   // (the Mac's flat package carries it beside mt-node.cpp)
+#endif
+// v9.8s (round 960 / L3; economy-protocol-spec 15): the path to the ledger of credits. Its bytes are one header's, which
+// is not in the published tree: without that file, or with MT_NO_PAY, the whole path is left out of the build
+#if !defined(MT_NO_PAY) && __has_include("../ledger/dn-econ.h")
+#include "../ledger/dn-econ.h"
+#define MT_PAY 1
 #endif
 #if __has_include("../mt-block/mt-minver.h")
 #include "../mt-block/mt-minver.h"   // v9.3f (link-security-spec 9c): the network's minimum-version statement, the block layer's own code
@@ -1081,7 +1097,7 @@ static bool os_random(uint8_t * p, size_t n) { while (n > 0) { const size_t k = 
 // secret; signed cards come with the directory)
 static bool v7 = false; static uint8_t my_sk[32], my_pk[32]; static std::map<std::string, std::string> peer_pk;   // role -> 32 bytes
 static const char V7_PROLOGUE[] = "MTL3 lab";
-static const char * const MT_NODE_VERSION = "mt-node v9.8r";   // v9.0: the one version string (the start line and the selftest)
+static const char * const MT_NODE_VERSION = "mt-node v9.8s";   // v9.0: the one version string (the start line and the selftest)
 static uint64_t own_echo = 0;   // v9.3l (link-security-spec 8b, SEC-I1): our own broadcast come back, dropped before any check
 static uint64_t v7_hs_ok = 0, v7_hs_bad = 0, v7_drops = 0, v7_plain_refused = 0, v7_replays = 0, v7_stale = 0, v7_glare = 0;   // v8.0: sealed packets of an old session number, dropped; v8.1: crossing first messages left unanswered
 // v8.8 (docs\link-security-spec.md 9a): WireGuard's cookie under load. First messages 'J' carry mac1 (keyed with the
@@ -7722,6 +7738,413 @@ static std::string dir_own_load() {   // at the start: "" or why the start is re
     rec_load();   // v9.8o (3b.11): the owner's change of recovery words, where it was
     return "";
 }
+#ifdef MT_PAY
+// ---- v9.8s (round 960 / L3; economy-protocol-spec 15): the path between this node and the ledger of credits. The bytes
+// (the sealed question and its answer, the statements, the two leaves, the root, a history page, the intake's answer to
+// a statement) are dn-econ.h's; here are the node's rules: when it asks, what it takes, what it keeps, how the bytes travel.
+// Off without --pay-signers. No key and no address of a ledger is built in (ECO-I59).
+// THE LAB SHORTCUT, NAMED (the spec's section 13): --pay-intake-direct ADDRESS,KEY makes this node dial the intake itself,
+// which then sees this device's address beside its owner key; the design is the forwarder below, never this.
+enum : uint8_t { PAY_FWD = 0x71, PAY_FWDA = 0x72 };   // the directory's datagrams (user 1): type | 8 zero bytes | body (v9.8r drops them as unknown)
+static const size_t PAY_SEALED_MAX = 1024, PAY_PART_B = 1100, PAY_PARTS_MAX = 16, PAY_SENDS_MAX = 32, PAY_WAITING_MAX = 8, PAY_ANCHORS_MAX = 256, PAY_FW_MAX = 8;
+static const double PAY_WATCH_S = 21600, PAY_RETRY_S = 60, PAY_RETRY_MAX_S = 3600, PAY_FIRST_S = 5, PAY_ALL_S = 10, PAY_SEND_GAP_S = 20, PAY_SEND_GAP_MAX_S = 300, PAY_REG_S = 3600, PAY_ASK_GAP_S = 5;
+static std::string pay_signers_file, pay_direct_arg, pay_direct_key, pay_direct_addr; static bool pay_on = false, pay_fwd_on = false, pay_direct = false;
+static dnecon::Rules pay_rules; static std::map<std::string, std::string> pay_addr;   // the signers file: the names, the threshold, the signers; an intake's address by its key (a forwarder's use)
+// test switches (named; read only with MTL_TEST): the clock the statements and the questions carry, moved by that many seconds
+// (the tests cannot wait a day for the next epoch); a transfer's life at this node; the first question's delay; the 6 hours;
+// a forwarder that changes one byte of every answer it carries (the lying forwarder of PY4)
+static long long pay_clock_test = 0; static bool pay_clock_set = false;   // (`dir pay test-clock N`, under MTL_TEST alone: the same switch moved while the node runs)
+static long long pay_clock_add() { if (pay_clock_set) return pay_clock_test; static const long long v = tc_env("MTL_TEST_PAY_CLOCK_ADD") ? atoll(getenv("MTL_TEST_PAY_CLOCK_ADD")) : 0; return v; }
+static uint64_t pay_now() { return (uint64_t) ((long long) dir_unix_s() + pay_clock_add()); }
+static uint64_t pay_life_s() { static const long long v = tc_env("MTL_TEST_PAY_LIFE_S") ? atoll(getenv("MTL_TEST_PAY_LIFE_S")) : 0; return v >= 1 ? (uint64_t) v : dnecon::SEND_LIFE_S; }
+static double pay_start_s() { static const double v = tc_env("MTL_TEST_PAY_START_S") ? atof(getenv("MTL_TEST_PAY_START_S")) : -1; return v; }
+static double pay_watch_s() { static const double v = tc_env("MTL_TEST_PAY_WATCH_S") && atof(getenv("MTL_TEST_PAY_WATCH_S")) >= 1 ? atof(getenv("MTL_TEST_PAY_WATCH_S")) : PAY_WATCH_S; return v; }
+static bool pay_fwd_flip() { static const bool v = tc_env("MTL_TEST_PAY_FWD_FLIP"); return v; }
+static dnecon::Key pay_key(const mtid::DevKey & k) { dnecon::Key o; memcpy(o.sk, k.sk, 64); memcpy(o.pk, k.pk, 32); return o; }
+static std::string pay_rand(size_t n) { std::string b(n, '\0'); if (!os_random((uint8_t *) &b[0], n)) b.clear(); return b; }
+static std::vector<std::string> pay_words(const std::string & l) { std::vector<std::string> w; size_t i = 0; while (i < l.size()) { size_t j = l.find_first_of(" \r\n", i); if (j == std::string::npos) j = l.size(); if (j > i) w.push_back(l.substr(i, j - i)); i = j + 1; } return w; }
+static bool pay_num(const std::string & x, uint64_t & v) { if (x.empty() || x.size() > 19) return false; for (char ch : x) if (ch < '0' || ch > '9') return false; v = strtoull(x.c_str(), nullptr, 10); return std::to_string(v) == x; }
+static std::string pay_u(uint64_t v) { return std::to_string((unsigned long long) v); }
+
+// ---- the two datagrams' bodies (pure)
+static std::string pay_fwd_make(const std::string & rid8, const std::string & intake32, const std::string & sealed) { return rid8 + intake32 + sealed; }
+static bool pay_fwd_read(const std::string & body, std::string & rid8, std::string & intake32, std::string & sealed) {
+    if (body.size() < 40 + dnecon::IK_REQ_MIN || body.size() > 40 + PAY_SEALED_MAX) return false; rid8 = body.substr(0, 8); intake32 = body.substr(8, 32); sealed = body.substr(40); return true;
+}
+static std::string pay_fwda_make(const std::string & rid8, uint8_t status, uint8_t part, uint8_t parts, const std::string & bytes) { std::string b = rid8; b.push_back((char) status); b.push_back((char) part); b.push_back((char) parts); return b + bytes; }
+static bool pay_fwda_read(const std::string & body, std::string & rid8, uint8_t & status, uint8_t & part, uint8_t & parts, std::string & bytes) {
+    if (body.size() < 11 || body.size() > 11 + PAY_PART_B) return false; rid8 = body.substr(0, 8); status = (uint8_t) body[8]; part = (uint8_t) body[9]; parts = (uint8_t) body[10]; bytes = body.substr(11);
+    if (status > 3 || parts < 1 || parts > PAY_PARTS_MAX || part >= parts) return false; if (status != 0) return bytes.empty() && parts == 1; return !bytes.empty();
+}
+// an intake's whole answer cut into parts; empty: more than 16 parts
+static std::vector<std::string> pay_parts(const std::string & rid8, const std::string & answer) {
+    std::vector<std::string> v; const size_t n = (answer.size() + PAY_PART_B - 1) / PAY_PART_B; if (n < 1 || n > PAY_PARTS_MAX) return v;
+    for (size_t i = 0; i < n; i++) v.push_back(pay_fwda_make(rid8, 0, (uint8_t) i, (uint8_t) n, answer.substr(i * PAY_PART_B, PAY_PART_B))); return v;
+}
+
+// ---- what the node holds of its owner's payee: the newest root and the two leaves it proved (D\pay\state)
+struct PaySt { bool any = false, have = false; uint32_t epoch = 0; std::string root_hash, owner, ownrec; dnecon::StateLeaf s; dnecon::CreditsLeaf c; uint8_t f_credits = dnecon::FORMAT_CREDITS_LEAF; uint64_t proven_at = 0; };
+static std::string pay_st_line(const PaySt & st) {
+    return "1 " + dir_hexs(st.owner) + " " + pay_u(st.epoch) + " " + dir_hexs(st.root_hash) + " " + (st.have ? "1" : "2") + " " + pay_u(st.proven_at) + " " + pay_u(st.f_credits) + " "
+        + (st.have ? dir_hexs(dnecon::state_leaf(st.s)) + " " + dir_hexs(dnecon::credits_leaf(st.c, st.f_credits)) : std::string("- -")) + " " + (st.ownrec.empty() ? std::string("-") : dir_hexs(st.ownrec)) + "\n";
+}
+static bool pay_st_read(const std::string & line, PaySt & out) {
+    out = PaySt(); const std::vector<std::string> w = pay_words(line); uint64_t e = 0, pa = 0, fc = 0; PaySt st;
+    if (w.size() != 10 || w[0] != "1" || !dnecon::unhex(w[1], st.owner) || st.owner.size() != 32 || !pay_num(w[2], e) || e > 0xffffffffull || !dnecon::unhex(w[3], st.root_hash) || st.root_hash.size() != 32 || (w[4] != "1" && w[4] != "2") || !pay_num(w[5], pa) || !pay_num(w[6], fc) || fc < 1 || fc > 255) return false;
+    st.any = true; st.have = w[4] == "1"; st.epoch = (uint32_t) e; st.proven_at = pa; st.f_credits = (uint8_t) fc;
+    if (st.have) { std::string a, b; if (!dnecon::unhex(w[7], a) || !dnecon::unhex(w[8], b) || !dnecon::state_leaf_read(a, st.s).empty() || !dnecon::credits_leaf_read(b, st.c, st.f_credits).empty() || st.s.payee != st.c.payee) return false; } else if (w[7] != "-" || w[8] != "-") return false;
+    if (w[9] != "-") { std::string ow, rk; if (!dnecon::unhex(w[9], st.ownrec) || !dnecon::ownrec_check(st.ownrec, ow, rk).empty()) return false; }
+    out = st; return true;
+}
+// ECO-I55 (pure): may an answer that checked be taken over what is held. 0 yes; 1 an older root; 2 another root of the
+// epoch held; 3 another payee than the one this owner key was shown
+static int pay_judge(const PaySt & held, const std::string & owner, const dnecon::PayA & a, const std::string & root_hash) {
+    if (!held.any || held.owner != owner) return 0; if (a.root.epoch < held.epoch) return 1; if (a.root.epoch == held.epoch && root_hash != held.root_hash) return 2;
+    if (held.have && a.status == 1 && a.s.payee != held.s.payee) return 3; return 0;
+}
+static std::string pay_root_hash(const dnecon::Root & r) { return dnecon::blake(dnecon::root_body(r)); }
+static int pay_hold(const PaySt & st) { return st.have ? dnecon::send_hold(st.s, st.c) : 0; }   // 14.5: 14 held, 13 a move pending, 0 none (the owner's decision, 9 Dec 2026)
+static std::string pay_address(const PaySt & st, const dnecon::Net & net) {   // 14.1: from the payee's birth OWNREC; before any proof, a home whose owner key is its first knows it by itself
+    std::string ow, rk; if (st.have && !st.ownrec.empty() && dnecon::ownrec_check(st.ownrec, ow, rk).empty()) return dnecon::address_of(net, ow);
+    if (dir_owner_ok) { const std::string me((const char *) dir_owner.pk, 32); for (auto & x : dir_succeeds) if (x.size() == mtcard::SUCCEED_B && x.compare(37, 32, me) == 0) return std::string(); return dnecon::address_of(net, me); }
+    return std::string();
+}
+
+// ---- the node's state
+struct PaySend { std::string bytes; int state = 0, code = 0; uint32_t back_epoch = 0; };   // state: 0 waiting, 1 registered, 2 applied, 3 dropped, 4 refused, 5 dead
+static const char * pay_send_word(int st) { static const char * const w[6] = { "waiting", "registered", "applied", "dropped", "refused", "dead" }; return st >= 0 && st <= 5 ? w[st] : "?"; }
+struct PayOp { int kind = 0; std::string stmt, sealed, eph_sk, intake; double next = 0, gap = PAY_SEND_GAP_S; };   // a statement on its way: 1 PAYREG, 2 SUCCEED, 3 SEND, 4 RECNEW
+struct PayPage { bool have = false; uint32_t before = 0, first = 0, total = 0, epoch = 0; uint8_t limit = 0; std::vector<dnecon::Entry> e; };
+struct PayX {   // the one exchange in flight
+    bool on = false, direct = false; int what = 0;   // what: 0 the question, 1 the statement pay_ops[0]
+    std::string rid, intake, sealed; Session * sess = nullptr; std::set<Session *> tried; double t0 = 0; uint64_t job = 0; uint8_t nparts = 0; std::map<uint8_t, std::string> parts;
+};
+static PaySt pay_st; static std::string pay_payee; static std::vector<PaySend> pay_sends; static std::deque<PayOp> pay_ops; static PayX pay_x; static PayPage pay_page;
+static std::map<uint32_t, std::string> pay_anchors;   // 14.6: h(index) held from the pages above, for the page below
+static bool pay_q_on = false, pay_q_user = false, pay_q_want = false, pay_succ_refused = false; static std::string pay_q_nonce, pay_q_reply_sk; static uint32_t pay_q_hb = 0, pay_want_hb = 0; static uint8_t pay_q_hl = 0, pay_want_hl = 0;
+static double pay_t_next = -1, pay_t_retry = PAY_RETRY_S, pay_t_asked_user = -1e18, pay_t_reg = -1e18, pay_t_recnew = -1e18, pay_t_tick = 0; static uint64_t pay_asked_at = 0; static const char * pay_path = "none";
+static Session * pay_last_fwd = nullptr; static size_t pay_sig_ix = 0; static uint64_t pay_job_seq = 0;
+static uint64_t pay_n_q = 0, pay_n_a = 0, pay_n_stale = 0, pay_n_fwd = 0, pay_n_fwd_no = 0;
+static void pay_ev(const std::string & what, const std::string & more = std::string()) { ev_emit("\"ev\":\"pay\",\"what\":\"" + what + "\"" + more); }   // (no key, no address, no amount: EV-I2)
+static void pay_save() {
+    if (dir_d.empty()) return; dir_mkdir(dir_d + "/pay");
+    dir_write(dir_d + "/pay/state", pay_st.any ? pay_st_line(pay_st) : std::string(), true);
+    std::string s; for (auto & x : pay_sends) s += dir_hexs(x.bytes) + " " + pay_u((uint64_t) x.state) + " " + pay_u((uint64_t) x.code) + " " + pay_u(x.back_epoch) + "\n"; dir_write(dir_d + "/pay/sends", s, true);
+}
+static void pay_send_ev(const PaySend & x) { pay_ev("send", ",\"id\":\"" + dir_hexs(dnecon::send_id(x.bytes)).substr(0, 16) + "\",\"state\":\"" + pay_send_word(x.state) + "\",\"code\":" + std::to_string(x.code)); }
+static void pay_send_set(PaySend & x, int state, int code) { if (x.state == state && x.code == code) return; x.state = state; x.code = code; pay_save(); pay_send_ev(x); tlog("PAY: a transfer is %s%s (economy-protocol-spec 15.5)\n", pay_send_word(state), code ? (" (refusal " + std::to_string(code) + ")").c_str() : ""); fflush(stdout); }
+static std::string pay_intake_now() { return pay_direct ? pay_direct_key : pay_rules.signers[pay_sig_ix % pay_rules.signers.size()].intake; }
+static std::string pay_signer_of(const std::string & intake) { for (auto & g : pay_rules.signers) if (g.intake == intake) return g.key; return std::string(); }
+
+// ---- the worker: the one place a TCP connection to an intake is made (a forwarder's leg, or the lab's direct shortcut)
+struct PayJob { uint64_t id = 0; sockaddr_in to{}; std::string req, resp; bool ok = false; };
+static std::atomic_flag pay_lk = ATOMIC_FLAG_INIT; static std::deque<PayJob> pay_jobs, pay_done; static bool pay_worker_on = false;   // (the three under the lock)
+static void pay_lock() { while (pay_lk.test_and_set(std::memory_order_acquire)) { } }
+static void pay_unlock() { pay_lk.clear(std::memory_order_release); }
+static bool pay_tcp(const sockaddr_in & to, const std::string & req, std::string & resp) {   // one exchange of 15.3: 5 s to connect and send, 10 s in all
+    resp.clear(); const SOCKET k = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP); if (k == INVALID_SOCKET) return false; set_nonblock(k);
+    connect(k, (const sockaddr *) &to, sizeof to); const double t0 = now(); size_t off = 0; bool ok = false;
+    auto wait = [&](bool wr, double until) { const double left = until - now(); if (left <= 0) return false; fd_set f; FD_ZERO(&f); FD_SET(k, &f); timeval tv; tv.tv_sec = (long) left; tv.tv_usec = (long) ((left - (double) (long) left) * 1e6); return select((int) k + 1, wr ? nullptr : &f, wr ? &f : nullptr, nullptr, &tv) > 0; };
+#ifdef MSG_NOSIGNAL
+    const int fl = MSG_NOSIGNAL;
+#else
+    const int fl = 0;
+#endif
+    while (off < req.size()) { if (!wait(true, t0 + 5)) break; const int n = (int) send(k, req.data() + off, (int) (req.size() - off), fl); if (n <= 0) break; off += (size_t) n; }
+    while (off == req.size()) { if (!wait(false, t0 + 10)) break; char b[4096]; const int n = (int) recv(k, b, sizeof b, 0); if (n <= 0) break; resp.append(b, (size_t) n);
+        uint8_t st = 0; std::string by; const int r = dnecon::ik_answer_read(resp, st, by); if (r == 1) { ok = true; break; } if (r < 0) break; }
+    CLOSESOCK(k); return ok;
+}
+static void pay_worker_run() { for (;;) { PayJob j; pay_lock(); if (pay_jobs.empty()) { pay_worker_on = false; pay_unlock(); return; } j = pay_jobs.front(); pay_jobs.pop_front(); pay_unlock(); j.ok = pay_tcp(j.to, j.req, j.resp); j.req.clear(); pay_lock(); pay_done.push_back(j); pay_unlock(); } }
+static bool pay_job_put(uint64_t id, const std::string & addr, const std::string & req) {
+    PayJob j; j.id = id; j.req = req; if (!dnecon::hostport_form(addr) || !parse_hostport(addr, j.to)) return false;
+    pay_lock(); const bool room = pay_jobs.size() < 16; bool start = false; if (room) { pay_jobs.push_back(j); if (!pay_worker_on) { pay_worker_on = true; start = true; } } pay_unlock();
+    if (start) mt_detach(pay_worker_run); return room;
+}
+
+// ---- a forwarder (--pay-forward; 15.2): sealed bytes between a link partner and an intake of ITS OWN signers file (ECO-I57)
+struct PayFw { Session * s = nullptr; std::string rid; }; static std::map<uint64_t, PayFw> pay_fw; static std::map<std::string, std::pair<double, double>> pay_fw_rate;   // by the job; a partner's tokens and when they were counted
+static bool pay_sess_alive(const Session * s) { for (auto & sp : sessions) if (sp.get() == s) return sp->up && !sp->dc_closing; return false; }
+static bool pay_fw_token(const std::string & who, double t) {   // one request in 2 seconds a partner, 5 at once after a quiet time
+    if (pay_fw_rate.size() > 1024 && !pay_fw_rate.count(who)) pay_fw_rate.clear(); auto it = pay_fw_rate.find(who); if (it == pay_fw_rate.end()) { pay_fw_rate[who] = { 4.0, t }; return true; }
+    it->second.first = std::min(5.0, it->second.first + (t - it->second.second) * 0.5); it->second.second = t; if (it->second.first < 1.0) return false; it->second.first -= 1.0; return true;
+}
+static void pay_fwd_in(Session & s, const std::string & body) {
+    std::string rid, intake, sealed; if (!pay_fwd_read(body, rid, intake, sealed)) return;
+    auto say = [&](uint8_t st) { dir_own_send(s, PAY_FWDA, pay_fwda_make(rid, st, 0, 1, std::string())); if (st) pay_n_fwd_no++; };
+    auto a = pay_addr.find(intake); if (!pay_on || !pay_fwd_on || a == pay_addr.end()) { say(1); return; }   // not a forwarder, or not for that intake: nothing a partner names is ever dialled
+    const std::string who = s.dk && s.dc_dev.size() == 32 ? s.dc_dev : dc_link_of(s);
+    if (!pay_fw_token(who, now()) || pay_fw.size() >= PAY_FW_MAX) { say(3); return; }
+    const uint64_t id = ++pay_job_seq; if (!pay_job_put(id, a->second, dnecon::ik_request(sealed))) { say(3); return; }
+    PayFw f; f.s = &s; f.rid = rid; pay_fw[id] = f; pay_n_fwd++;
+}
+static void pay_fw_done(const PayJob & j) {   // the intake's whole answer back to the partner, in parts; nothing of it is kept
+    auto it = pay_fw.find(j.id); if (it == pay_fw.end()) return; const PayFw f = it->second; pay_fw.erase(it); if (!pay_sess_alive(f.s)) return; Session & s = *f.s;
+    std::string resp = j.resp; if (j.ok && pay_fwd_flip() && resp.size() > 20) resp[resp.size() / 2] ^= 1;   // (a test switch: the lying forwarder)
+    const std::vector<std::string> v = j.ok ? pay_parts(f.rid, resp) : std::vector<std::string>();
+    if (v.empty()) { dir_own_send(s, PAY_FWDA, pay_fwda_make(f.rid, 2, 0, 1, std::string())); return; }
+    for (auto & b : v) dir_own_send(s, PAY_FWDA, b);
+}
+
+// ---- the exchange: to an intake through a partner that forwards, or (THE LAB SHORTCUT) by this node itself
+static void pay_x_fail(double t);
+static bool pay_x_try(double t) {   // the next partner not tried yet: the one that forwarded last first; false: none left
+    PayX & x = pay_x; Session * pick = nullptr;
+    for (auto & sp : sessions) { Session * s = sp.get(); if (!s->up || s->keys_only || s->dc_closing || !dc_dgram_ok(*s, 1) || x.tried.count(s)) continue; if (s == pay_last_fwd) { pick = s; break; } if (!pick) pick = s; }
+    if (!pick) return false;
+    x.tried.insert(pick); x.sess = pick; x.rid = pay_rand(8); x.parts.clear(); x.nparts = 0; x.t0 = t; if (x.rid.size() != 8) return false;
+    dir_own_send(*pick, PAY_FWD, pay_fwd_make(x.rid, x.intake, x.sealed)); return true;
+}
+static bool pay_x_start(double t, int what, const std::string & intake, const std::string & sealed) {
+    PayX x; x.on = true; x.what = what; x.intake = intake; x.sealed = sealed; x.t0 = t; x.direct = pay_direct; pay_x = x;
+    if (pay_direct) { pay_x.job = ++pay_job_seq; if (!pay_job_put(pay_x.job, pay_direct_addr, dnecon::ik_request(sealed))) { pay_x_fail(t); return false; } return true; }
+    if (sealed.size() > PAY_SEALED_MAX || !pay_x_try(t)) { pay_x_fail(t); return false; } return true;
+}
+static bool pay_answer_in(const std::string & bytes, double t);   // (below) an answer's bytes for the question in flight: false: they open nothing
+static bool pay_back_in(PayOp & op, const std::string & bytes, double t);
+static void pay_x_next(double t) { if (pay_x.direct || !pay_x_try(t)) pay_x_fail(t); }
+static void pay_x_done(double t, bool ok, const std::string & resp) {   // an intake's whole answer came (15.3's frame), or did not
+    uint8_t st = 0; std::string by; if (!ok || dnecon::ik_answer_read(resp, st, by) != 1) { pay_x_next(t); return; }
+    bool useful = false;
+    if (pay_x.what == 0) { if (st == dnecon::IK_NO_ROOT) { tlog("PAY: the ledger has no root yet (economy-protocol-spec 15.3)\n"); fflush(stdout); pay_x_fail(t); return; } useful = st == dnecon::IK_ANSWER && pay_q_on && pay_answer_in(by, t); }
+    else if (!pay_ops.empty()) useful = st == dnecon::IK_ANSWER && pay_back_in(pay_ops.front(), by, t);
+    if (!useful) { pay_x_next(t); return; }
+    pay_path = pay_x.direct ? "direct" : "forwarder"; if (!pay_x.direct) pay_last_fwd = pay_x.sess; pay_x = PayX();
+}
+static void pay_fwda_in(Session & s, const std::string & body, double t) {
+    std::string rid, bytes; uint8_t st = 0, part = 0, parts = 0; PayX & x = pay_x;
+    if (!x.on || x.direct || &s != x.sess || !pay_fwda_read(body, rid, st, part, parts, bytes) || rid != x.rid) return;
+    if (st != 0) { pay_x_next(t); return; }
+    if (x.nparts == 0) x.nparts = parts; else if (x.nparts != parts) { pay_x_next(t); return; }
+    x.parts[part] = bytes; if (x.parts.size() < x.nparts) return;
+    std::string all; for (auto & kv : x.parts) all += kv.second; pay_x_done(t, true, all);
+}
+static void pay_x_fail(double t) {   // no partner forwarded, or the intake gave nothing of use: the question and the statement come again by their own clocks
+    const int what = pay_x.what; pay_x = PayX(); pay_path = "none";
+    if (what == 0) { pay_q_on = false; pay_q_nonce.clear(); crypto_wipe(pay_q_reply_sk.empty() ? nullptr : &pay_q_reply_sk[0], pay_q_reply_sk.size()); pay_q_reply_sk.clear(); pay_t_next = t + pay_t_retry; pay_t_retry = std::min(PAY_RETRY_MAX_S, pay_t_retry * 2); pay_sig_ix++; }
+    else if (!pay_ops.empty()) { PayOp op = pay_ops.front(); pay_ops.pop_front(); op.next = t + op.gap; op.gap = std::min(PAY_SEND_GAP_MAX_S, op.gap * 2); if (op.kind == 3) pay_ops.push_back(op); }   // (only a transfer is carried again by itself: the others come again from the next answer)
+}
+
+// ---- the question (15.5): at the start, every 6 hours, on demand; one in flight; a new nonce and a new reply key each
+static bool pay_can_ask() { return pay_on && !odv_owner().empty() && dir_key_ok && (dir_owner_ok || dir_my_f13.size() == dnecon::F13_B); }
+static bool pay_waiting_send() { for (auto & x : pay_sends) if (x.state == 0 || x.state == 1) return true; return false; }
+static bool pay_ask(double t, uint32_t hb, uint8_t hl, bool user) {
+    if (!pay_can_ask() || pay_q_on || pay_x.on) return false;
+    if (hl == 0 && pay_waiting_send()) { hb = 0; hl = (uint8_t) dnecon::HIST_PAGE_MAX; }   // a transfer waits for its fate: the newest page comes with the leaf
+    const std::string nonce = pay_rand(16), rsk = pay_rand(32), eph = pay_rand(32); if (nonce.size() != 16 || rsk.size() != 32 || eph.size() != 32) return false;
+    uint8_t rpk[32]; crypto_x25519_public_key(rpk, (const uint8_t *) rsk.data()); const std::string reply((const char *) rpk, 32);
+    const dnecon::Key k = pay_key(dir_owner_ok ? dir_owner : dir_key); const std::string f13 = dir_owner_ok ? std::string() : dir_my_f13;   // the home: the owner key alone; a paired computer: its device key with field 13
+    const std::string q = hl ? dnecon::payq2_make(k, pay_rules.net, f13, nonce, pay_now(), reply, hb, hl) : dnecon::payq_make(k, pay_rules.net, f13, nonce, pay_now(), reply);
+    std::string sealed; const std::string intake = pay_intake_now(); if (!dnecon::seal(intake, q, eph, sealed).empty()) return false;
+    pay_q_on = true; pay_q_user = user; pay_q_nonce = nonce; pay_q_reply_sk = rsk; pay_q_hb = hb; pay_q_hl = hl; pay_asked_at = pay_now(); pay_n_q++;
+    return pay_x_start(t, 0, intake, sealed);
+}
+static void pay_op_put(int kind, const std::string & stmt, double t) { for (auto & o : pay_ops) if (o.kind == kind && o.stmt == stmt) return; if (pay_ops.size() >= 16) return; PayOp o; o.kind = kind; o.stmt = stmt; o.next = t; pay_ops.push_back(o); }
+static void pay_register(double t) {   // the home alone, after an answer that says "no payee" for its owner key: once an hour
+    if (!dir_owner_ok || t - pay_t_reg < PAY_REG_S) return; pay_t_reg = t; const std::string me((const char *) dir_owner.pk, 32);
+    if (!pay_succ_refused) for (auto & x : dir_succeeds) if (x.size() == dnecon::SUCCEED_B && x.compare(37, 32, me) == 0) { pay_op_put(2, x, t); return; }   // this key replaced another: that SUCCEED and no PAYREG (a PAYREG would begin a second payee)
+    if (dir_ownrec_mine.size() != dnecon::OWNREC_B) return;
+    if (pay_payee.size() != 32) { pay_payee = pay_rand(32); if (pay_payee.size() != 32) return; if (!dir_d.empty()) { dir_mkdir(dir_d + "/pay"); dir_write(dir_d + "/pay/payee", dir_hexs(pay_payee) + "\n", true); } }
+    pay_op_put(1, dnecon::payreg_make_kind1(pay_key(dir_owner), pay_rules.net, pay_payee, dir_ownrec_mine, pay_now()), t);
+    tlog("PAY: this owner key has no payee at the ledger yet: its registration goes out (economy-protocol-spec 15.5)\n"); fflush(stdout);
+}
+static void pay_stale(const char * why) { pay_n_stale++; pay_ev("stale"); tlog("PAY: an answer from the ledger refused: %s (economy-protocol-spec 15.5, ECO-I55)\n", why); fflush(stdout); }
+static bool pay_answer_in(const std::string & bytes, double t) {
+    std::string m; if (pay_q_reply_sk.size() != 32 || !dnecon::seal_open(pay_q_reply_sk, bytes, m).empty()) return false;   // it opens nothing: not ours, or changed on the way
+    const std::string nonce = pay_q_nonce; const uint32_t hb = pay_q_hb; const uint8_t hl = pay_q_hl; const bool user = pay_q_user;
+    pay_q_on = false; pay_q_nonce.clear(); crypto_wipe(&pay_q_reply_sk[0], 32); pay_q_reply_sk.clear();   // the nonce and the reply key are forgotten: a second answer opens nothing
+    pay_t_next = t + pay_watch_s() + (double) (rand_index() % 600); pay_t_retry = PAY_RETRY_S; pay_n_a++;
+    dnecon::HistAnchor an; const dnecon::HistAnchor * anp = nullptr; if (hl && hb > 1) { auto it = pay_anchors.find(hb - 1); if (it != pay_anchors.end()) { an.index = hb - 1; an.hash = it->second; anp = &an; } }
+    dnecon::PayA a; const std::string e = dnecon::paya_check(m, nonce, pay_rules.net, dnecon::signer_keys(pay_rules), pay_rules.threshold, a, anp);
+    if (!e.empty()) { pay_stale(e.c_str()); return true; }
+    const std::string owner = odv_owner(), rh = pay_root_hash(a.root); const int j = pay_judge(pay_st, owner, a, rh);
+    if (j) { pay_stale(j == 1 ? "an older root than the newest held" : j == 2 ? "another root of the epoch held" : "another payee than the one held"); return true; }
+    if (a.status == 1 && a.s.owner != owner) { pay_stale("a payee of another owner key"); return true; }
+    const PaySt old = pay_st; PaySt st; st.any = true; st.have = a.status == 1; st.epoch = a.root.epoch; st.root_hash = rh; st.owner = owner; st.f_credits = a.meta.f_credits; st.proven_at = pay_now();
+    if (st.have) { st.s = a.s; st.c = a.c; st.ownrec = a.ownrec; }
+    pay_st = st;
+    if (st.have && dir_owner_ok && pay_payee != st.s.payee) { pay_payee = st.s.payee; if (!dir_d.empty()) { dir_mkdir(dir_d + "/pay"); dir_write(dir_d + "/pay/payee", dir_hexs(pay_payee) + "\n", true); } }   // (the ledger's payee for this owner key stands: a second home with a copied key file adopts it)
+    const bool changed = !old.any || old.owner != owner || old.have != st.have || (st.have && (dnecon::state_leaf(old.s) != dnecon::state_leaf(st.s) || dnecon::credits_leaf(old.c, 2) != dnecon::credits_leaf(st.c, 2)));
+    if (a.has_hist) {
+        if (a.hist_first > 1) { if (pay_anchors.size() >= PAY_ANCHORS_MAX) pay_anchors.clear(); pay_anchors[a.hist_first - 1] = a.hist_prev; }
+        PayPage pg; pg.have = true; pg.before = hb; pg.limit = hl; pg.first = a.hist_first; pg.total = a.c.hist_n; pg.epoch = a.root.epoch; pg.e = a.hist; pay_page = pg;
+    }
+    for (auto & x : pay_sends) {   // each transfer's fate, from the newest page of a root at or after its BACK
+        if (x.state != 0 && x.state != 1 && x.state != 5) continue; const std::string id = dnecon::send_id(x.bytes); bool seen = false, whole = false;
+        if (a.has_hist && hb == 0) { for (auto & en : a.hist) if (en.kind == dnecon::KIND_SENT && en.tail.size() == dnecon::ADDR_B + 32 && en.tail.compare(dnecon::ADDR_B, 32, id) == 0) seen = true;
+            whole = a.hist_first == 1 || (!a.hist.empty() && a.hist.front().time + dnecon::TIME_AHEAD_S < dnecon::get(x.bytes, 81, 8)); }   // the page reaches back past the transfer's own time
+        if (seen) pay_send_set(x, 2, 0); else if (x.state == 1 && whole && st.have && st.epoch >= x.back_epoch) pay_send_set(x, 3, 0);
+    }
+    if (!st.have) pay_register(t);
+    else if (t - pay_t_recnew >= PAY_REG_S && rec_last.size() == mtcard::RECNEW_B) {   // 15.8: the leaf still names the recovery key before the last change of words, and that change was signed by it
+        const std::string held = rec_held_rk(); if (held.size() == 32 && st.s.rec != held && rec_last.compare(5 + 37, 32, held) == 0 && mtcard::recnew_signed(rec_last, st.s.rec)) { pay_t_recnew = t; pay_op_put(4, rec_last, t); }
+    }
+    pay_save(); if (changed) { pay_ev("balance"); tlog("PAY: the ledger's answer of epoch %u taken: %s (economy-protocol-spec 15.5)\n", st.epoch, st.have ? "the payee's leaves proven" : "no payee for this owner key yet"); fflush(stdout); }
+    if (user && a.has_hist) pay_ev("history");
+    return true;
+}
+static bool pay_back_in(PayOp & op, const std::string & bytes, double t) {
+    std::string m; dnecon::Back k; const std::string signer = pay_signer_of(op.intake);
+    if (signer.empty() || op.eph_sk.size() != 32 || !dnecon::seal_open(op.eph_sk, bytes, m).empty() || !dnecon::back_check(m, pay_rules.net, signer, op.sealed, k).empty()) return false;
+    const PayOp done = op; pay_ops.pop_front();
+    if (done.kind == 3) { for (auto & x : pay_sends) if (x.bytes == done.stmt && (x.state == 0 || x.state == 5)) {
+            if (k.taken || k.code == 8) { x.back_epoch = k.taken ? k.epoch : (uint32_t) (pay_now() / 86400); pay_send_set(x, 1, 0); }   // (8: an earlier try of the same bytes was registered: read as registered)
+            else pay_send_set(x, 4, k.code); }
+        pay_t_next = std::min(pay_t_next, t + 5); }   // (a question soon: the next root is what shows it)
+    else if (done.kind == 2 && !k.taken && k.code == 4) { pay_succ_refused = true; pay_t_reg = -1e18; }   // the ledger's state refuses the SUCCEED: the key it replaced was never a payee's: a PAYREG is right
+    tlog("PAY: a statement was %s by the ledger%s (economy-protocol-spec 15.3)\n", k.taken ? "registered" : "refused", k.taken ? "" : (", refusal " + std::to_string(k.code)).c_str()); fflush(stdout);
+    return true;
+}
+static void pay_owner_watch() {   // another owner than the state's (a pairing since, a new owner key): what was held is another payee's
+    const std::string ow = odv_owner(); if (pay_st.any && pay_st.owner != ow) { pay_st = PaySt(); pay_page = PayPage(); pay_anchors.clear(); pay_save(); }
+}
+static void pay_tick(double t) {
+    if (!pay_on) return;
+    for (;;) { PayJob j; pay_lock(); const bool any = !pay_done.empty(); if (any) { j = pay_done.front(); pay_done.pop_front(); } pay_unlock(); if (!any) break;
+        if (pay_x.on && pay_x.direct && j.id == pay_x.job) pay_x_done(t, j.ok, j.resp); else pay_fw_done(j); }
+    if (t - pay_t_tick < 0.25) return; pay_t_tick = t;
+    if (pay_t_next < 0) pay_t_next = t + (pay_start_s() >= 0 ? pay_start_s() : 10.0 + (double) (rand_index() % 20));
+    pay_owner_watch();
+    if (pay_x.on) { PayX & x = pay_x; if (x.direct) { if (t - x.t0 > PAY_ALL_S + 6) pay_x_fail(t); } else if (!pay_sess_alive(x.sess) || (x.parts.empty() && t - x.t0 > PAY_FIRST_S) || t - x.t0 > PAY_ALL_S) pay_x_next(t); return; }
+    const uint64_t un = pay_now();
+    for (auto & x : pay_sends) if (x.state == 0 && un > dnecon::get(x.bytes, 81, 8) + pay_life_s()) {   // its life ran out with no BACK through this node: dead (the next roots still say if a carried copy landed)
+        for (auto it = pay_ops.begin(); it != pay_ops.end(); ++it) if (it->kind == 3 && it->stmt == x.bytes) { pay_ops.erase(it); break; } pay_send_set(x, 5, 0); }
+    if (!pay_can_ask()) return;
+    if (!pay_q_on && (pay_q_want || t >= pay_t_next)) { const bool user = pay_q_want; pay_q_want = false; if (pay_ask(t, user ? pay_want_hb : 0, user ? pay_want_hl : 0, user)) return; if (!pay_x.on && !pay_q_on && t >= pay_t_next) pay_t_next = t + pay_t_retry; return; }
+    if (pay_q_on) return;
+    for (size_t i = 0; i < pay_ops.size(); i++) if (t >= pay_ops[i].next) {   // one statement at a time: sealed anew at each try (its BACK names that try's bytes)
+        PayOp op = pay_ops[i]; pay_ops.erase(pay_ops.begin() + (long) i); op.eph_sk = pay_rand(32); op.intake = pay_intake_now(); if (op.eph_sk.size() != 32 || !dnecon::seal(op.intake, op.stmt, op.eph_sk, op.sealed).empty()) return;
+        pay_ops.push_front(op); pay_x_start(t, 1, op.intake, op.sealed); return; }
+}
+static void pay_dgram_in(Session & s, const std::string & b) {
+    if (b.size() < 9 || s.keys_only) return; const std::string body = b.substr(9);
+    if ((uint8_t) b[0] == PAY_FWD) pay_fwd_in(s, body); else if (pay_on) pay_fwda_in(s, body, now());
+}
+// at the start: the signers file, the direct shortcut's option, the three files of D\pay. "" or why the node must not start
+static std::string pay_load() {
+    if (pay_signers_file.empty()) { if (pay_fwd_on || !pay_direct_arg.empty()) return "--pay-forward and --pay-intake-direct need --pay-signers FILE (economy-protocol-spec 15.1)"; return ""; }
+    const std::string text = dc_read(pay_signers_file, 262144); const std::string e = dnecon::signers_read(text, pay_rules, pay_addr);
+    if (!e.empty()) { pay_fwd_on = false; tlog("PAY: the signers file does not check (%s): the path to the ledger is off (economy-protocol-spec 15.1)\n", e.c_str()); fflush(stdout); return pay_direct_arg.empty() ? "" : "--pay-intake-direct: the signers file does not check"; }
+    if (!pay_direct_arg.empty()) {   // THE LAB SHORTCUT, NAMED: only by this option, with the intake's address and its key; the key must be one of the signers file's
+        const size_t c = pay_direct_arg.find(','); std::string key; if (c == std::string::npos || !dnecon::hostport_form(pay_direct_arg.substr(0, c)) || pay_direct_arg.size() - c - 1 != 64 || !dnecon::unhex(pay_direct_arg.substr(c + 1), key)) return "--pay-intake-direct IPV4:PORT,KEYHEX (economy-protocol-spec 15.2: the lab's shortcut)";
+        if (pay_signer_of(key).empty()) return "--pay-intake-direct: that key is no intake's in the signers file";
+        pay_direct = true; pay_direct_key = key; pay_direct_addr = pay_direct_arg.substr(0, c);
+    }
+    pay_on = true; const std::string ow = odv_owner();
+    if (!dir_d.empty()) {
+        { const std::vector<std::string> v = dir_hex_lines(dc_read(dir_d + "/pay/payee", 256)); if (!v.empty() && v[0].size() == 32) pay_payee = v[0]; }
+        { PaySt st; if (pay_st_read(dc_read(dir_d + "/pay/state", 8192), st) && st.owner == ow) pay_st = st; }
+        const std::string ss = dc_read(dir_d + "/pay/sends", 65536); size_t o = 0;
+        while (o < ss.size() && pay_sends.size() < PAY_SENDS_MAX) { size_t nl = ss.find('\n', o); if (nl == std::string::npos) nl = ss.size(); const std::vector<std::string> w = pay_words(ss.substr(o, nl - o)); o = nl + 1;
+            PaySend x; uint64_t a = 0, b = 0, c2 = 0; dnecon::Send sd; if (w.size() != 4 || !dnecon::unhex(w[0], x.bytes) || !pay_num(w[1], a) || a > 5 || !pay_num(w[2], b) || b > 255 || !pay_num(w[3], c2) || dnecon::send_check(x.bytes, pay_rules.net, sd) != 0) continue;
+            x.state = (int) a; x.code = (int) b; x.back_epoch = (uint32_t) c2; pay_sends.push_back(x); if (x.state == 0 && dir_owner_ok) pay_op_put(3, x.bytes, now()); }   // a transfer that waited when the node stopped: carried again while its hour lasts
+    }
+    tlog("PAY: the path to the ledger is on: %zu signer(s), threshold %d%s%s (economy-protocol-spec 15)\n", pay_rules.signers.size(), (int) pay_rules.threshold, pay_fwd_on ? "; this node forwards for its link partners" : "",
+         pay_direct ? "; THE LAB SHORTCUT --pay-intake-direct: this node dials the intake itself, which then sees its address (never the design)" : ""); fflush(stdout);
+    return "";
+}
+static std::string pay_control(const std::vector<std::string> & w) {   // `dir pay ...` (the program's token; economy-protocol-spec 15.6)
+    const double t = now(); if (!pay_on) return "err pay: not on\n";
+    if (getenv("MTL_TEST") && w.size() == 4 && w[2] == "test-clock") { pay_clock_test = atoll(w[3].c_str()); pay_clock_set = true; return "ok\n"; }   // test aids (named; under MTL_TEST alone): the pay clock moved by that many seconds
+    if (getenv("MTL_TEST") && w.size() == 3 && w[2] == "test-counts") return "PAYT q=" + pay_u(pay_n_q) + " a=" + pay_u(pay_n_a) + " stale=" + pay_u(pay_n_stale) + " fwd=" + pay_u(pay_n_fwd) + " fwd_no=" + pay_u(pay_n_fwd_no) + "\nok\n";   // the questions sent, the answers opened, those refused; as a forwarder: carried, answered with a status
+    if (odv_owner().empty() || !dir_key_ok) return "err pay: this computer has no owner\n";
+    pay_owner_watch(); const PaySt & st = pay_st; const dnecon::Net & net = pay_rules.net;
+    if (w.size() == 3 && w[2] == "status") {
+        const int hold = pay_hold(st); const std::string ad = pay_address(st, net); size_t waiting = 0; for (auto & x : pay_sends) if (x.state == 0 || x.state == 1) waiting++;
+        return "PAY home=" + std::string(dir_owner_ok ? "1" : "0") + " registered=" + (st.have ? "1" : "0") + " address=" + (ad.empty() ? std::string("-") : dnecon::address_text(ad)) + " credits=" + pay_u(st.c.credits) + " confirming=" + pay_u(st.c.confirming)
+            + " held=" + pay_u(st.c.stake) + " debt=" + pay_u(st.c.debt) + " withheld=" + pay_u(st.c.withheld) + " sendable=" + pay_u(hold || !st.have ? 0 : dnecon::sendable(st.c)) + " held-from-sending=" + (hold ? "1" : "0")
+            + " hold=" + (hold == dnecon::SEND_HELD ? "held" : hold == dnecon::SEND_MOVE_PENDING ? "move" : "none") + " epoch=" + pay_u(st.epoch) + " proven-at=" + pay_u(st.proven_at) + " asked-at=" + pay_u(pay_asked_at) + " path=" + pay_path + " sends-waiting=" + pay_u(waiting) + "\nok\n";
+    }
+    if (w.size() == 3 && w[2] == "ask") { if (pay_q_on || pay_q_want) return "err pay ask: one is on its way\n"; if (t - pay_t_asked_user < PAY_ASK_GAP_S) return "err pay ask: asked a moment ago\n"; pay_t_asked_user = t; pay_q_want = true; pay_want_hb = 0; pay_want_hl = 0; return "ok asked\n"; }
+    if (w.size() == 3 && w[2] == "address") { const std::string ad = pay_address(st, net); return ad.empty() ? std::string("err pay address: not known yet\n") : "ok " + dnecon::address_text(ad) + "\n"; }
+    if (w.size() == 3 && w[2] == "sends") { std::string o; for (auto & x : pay_sends) o += "SEND id=" + dir_hexs(dnecon::send_id(x.bytes)) + " to=" + dnecon::address_text(x.bytes.substr(37, 20)) + " amount=" + pay_u(dnecon::get(x.bytes, 57, 8)) + " time=" + pay_u(dnecon::get(x.bytes, 81, 8)) + " state=" + pay_send_word(x.state) + " code=" + std::to_string(x.code) + "\n"; return o + "ok\n"; }
+    if (w.size() >= 3 && w[2] == "send") {   // the home alone: the owner key is on no other computer, and it signs here, inside the node: the engine signs nothing (ECO-I46, ECO-I56)
+        if (w.size() != 5) return "err pay send: dir pay send ADDRESS AMOUNT\n"; if (!dir_owner_ok) return "err pay send: not the home\n";
+        std::string to; uint64_t amount = 0; if (!dnecon::address_from_text(net, w[3], to).empty()) return "err pay send: the address does not check\n";
+        if (!pay_num(w[4], amount) || amount == 0) return "err pay send: the amount is millionths, 1 or more\n";
+        if (to == pay_address(st, net)) return "err pay send: your own address\n";
+        { const int hold = pay_hold(st); if (hold == dnecon::SEND_HELD) return "err pay send: held\n"; if (hold == dnecon::SEND_MOVE_PENDING) return "err pay send: a move is pending\n"; }   // 14.5 (the owner's decision, 9 Dec 2026): said before anything is signed, as the ledger would say it
+        size_t waiting = 0; for (auto & x : pay_sends) if (x.state == 0) waiting++; if (waiting >= PAY_WAITING_MAX) return "err pay send: 8 are waiting\n";
+        const std::string nonce = pay_rand(16); dnecon::Send sd; if (nonce.size() != 16) return "err pay send: not signed\n";
+        dnecon::Key k = pay_key(dir_owner); const std::string b = dnecon::send_make(k, net, to, amount, nonce, pay_now()); crypto_wipe(k.sk, 64); if (dnecon::send_check(b, net, sd) != 0) return "err pay send: not signed\n";
+        while (pay_sends.size() >= PAY_SENDS_MAX) { size_t drop = pay_sends.size(); for (size_t i = 0; i < pay_sends.size(); i++) if (pay_sends[i].state >= 2) { drop = i; break; } if (drop == pay_sends.size()) return "err pay send: 8 are waiting\n"; pay_sends.erase(pay_sends.begin() + (long) drop); }
+        PaySend x; x.bytes = b; pay_sends.push_back(x); pay_save(); pay_op_put(3, b, t); return "ok " + dir_hexs(sd.id) + "\n";
+    }
+    if (w.size() >= 3 && w[2] == "history") {
+        uint64_t hb = 0, hl = 0; if (w.size() != 5 || !pay_num(w[3], hb) || hb > 0xffffffffull || !pay_num(w[4], hl) || hl < 1 || hl > dnecon::HIST_PAGE_MAX) return "err pay history: BEFORE LIMIT, LIMIT 1 to 64\n";
+        if (pay_page.have && pay_page.before == (uint32_t) hb && pay_page.limit == (uint8_t) hl && pay_page.epoch == st.epoch && st.have) {
+            const PayPage & pg = pay_page; std::string o = "HIST first=" + pay_u(pg.first) + " count=" + pay_u(pg.e.size()) + " total=" + pay_u(pg.total) + " epoch=" + pay_u(pg.epoch) + " next=" + pay_u(pg.first > 1 ? pg.first : 0) + "\n";
+            for (size_t i = pg.e.size(); i-- > 0;) { const dnecon::Entry & en = pg.e[i]; const bool tr = (en.kind == dnecon::KIND_SENT || en.kind == dnecon::KIND_RECEIVED) && en.tail.size() == dnecon::ADDR_B + 32;
+                o += "E n=" + pay_u(pg.first + i) + " kind=" + (en.kind == dnecon::KIND_SENT ? std::string("sent") : en.kind == dnecon::KIND_RECEIVED ? std::string("received") : en.kind == dnecon::KIND_LAB ? std::string("lab") : std::to_string((int) en.kind))
+                    + " time=" + pay_u(en.time) + " amount=" + pay_u(en.amount) + " after=" + pay_u(en.after) + " other=" + (tr ? dnecon::address_text(en.tail.substr(0, dnecon::ADDR_B)) : std::string("-")) + " id=" + (tr ? dir_hexs(en.tail.substr(dnecon::ADDR_B)) : std::string("-")) + "\n"; }
+            return o + "ok\n";
+        }
+        if (hb > 1 && !pay_anchors.count((uint32_t) hb - 1)) return "err pay history: ask the page above it first\n";   // 14.6: a page below the newest proves only against what the page above gave
+        if (pay_q_on || pay_q_want) return "err pay history: one is on its way\n";
+        pay_q_want = true; pay_want_hb = (uint32_t) hb; pay_want_hl = (uint8_t) hl; return "ok asked\n";
+    }
+    return "err dir pay status | ask | address | send ADDRESS AMOUNT | sends | history BEFORE LIMIT\n";
+}
+// the self check's line PAY: on values made in memory alone (no socket, no file, no session)
+static bool pay_selftest(std::string & why) {
+    auto bad = [&](const char * w) { why = w; return false; };
+    mtid::DevKey sg, own, own2, dev, rk; for (mtid::DevKey * x : { &sg, &own, &own2, &dev, &rk }) mtid::load_key(nullptr, *x);
+    const dnecon::Key S = pay_key(sg), O = pay_key(own), O2 = pay_key(own2), D = pay_key(dev); const std::string isk = pay_rand(32), eph = pay_rand(32), rsk = pay_rand(32); if (isk.size() != 32 || eph.size() != 32 || rsk.size() != 32) return bad("no random bytes");
+    uint8_t ipk[32], rpk[32]; crypto_x25519_public_key(ipk, (const uint8_t *) isk.data()); crypto_x25519_public_key(rpk, (const uint8_t *) rsk.data()); const std::string IK((const char *) ipk, 32), RP((const char *) rpk, 32);
+    dnecon::Rules r; r.net.cluster = dnecon::blake("selftest cluster"); r.net.pool = dnecon::blake("selftest pool"); r.net.dist = dnecon::blake("selftest dist"); r.threshold = 1; r.signers.push_back({ S.pub(), IK, "" }); r.lab_credit = true;
+    // the signers file, read as a node reads it
+    { std::map<std::string, std::string> ad, ad2; ad[IK] = "127.0.0.1:4100"; dnecon::Rules r2; if (!dnecon::signers_read(dnecon::signers_text(r, ad), r2, ad2).empty() || ad2 != ad || r2.signers.size() != 1 || r2.signers[0].intake != IK || r2.threshold != 1) return bad("the signers file is not read back");
+      if (dnecon::signers_read("cluster 00\n", r2, ad2).empty() || dnecon::signers_read("", r2, ad2).empty()) return bad("a signers file of a wrong form taken"); }
+    // the two datagrams
+    { const std::string rid(8, 'r'), sealed(200, 's'); std::string a, b, c; uint8_t st = 9, pt = 9, n = 9;
+      if (!pay_fwd_read(pay_fwd_make(rid, IK, sealed), a, b, c) || a != rid || b != IK || c != sealed || pay_fwd_read(pay_fwd_make(rid, IK, std::string(47, 's')), a, b, c) || pay_fwd_read(pay_fwd_make(rid, IK, std::string(PAY_SEALED_MAX + 1, 's')), a, b, c)) return bad("PAY_FWD's form");
+      const std::string big(PAY_PART_B * 3 + 7, 'x'); const std::vector<std::string> v = pay_parts(rid, big); std::string all; if (v.size() != 4) return bad("an answer's parts");
+      for (size_t i = 0; i < v.size(); i++) { if (v[i].size() + 9 > 1200 || !pay_fwda_read(v[i], a, st, pt, n, c) || a != rid || st != 0 || pt != i || n != 4) return bad("PAY_FWDA's form"); all += c; }
+      if (all != big || !pay_parts(rid, std::string(PAY_PART_B * PAY_PARTS_MAX + 1, 'x')).empty() || pay_parts(rid, std::string(PAY_PART_B * PAY_PARTS_MAX, 'x')).size() != PAY_PARTS_MAX) return bad("an answer of more than 16 parts carried");
+      if (!pay_fwda_read(pay_fwda_make(rid, 2, 0, 1, ""), a, st, pt, n, c) || st != 2 || pay_fwda_read(pay_fwda_make(rid, 2, 0, 1, "x"), a, st, pt, n, c) || pay_fwda_read(pay_fwda_make(rid, 4, 0, 1, ""), a, st, pt, n, c) || pay_fwda_read(pay_fwda_make(rid, 0, 1, 1, "x"), a, st, pt, n, c)
+          || pay_fwda_read(pay_fwda_make(rid, 0, 0, 17, "x"), a, st, pt, n, c) || pay_fwda_read(pay_fwda_make(rid, 0, 0, 1, ""), a, st, pt, n, c)) return bad("a PAY_FWDA of a wrong form taken"); }
+    // a ledger in memory: two owners registered and credited, a transfer, two epochs; the intake's decision is dn-econ.h's
+    const uint64_t un = dir_unix_s(); const uint32_t E = (uint32_t) (un / 86400); const uint64_t T = (uint64_t) E * 86400;
+    const std::string P1 = dnecon::blake("selftest payee 1"), P2 = dnecon::blake("selftest payee 2"), A1 = dnecon::address_of(r.net, O.pub()), A2 = dnecon::address_of(r.net, O2.pub());
+    const std::string orec = mtcard::ownrec_make(own, rk.pk, T - 10), orec2 = mtcard::ownrec_make(own2, rk.pk, T - 10);
+    std::vector<dnecon::Input> in = { { T + 1, "PAYREG", dnecon::payreg_make_kind1(O, r.net, P1, orec, T + 1), 1 }, { T + 2, "PAYREG", dnecon::payreg_make_kind1(O2, r.net, P2, orec2, T + 2), 2 }, { T + 3, "LABCREDIT", dnecon::labcredit_make(P1, 5000000, 1), 3 } };
+    dnecon::EpochOut e1, e2, e2b; if (!dnecon::epoch_run(dnecon::State(), E, r, in, &S, e1).empty() || !e1.dropped.empty()) return bad("the first epoch in memory");
+    const std::string snd = dnecon::send_make(O, r.net, A2, 1200000, pay_rand(16), T + 86400 + 5); dnecon::Send sd; if (dnecon::send_check(snd, r.net, sd) != 0 || sd.owner != O.pub()) return bad("a SEND signed by the owner key does not check");
+    { const std::string by_dev = dnecon::send_make(D, r.net, A2, 1, pay_rand(16), T + 86400 + 5); dnecon::State t2 = e1.st; if (dnecon::take_send(t2, r.net, by_dev, T + 86400 + 6, E + 1) != 7) return bad("ECO-I46: a SEND signed by a device key taken"); }
+    if (!dnecon::epoch_run(e1.st, E + 1, r, { { T + 86400 + 6, "SEND", snd, 1 } }, &S, e2).empty() || e2.sends != 1) return bad("the second epoch in memory");
+    // a question as a paired computer asks it (its device key with field 13), through the intake's decision, opened and checked
+    auto ask = [&](const dnecon::State & rooted, const std::string & nonce, uint32_t hb, uint8_t hl, std::string & plain) { const std::string f13 = mtcard::owner_field(own, dev.pk);
+        const std::string q = hl ? dnecon::payq2_make(D, r.net, f13, nonce, un, RP, hb, hl) : dnecon::payq_make(D, r.net, f13, nonce, un, RP); std::string sealed; dnecon::seal(IK, q, eph, sealed);
+        dnecon::State run = rooted; dnecon::IntakeOut o; dnecon::intake_take(rooted, run, r, isk, S, sealed, un, E + 1, eph, o); plain.clear(); return o.status == dnecon::IK_ANSWER && dnecon::seal_open(rsk, o.answer, plain).empty(); };
+    const std::vector<std::string> keys = dnecon::signer_keys(r); const std::string n1 = pay_rand(16), n2 = pay_rand(16); std::string p1, p2; dnecon::PayA a1, a2, ax;
+    if (!ask(e1.st, n1, 0, 0, p1) || !dnecon::paya_check(p1, n1, r.net, keys, 1, a1).empty() || a1.status != 1 || a1.c.credits != 5000000 || a1.s.payee != P1) return bad("a paired computer's question is not answered with its owner's payee");
+    if (!ask(e2.st, n2, 0, 8, p2) || !dnecon::paya_check(p2, n2, r.net, keys, 1, a2).empty() || a2.c.credits != 3800000 || !a2.has_hist || a2.hist.size() != 2 || a2.hist.back().kind != dnecon::KIND_SENT || a2.hist.back().tail.compare(dnecon::ADDR_B, 32, sd.id) != 0) return bad("the answer after a transfer does not show it in the history");
+    if (dnecon::paya_check(p2, n1, r.net, keys, 1, ax).empty()) return bad("an answer taken for another question's nonce");
+    { std::string c = p2; c[c.size() / 2] ^= 1; if (dnecon::paya_check(c, n2, r.net, keys, 1, ax).empty()) return bad("a changed answer taken"); }
+    { mtid::DevKey other; mtid::load_key(nullptr, other); const std::vector<std::string> k2 = { std::string((const char *) other.pk, 32) }; if (dnecon::paya_check(p2, n2, r.net, k2, 1, ax).empty()) return bad("an answer signed by signers this node does not hold taken"); }
+    // ECO-I55: the newest root stands
+    PaySt held; const std::string OW = O.pub(); if (pay_judge(held, OW, a1, pay_root_hash(a1.root)) != 0) return bad("the first answer refused");
+    held.any = true; held.have = true; held.owner = OW; held.epoch = a2.root.epoch; held.root_hash = pay_root_hash(a2.root); held.s = a2.s; held.c = a2.c; held.ownrec = a2.ownrec; held.proven_at = un;
+    if (pay_judge(held, OW, a1, pay_root_hash(a1.root)) != 1) return bad("ECO-I55: an older root taken");
+    if (pay_judge(held, OW, a2, pay_root_hash(a2.root)) != 0) return bad("the same root again refused");
+    if (!dnecon::epoch_run(e1.st, E + 1, r, {}, &S, e2b).empty()) return bad("the second epoch again");
+    { std::string p3; const std::string n3 = pay_rand(16); dnecon::PayA a3; if (!ask(e2b.st, n3, 0, 0, p3) || !dnecon::paya_check(p3, n3, r.net, keys, 1, a3).empty() || pay_judge(held, OW, a3, pay_root_hash(a3.root)) != 2) return bad("ECO-I55: a second root of the epoch held taken");
+      dnecon::PayA a4 = a2; a4.s.payee = P2; if (pay_judge(held, OW, a4, held.root_hash) != 3) return bad("another payee than the one held taken"); if (pay_judge(held, O2.pub(), a1, pay_root_hash(a1.root)) != 0) return bad("another owner's first answer refused"); }
+    // the state's line, written and read back; the address from the birth OWNREC
+    { PaySt rd; if (!pay_st_read(pay_st_line(held), rd) || pay_st_line(rd) != pay_st_line(held) || rd.c.credits != 3800000 || rd.epoch != held.epoch || pay_address(rd, r.net) != A1) return bad("the state's line is not read back");
+      PaySt none; none.any = true; none.owner = OW; none.epoch = 7; none.root_hash = std::string(32, 'h'); if (!pay_st_read(pay_st_line(none), rd) || rd.have || pay_st_read("1 zz\n", rd) || pay_st_read("", rd)) return bad("the state's line: a wrong form taken"); }
+    // 14.5 (the owner's decision, 9 Dec 2026): a held balance cannot send, read from the proven leaves
+    { PaySt h = held; if (pay_hold(h) != 0) return bad("a free payee read as held"); h.c.flags = dnecon::CREDITS_FLAG_PENALTY; if (pay_hold(h) != dnecon::SEND_HELD) return bad("a payee under a penalty not read as held");
+      h = held; h.c.withheld = 1; if (pay_hold(h) != dnecon::SEND_HELD) return bad("withheld credits not read as held"); h = held; h.s.state = dnecon::STATE_PENDING; if (pay_hold(h) != dnecon::SEND_MOVE_PENDING) return bad("a pending move not read as a hold"); }
+    // a statement's answer: BACK and the refusal, sealed to that try's ephemeral key, checked by the intake's signer
+    { const std::string esk = pay_rand(32); std::string sealed, m; dnecon::seal(IK, snd, esk, sealed); dnecon::State run = e1.st; dnecon::IntakeOut o; dnecon::Back k;
+      dnecon::intake_take(e1.st, run, r, isk, S, sealed, T + 86400 + 6, E + 1, eph, o); if (o.status != dnecon::IK_ANSWER || !o.written || !dnecon::seal_open(esk, o.answer, m).empty() || !dnecon::back_check(m, r.net, S.pub(), sealed, k).empty() || !k.taken || k.epoch != E + 1) return bad("a BACK is not taken");
+      if (dnecon::seal_open(rsk, o.answer, m).empty()) return bad("a BACK opened by another secret");
+      dnecon::seal_open(esk, o.answer, m); if (dnecon::back_check(m, r.net, O.pub(), sealed, k).empty() || dnecon::back_check(m, r.net, S.pub(), sealed + "x", k).empty()) return bad("a BACK of another key or for other bytes taken");
+      dnecon::intake_take(e1.st, run, r, isk, S, sealed, T + 86400 + 7, E + 1, eph, o); if (!dnecon::seal_open(esk, o.answer, m).empty() || !dnecon::back_check(m, r.net, S.pub(), sealed, k).empty() || k.taken || k.code != 8 || o.written) return bad("the same SEND again is not the refusal 8"); }
+    return true;
+}
+#endif   // MT_PAY
 static void dir_owner_tick(double t) {   // (v9.5a's dir_own_tick is the hand-over's)
     while (!dir_own_due.empty() && t >= dir_own_due.front().due) {   // the member's answers, 50 ms after their OWNQ, if the session is still the same
         const DirOwnDue d = dir_own_due.front(); dir_own_due.pop_front();
@@ -9865,6 +10288,9 @@ static bool dir_dgram_in(Session & s, const char * p, size_t n) {   // user 1 (D
     if (!dir_on) return false;
     if (n < dir::HDR) { dir_n_dg_unknown++; return true; }
     if (((uint8_t) p[0] >= OWN_ASK && (uint8_t) p[0] <= OWN_REV) || ((uint8_t) p[0] >= OWN_OFFER && (uint8_t) p[0] <= OWN_DEV) || ((uint8_t) p[0] >= OWN_SUM && (uint8_t) p[0] <= OWN_FLIST) || ((uint8_t) p[0] >= OWN_RECS && (uint8_t) p[0] <= OWNR)) { dir_own_in(s, std::string(p, n)); return true; }   // (v9.8o: and 3b.11's three)   // (v9.8n: and 3b.10's seven)   // v9.5j (3b): the owner key's frames (v9.8j: and 3b.8's three; v9.8m: and 3b.9's six)
+#ifdef MT_PAY
+    if ((uint8_t) p[0] == PAY_FWD || (uint8_t) p[0] == PAY_FWDA) { pay_dgram_in(s, std::string(p, n)); return true; }   // v9.8s (economy-protocol-spec 15.2): a sealed input for an intake, and its answer's parts
+#endif
     if (fr_on && ((uint8_t) p[0] == FR_HELLO || (uint8_t) p[0] == FR_CARD)) { fr_in(s, std::string(p, n)); return true; }   // v9.6m (directory-spec 10.11): the friends' frames (without --friends: unknown, as v9.6l)
     if ((uint8_t) p[0] == GB_OP) { gb_in_op(s, std::string(p, n)); return true; }   // round 392 (directory-spec 10.13): a GOP, served by a go-between, 2 from any other (PRV-I6)
     if ((uint8_t) p[0] == GB_RES) { if (gb_client) gb_in_res(s, std::string(p, n), now()); else gb_n_badres++; return true; }   // round 392: a GRES, to a client's operation
@@ -10643,6 +11069,11 @@ static std::string dir_control(const std::vector<std::string> & w) {
             dir_view_prune(); }
         tlog("DIR: %s %s.. %ld-%ld\n", w[1].c_str(), w[2].substr(0, 8).c_str(), a, z); fflush(stdout); return "ok\n";
     }
+#ifdef MT_PAY
+    if (w.size() >= 2 && w[1] == "pay") return pay_control(w);   // v9.8s (economy-protocol-spec 15.6)
+#else
+    if (w.size() >= 2 && w[1] == "pay") return "err pay: not in this build\n";   // (the path to the ledger of credits is left out: MT_NO_PAY, or no ledger header beside the tree)
+#endif
     { const std::string o = dir_own_control(w); if (!o.empty()) return o; }   // v9.5j (3b): dir own KEYHEX | dir owner pair-ask OWNERHEX | revoke KEYHEX | succeed FILE | status
     if (w.size() >= 2 && w[1] == "region") return dir_rg_control(w);   // v9.5n (5.1b): the region step
     if (w.size() >= 2 && w[1] == "load-ask") return dir_load_ask(w);   // v9.5p (directory-spec 15.2; member-offer-spec 17)
@@ -10699,6 +11130,9 @@ static void dir_tick(double t) {   // in the loop, beside dc_tick
     dir_own_tick(t);
     dir_id_tick(t);   // v9.5g (3a): the day identity, the proofs, the weights, the trust file, D\proven
     dir_owner_tick(t);   // v9.5j (3b): the OWNQs, the answers after 50 ms, the .route's OWN, the REVOKEs pushed
+#ifdef MT_PAY
+    pay_tick(t);   // v9.8s (economy-protocol-spec 15.5): the question's clock, the statements on their way, the worker's answers
+#endif
     dir_speeds_tick(t);   // round 438 (10.14): <--dir-cards>\speeds.txt
     while (!dir_ackq.empty() && t >= dir_ackq.front().due) {   // round 438 (5a.17; G.34 (n)): the delayed ACKs, in their order (a test switch)
         const DirAckQ a = dir_ackq.front(); dir_ackq.pop_front(); auto lb = dir_label_blk.find(a.label); if (lb == dir_label_blk.end()) continue;
@@ -14129,6 +14563,10 @@ int main(int argc, char ** argv) {
         else if (a == "--keys") keys_file = next(); else if (a == "--peers") peers_file = next();
         else if (a == "--dir") dir_d = next(); else if (a == "--dir-own") dir_own_d = next(); else if (a == "--dir-cards") dir_cards_d = next();   // v9.5a (directory-spec 10)
         else if (a == "--owner-key") dir_owner_file = next(); else if (a == "--dir-show-owner") dir_show_owner = true;   // v9.5j (directory-spec 3b): the owner's node; field 13 shown (the owner's choice)
+#ifdef MT_PAY
+        else if (a == "--pay-signers") pay_signers_file = next(); else if (a == "--pay-forward") pay_fwd_on = true;   // v9.8s (economy-protocol-spec 15.1, 15.2): the signers file; this node forwards for its link partners
+        else if (a == "--pay-intake-direct") pay_direct_arg = next();   // v9.8s: THE LAB SHORTCUT, NAMED (the spec's section 13): ADDRESS,KEY; this node dials the intake itself
+#endif
         else if (a == "--friends") fr_file = next();   // v9.6m (directory-spec 10.11): the engine's friends file (MT_BLOCK_FRIENDS's), read by mt-block's rule
         else if (a == "--beacon") bcn_file = next();   // v9.7k (link-spec 17.2): the release's beacon.json
         else if (a == "--bcn-test-chain") { const std::string s1 = next(), s2 = next(), s3 = next(), s4 = next(); return bk::test_chain(s1, s2, s3, s4); }   // v9.7k: a test tool (MTL_TEST); v9.7n: KEY_HEX FROM COUNT FILE (8n.1)
@@ -14297,6 +14735,12 @@ int main(int argc, char ** argv) {
             st_line("selftest: pake node %s%s\n", pknok ? "PKN ok (12: MP(w)'s two vectors; a device's name d + 8 bytes of its id; names percent-decoded, Arabic letters taken, a control byte, 0x7f, an overlong form, a surrogate, a bad escape, an empty and a 65-byte name refused; the code's form; the seek's tail; no code without --keys and --peers; approve, cancel and status with no pairing; v9.8j (12.8, OWS): the owner's step's three 20 s timers and N's 10 s, an own session's end (not at up 2 s nor at PAIRED + 10 s or 60 s; at its step's end; at 150 s), OWN_OFFER 141 bytes, OWN_FIN's vectors, an offer changed or short, an OWNSIG of another owner than offered, a FIN over another history; pake key and pake history with no pairing)" : "", pknok ? "" : pknwhy.c_str());
             std::string invwhy; const bool invok = pk::inv_selftest(invwhy);   // v9.8r (directory-spec 3b.12)
             st_line("selftest: invite INV %s%s\n", invok ? "ok (3b.12: the invite's text, k and 120 base32 characters of 75 bytes: its vector made and read back, upper case as lower; one character changed, a cut or longer text, nine digits, another first letter, a character outside base32, another form's byte refused; base32 there and back, its last bits; the taking side's role's vector; the query's and \"used\"'s tags; four slots kept apart, one brought in inside another; a keys-only session's 150 s, an invite's session's life, its 150 s from the pairing; no invite made or taken without the owner key; cancel and status with none)" : "", invok ? "" : invwhy.c_str());
+#ifdef MT_PAY
+            { std::string paywhy; const bool payok = pay_selftest(paywhy);   // v9.8s (economy-protocol-spec 15)
+              st_line("selftest: credits path PAY %s%s\n", payok ? "ok (15: the signers file read as a node reads it; PAY_FWD and PAY_FWDA made and read, an answer in 1,100-byte parts, 16 at most, each wrong form refused; on a ledger made in memory: a paired computer's question by its device key with field 13 answered with its owner's payee, the answer after a transfer showing it in the history; an answer for another nonce, a changed one and one signed by signers this node does not hold refused; ECO-I55: an older root and a second root of the epoch held refused, another payee refused; the state's line written and read back; a held payee and a pending move read from the proven leaves (the owner's decision, 9 Dec 2026); a SEND signed by the owner key checks and one by a device key is refused by the ledger; BACK and the refusal opened by that try's secret alone and checked by the intake's signer)" : "WRONG at ", payok ? "" : paywhy.c_str()); }
+#else
+            st_line("selftest: credits path PAY not in this build (MT_NO_PAY, or no ledger header beside the tree: economy-protocol-spec 15)\n");
+#endif
             std::string agwhy; const bool agok = agg::selftest(agwhy);   // v9.5m (latency-observability-spec B4.1)
             st_line("selftest: means AG %s%s\n", agok ? "ok (B4.1: 50 devices in memory, push-sum with masks: the mass kept to 10^-9 (O-I4), every estimate within 1% after 40 rounds, no honest frame refused; a mask past its bound, a pair of weight 50, a stranger's frame, an old epoch's, another swarm's and a counter that is not one refused)" : "WRONG at ", agok ? "" : agwhy.c_str());
             const PtState tm1 = pt_state(true), tm2 = pt_state(false);   // v9.5n (link-path-spec 21): the state the node passes; Windows not called here
@@ -14602,6 +15046,9 @@ int main(int argc, char ** argv) {
         if (dir_key_ok) dir_dev_key_file = device_key_file;   // v9.5g (3a.2): its .proof2
         dir_w_load(); dir_proven_load(); dir_proof2_read(); dir_trust_read();   // v9.5g (3a.2, 3a.3)
         { const std::string e = dir_own_load(); if (!e.empty()) { fprintf(stderr, "%s\n", e.c_str()); return 1; } }   // v9.5j (3b): the pairing, the owner's key, its REVOKEs
+#ifdef MT_PAY
+        { const std::string e = pay_load(); if (!e.empty()) { fprintf(stderr, "%s\n", e.c_str()); return 1; } }   // v9.8s (economy-protocol-spec 15): the signers file, what was held of the owner's payee
+#endif
         dir_day_load((uint32_t) (dir_unix_s() / 86400)); if (dir_day_ok && dc_kind_min < 2 && dc_dmin_obs <= 20) { mtcard::proof_make(dir_day.pk, dc_dmin_obs, dir_day_nonce); dir_day_proof_ok = true; dir_day_card = dir_day_card_build(); if (!dir_day_card.empty()) { dir_day_t_card = now(); dir_write(dir_d + "/day.card", dir_day_card, false); } }   // (kind 1, the lab: the day card at once)
         tlog("DIR: the directory in %s%s%s; the sequence goes on from %llu%s\n", dir_d.c_str(), dir_own_d.empty() ? "" : (", hand-over cards from " + dir_own_d).c_str(), dir_cards_d.empty() ? "" : (", the view to " + dir_cards_d).c_str(),
              (unsigned long long) dir_seq_last, dir_clock_off() != 0 ? " (MTD_TEST_CLOCK_OFFSET_S: a test switch)" : ""); fflush(stdout);

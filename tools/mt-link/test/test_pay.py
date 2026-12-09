@@ -1,0 +1,403 @@
+# test_pay.py: the path between a node and the ledger of credits (docs/economy-protocol-spec.md section 15; mt-node v9.8s
+# and dn-ledger l3; round 960 / L3, 9 Dec 2026). WRITTEN, NOT RUN: the owner's word of 9 Dec is build now, every trial at
+# the end. On test_frcarry.py's frame: real nodes on loopback addresses, a fake DHT and STUN, the control port as the
+# engine uses it. The ledger is tools/ledger's lab intake on 127.0.0.1, its epochs made by `dn-ledger epoch`.
+#
+#   python test_pay.py OUT/mt-node-v98s.exe --ledger-exe ../../ledger/out/dn-ledger-l3.exe [--only main,stale,...]
+#
+# The clock: an epoch is a day, and a test cannot wait one. The intake is started again with --test-clock-add (a named
+# test switch) a day further each time an epoch is made, and each node's pay clock follows by `dir pay test-clock N`
+# (under MTL_TEST alone). Nothing else of the nodes' time is touched.
+#
+# main    PY1  a home reaches the intake through another home that forwards; its PAYREG is in the epoch's file; after
+#              the epoch, `status` says registered, the epoch, its address (the tool's own for its owner key)
+#         PY2  its paired computer shows the same payee by its device key and field 13, and registered nothing
+#         PY5  the lab's credit line, `send`, the BACK (`registered`), the next epoch: `applied`, the receiver's credits,
+#              `balance` on both
+#         PY6  the history's pages from the newest down, each on its event; a page out of order refused unasked
+# stale   PY3  the intake started again on the epoch before: `stale`, the figures and the epoch stay
+# lie     PY4  a forwarder that changes a byte (MTL_TEST_PAY_FWD_FLIP): its answer opens nothing, the next partner is
+#              asked, no `stale` is said and the answer is taken
+# down    PY7  the intake down: `waiting`; back within the hour: `registered`. With the hour as 8 seconds
+#              (MTL_TEST_PAY_LIFE_S): `dead`
+# replay  PY8  the same sealed SEND put to the intake twice by this test (the reference's own seal): BACK, then the
+#              refusal 8; one line in the epoch's file. (The second half, a recorded answer handed to a node twice, has no
+#              switch to hand it in: the node's self check covers the nonce; owed as a trial.)
+# direct  PY9  the lab's shortcut alone (--pay-intake-direct, no partner): path=direct, registered after the epoch; a node
+#              with no option: `err pay: not on`
+# held    PY10 a hold set by hand (`dn-ledger hold`: no rule makes one yet): `status` says held-from-sending=1 hold=held,
+#              `send` answers `err pay send: held`; a SEND of a held payee put to the intake by this test: refusal 14;
+#              the held payee still receives
+# fwd     PY11 a forwarder asked for an intake it does not know: status 1 each time; for its own intake 20 at once: 5
+#              carried, the rest status 3
+# recnew  PY12 a signed RECNEW put to the intake by this test: BACK; the next epoch takes a SUCCEED signed by the new
+#              recovery key and refuses one by the old. (The home's own sending of it after `dir owner recnew` is owed:
+#              it needs test_recnew_node.py's keys.)
+import argparse, hashlib, json, os, re, shutil, socket, subprocess, sys, threading, time
+ap = argparse.ArgumentParser(); ap.add_argument('bin')
+HERE = os.path.dirname(os.path.abspath(__file__))
+ap.add_argument('--card-exe', default=os.path.join(HERE, '..', '..', 'mt-dir', 'out', 'mt-card.exe'))
+ap.add_argument('--ledger-exe', default=os.path.join(HERE, '..', '..', 'ledger', 'out', 'dn-ledger-l3.exe'))
+ap.add_argument('--only', default='main,stale,lie,down,replay,direct,held,fwd,recnew'); ap.add_argument('--out', default=''); ap.add_argument('--json', default='')
+AR = ap.parse_args()
+ONLY = set(w for w in AR.only.split(',') if w)
+WORDS = ['main', 'stale', 'lie', 'down', 'replay', 'direct', 'held', 'fwd', 'recnew']
+if ONLY - set(WORDS): sys.exit('--only takes %s: not %s' % (', '.join(WORDS), AR.only))
+BIN = os.path.abspath(AR.bin); CARD = os.path.abspath(AR.card_exe); LED = os.path.abspath(AR.ledger_exe)
+OUT = os.path.abspath(os.path.join(AR.out or HERE, 'pay-' + time.strftime('%H%M%S'))); os.makedirs(OUT, exist_ok=True)
+sys.path.insert(0, os.path.join(os.path.dirname(LED), '..', 'ref')); sys.dont_write_bytecode = True
+import econ_ref as R   # the ledger's Python reference: this test seals, signs and opens with it (no key of anybody: test seeds)
+DHTP, STUNP, LEDP = 44401, 44410, 44420; HELLO_S = 6; DAY = 86400
+procs = []; RES = []; RJ = {}; LOCK = threading.Lock()
+def Fp(n): return os.path.join(OUT, n)
+def check(name, ok, detail):
+    with LOCK: RES.append((name, bool(ok))); RJ[name] = {'ok': bool(ok), 'detail': str(detail)}; print('%-4s %s  %s' % ('PASS' if ok else 'FAIL', name, detail), flush=True)
+def start(args, out, env=None):
+    e = dict(os.environ)
+    for k in list(e):
+        if k.startswith('MTL_') or k.startswith('MTD_'): e.pop(k)   # (each node gets only the switches named here)
+    e.update({'MTL_TEST_PUBLIC': '1', 'MTL_FIXED_PORT': '1', 'MTL_NO_V6': '1', 'MTL_TEST_LOOPBACK_CARDS': '1', 'MTL_TEST_NET4_BITS': '32', 'MTL_TEST': '1', 'MTL_TEST_FR_HELLO_S': str(HELLO_S), 'MTL_TEST_PAY_START_S': '3'})
+    e.update(env or {}); p = subprocess.Popen(args, stdout=open(out, 'a'), stderr=subprocess.STDOUT, env=e, cwd=OUT); procs.append(p); return p
+def ctl(port, line, tmo=5.0):
+    t_end = time.time() + 10.0
+    for _ in range(40):
+        if time.time() > t_end: break
+        try: s = socket.create_connection(('127.0.0.1', port), timeout=tmo)
+        except OSError: time.sleep(0.05); continue
+        try:
+            s.sendall((line + '\n').encode()); r = b''
+            while True:
+                d = s.recv(65536)
+                if not d: break
+                r += d
+            return r.decode(errors='replace')
+        except socket.timeout: return 'TIMEOUT'
+        except OSError: return ''
+        finally: s.close()
+    return ''
+def num(l, k):
+    m = re.search(r'\b%s=(-?\d+)' % re.escape(k), l); return int(m.group(1)) if m else -1
+def word(l, k):
+    m = re.search(r'\b%s=(\S+)' % re.escape(k), l); return m.group(1) if m else ''
+def wait(pred, cap, step=0.3):
+    t0 = time.time()
+    while time.time() - t0 < cap:
+        v = pred()
+        if v: return round(time.time() - t0, 1), v
+        time.sleep(step)
+    return None, pred()
+def card(*a): return subprocess.run([CARD] + [str(x) for x in a], capture_output=True, text=True, cwd=OUT)
+def led(*a): return subprocess.run([LED] + [str(x) for x in a], capture_output=True, text=True, cwd=OUT)
+def keys(f):
+    o = subprocess.run([BIN, '--device-key', f, '--show-keys'], capture_output=True, text=True, cwd=OUT).stdout
+    d = re.search(r'device key ([0-9a-f]{64})', o); l = re.search(r'link key ([0-9a-f]{64})', o); return (d.group(1) if d else '', l.group(1) if l else '')
+def owner_key(n):
+    k = Fp('owner%d.key' % n)
+    if not os.path.exists(k): card('owner', 'new', k, Fp('owner%d-recovery.key' % n))
+    return k
+def okey(n):   # owner n's public key as hex, read from its OWNREC ("DNOK1" | the owner key | ...); never printed
+    b = bytes.fromhex(open(owner_key(n) + '.ownrec').read().split()[0]); return b[5:37].hex()
+def friends(path, devs):
+    tmp = path + '.tmp'; open(tmp, 'w').write(''.join(d + '\n' for d in sorted(devs))); os.replace(tmp, path)
+def pstat(line):
+    d = dict(kv.split('=', 1) for kv in line.split()[1:] if '=' in kv); m = re.search(r' why=(.*?) tries_left=', line); d['why'] = (m.group(1) if m else '').replace('_', ' '); return d
+def rd(f):
+    try: return open(f, encoding='utf-8', errors='replace').read()
+    except OSError: return ''
+
+# ---- the lab's ledger: a folder, its two key files, its rules, the intake's process, its epochs
+class Ledger:
+    def __init__(s, tag, port, lab=True):
+        s.tag, s.port, s.d, s.add, s.p, s.n_out = tag, port, Fp(tag), 0, None, 0
+        os.makedirs(s.d, exist_ok=True); s.sign, s.open = Fp(tag + '-sign.key'), Fp(tag + '-open.key')
+        k = re.search(r'([0-9a-f]{64})', led('keygen', s.sign).stdout); led('keygen', s.open); x = re.search(r'([0-9a-f]{64})', led('xpub', s.open).stdout)
+        s.key, s.intake = (k.group(1) if k else ''), (x.group(1) if x else '')
+        s.cluster, s.pool, s.dist = (hashlib.blake2b(('test_pay %s %s' % (tag, w)).encode(), digest_size=32).digest() for w in ('cluster', 'pool', 'dist'))
+        s.net = R.Net(s.cluster, s.pool, s.dist); s.rules = os.path.join(s.d, 'rules.json')
+        json.dump({'format': 1, 'note': 'test_pay.py: TEST values', 'lab': {'credit': bool(lab)}, 'network': {'cluster': s.cluster.hex(), 'pool': s.pool.hex(), 'dist': s.dist.hex()},
+                   'signers': {'threshold': 1, 'list': [{'key': s.key, 'intake': s.intake, 'addresses': ''}]}, 'parameters_version': 0,
+                   'economy': {'stake': None, 'welcome_allowance': None, 'vesting': None, 'penalties': None, 'company_share': None, 'company_start_balance': None, 'transfer': None}}, open(s.rules, 'w'), indent=1)
+        s.addr = '127.0.0.1:%d' % port; s.states = {}   # epoch -> its state file, kept
+    def signers(s, with_addr):   # a node's signers file: with the intake's address for one that forwards, without for one that only asks
+        f = Fp('%s-signers-%d.txt' % (s.tag, 1 if with_addr else 0))
+        if not os.path.exists(f): open(f, 'w', newline='\n').write(led('signers', s.rules, *(['%s=%s' % (s.intake, s.addr)] if with_addr else [])).stdout)
+        return f
+    def clock(s): return int(time.time()) + s.add
+    def epoch(s): return s.clock() // DAY
+    def stfile(s, e=None): return os.path.join(s.d, str(e if e is not None else s.epoch()), 'statements.txt')
+    def lines(s, kind=None, e=None): return [l for l in rd(s.stfile(e)).splitlines() if ' ' in l and not l.startswith('epoch') and (kind is None or l.split(' ')[1] == kind)]
+    def start(s):
+        s.n_out += 1; s.out = Fp('%s-intake-%d.out' % (s.tag, s.n_out))
+        s.p = start([LED, 'intake', s.d, '--listen', s.addr, '--open', s.open, '--sign', s.sign, '--test-clock-add', str(s.add)], s.out)
+        wait(lambda: 'listening' in rd(s.out), 10, 0.1); return s
+    def stop(s):
+        p, s.p = s.p, None
+        try: p.kill(); p.wait(5)
+        except Exception: pass
+    def log(s): return ''.join(rd(Fp('%s-intake-%d.out' % (s.tag, i))) for i in range(1, s.n_out + 1))
+    def by_hand(s, kind, hexs):   # a line this test writes itself into the epoch's file (the lab's credit line): the intake stopped, then started on it
+        s.stop(); f = s.stfile(); os.makedirs(os.path.dirname(f), exist_ok=True); fresh = not os.path.exists(f)
+        last = max([int(l.split(' ')[0]) for l in s.lines()] + [s.clock()])
+        open(f, 'a', newline='\n').write(('epoch %d\n' % s.epoch() if fresh else '') + '%d %s %s\n' % (last, kind, hexs)); s.start()
+    def install(s, state):   # the newest state put where the intake reads it (a rename), and read by it
+        tmp = os.path.join(s.d, 'state.tmp'); shutil.copyfile(state, tmp); os.replace(tmp, os.path.join(s.d, 'state.bin')); time.sleep(3.0)
+    def next_day(s, nodes=()):   # today's epoch made from what the intake wrote; the state installed; the intake and the nodes a day on
+        e = s.epoch(); s.stop(); ind = os.path.join(s.d, str(e)); os.makedirs(ind, exist_ok=True)
+        if not os.path.exists(s.stfile(e)): open(s.stfile(e), 'w', newline='\n').write('epoch %d\n' % e)
+        shutil.copyfile(s.rules, os.path.join(ind, 'rules.json')); prev = os.path.join(s.d, 'state.bin')
+        if os.path.exists(prev): shutil.copyfile(prev, os.path.join(ind, 'prev.state'))
+        od = Fp('%s-epoch-%d' % (s.tag, e)); r = led('epoch', ind, od, '--sign', s.sign); st = os.path.join(od, 'state.bin')
+        if r.returncode != 0 or not os.path.exists(st): raise RuntimeError('the epoch %d was not made: %s' % (e, (r.stderr or r.stdout)[-300:]))
+        s.states[e] = st; tmp = os.path.join(s.d, 'state.tmp'); shutil.copyfile(st, tmp); os.replace(tmp, prev)
+        s.add += DAY; s.start()
+        for n in nodes:
+            if n.on(): ctl(n.ctl, 'dir pay test-clock %d' % s.add)
+        return e, rd(os.path.join(od, 'summary.txt'))
+    def put(s, plain, eph=None):   # this test as a device: a message sealed to the intake's key and put on its wire; (status, the opened answer or b'')
+        eph = eph or os.urandom(32); sealed = R.seal(bytes.fromhex(s.intake), plain, eph); return s.put_sealed(sealed, eph)
+    def put_sealed(s, sealed, eph):
+        try:
+            c = socket.create_connection(('127.0.0.1', s.port), timeout=10); c.sendall(b'DNIK1' + len(sealed).to_bytes(4, 'little') + sealed); b = b''
+            while True:
+                d = c.recv(65536)
+                if not d: break
+                b += d
+            c.close()
+        except OSError: return -1, b''
+        if len(b) < 10 or b[:5] != b'DNIA1': return -2, b''
+        st, body = b[5], b[10:]
+        if st != 0: return st, b''
+        return 0, (R.seal_open(eph, body) or b'')
+def back_of(a):   # an opened answer to a statement: ('back', accepted, epoch) or ('no', kind, code)
+    if len(a) != 117: return ('?', 0, 0)
+    if a[:5] == b'DNBK1': return ('back', int.from_bytes(a[41:45], 'little'), int.from_bytes(a[5:9], 'little'))
+    return ('no', a[37], a[38]) if a[:5] == b'DNNK1' else ('?', 0, 0)
+
+class Node:
+    def __init__(s, tag, i, owner=None, env=None, go=True, pay=()):
+        s.tag, s.ip, s.udp, s.ctl = tag, '127.0.0.%d' % (121 + i), 44430 + 2 * i, 44431 + 2 * i
+        s.key = Fp(tag + '.key'); card('proof', s.key, 0); s.dev, s.link = keys(s.key)
+        s.d = Fp(tag + '-dir'); s.peers = Fp(tag + '.peers'); open(s.peers, 'w').close(); s.fr = Fp(tag + '.fr'); friends(s.fr, [])
+        s.owner, s.env, s.outs, s.p, s.engine = owner, env, [], None, True
+        s.args = ['--udp', str(s.udp), '--ctl', '127.0.0.1:%d' % s.ctl, '--device-key', s.key, '--peers', s.peers, '--dir', s.d, '--bind', s.ip, '--stun', '127.0.0.1:%d' % STUNP, '--stun2', '127.0.0.2:%d' % STUNP,
+                  '--dht-boot', '127.0.0.1:%d' % DHTP, '--dir-kind', '1', '--dir-dmin', '0', '--friends', s.fr, '--card', os.path.join(s.d, 'day.card'), '--relay-offer', 'off', '--open']
+        s.args += (['--owner-key', owner] if owner else []) + list(pay)
+        if go: s.start()
+    def start(s, env=None):
+        s.outs.append(Fp('%s-%d.out' % (s.tag, len(s.outs) + 1))); e = dict(s.env or {}); e.update(env or {})
+        s.p = start([BIN] + s.args, s.outs[-1], e)
+        for _ in range(100):
+            if ctl(s.ctl, 'pake status', 1.0).startswith('PAKE'): break
+            time.sleep(0.1)
+        return s
+    def stop(s):
+        p, s.p = s.p, None
+        try: p.kill(); p.wait(5)
+        except Exception: pass
+    def on(s): return s.p is not None and s.p.poll() is None
+    def line(s, pre, cmd='status'): return next((l for l in ctl(s.ctl, cmd).splitlines() if l.startswith(pre)), '')
+    def pst(s): return pstat(s.line('PAKE ', 'pake status'))
+    def fpst(s): return pstat(s.line('PAKE ', 'pake status friend'))
+    def devs(s):
+        r = ctl(s.ctl, 'dir owner devices').splitlines(); d = {}
+        for l in r:
+            w = l.split(' ')
+            if w[0] == 'DEVICE' and len(w) > 2: d[w[1]] = dict(kv.split('=', 1) for kv in w[2:] if '=' in kv)
+        return d, (r[-1] if r else '')
+    def fl(s):
+        r = ctl(s.ctl, 'dir friend list').splitlines(); F = {}; D = {}
+        for l in r:
+            w = l.split(' ')
+            if w[0] == 'FRIEND' and len(w) > 2: F[w[1]] = dict(kv.split('=', 1) for kv in w[2:] if '=' in kv)
+            elif w[0] == 'FDEV' and len(w) == 3: D.setdefault(w[1], set()).add(w[2])
+        return F, D, (r[-1] if r else '')
+    def log(s): return ''.join(rd(f) for f in s.outs)
+    def evs(s, ev, **kw):
+        out = []
+        for l in s.log().splitlines():
+            if l.startswith('EV1 '):
+                try: e = json.loads(l[4:])
+                except ValueError: continue
+                if e.get('ev') == ev and all(e.get(k) == v for k, v in kw.items()): out.append(e)
+        return out
+    # ---- the pay lines
+    def pay(s, cmd): return ctl(s.ctl, 'dir pay ' + cmd)
+    def ps(s): return s.line('PAY ', 'dir pay status')
+    def counts(s): return s.line('PAYT ', 'dir pay test-counts')
+    def ask(s, cap=60):   # a question now, and its answer taken (proven-at moved) or not within the cap
+        p0 = num(s.ps(), 'proven-at'); a0 = num(s.counts(), 'a'); time.sleep(5.2); r = s.pay('ask').strip()
+        t, _ = wait(lambda: num(s.counts(), 'a') > a0, cap); return r, t, p0
+    def sends(s): return [dict(kv.split('=', 1) for kv in l.split()[1:]) for l in s.pay('sends').splitlines() if l.startswith('SEND ')]
+    def page(s, before, limit, cap=60):   # a page of the history as the engine reads it: asked, the event, then read
+        n0 = len(s.evs('pay', what='history')); r = s.pay('history %d %d' % (before, limit))
+        if r.strip() == 'ok asked': wait(lambda: len(s.evs('pay', what='history')) > n0, cap); r = s.pay('history %d %d' % (before, limit))
+        ls = r.splitlines(); return (ls[0] if ls else ''), [dict(kv.split('=', 1) for kv in l.split()[1:]) for l in ls if l.startswith('E ')], (ls[-1] if ls else '')
+    def payee(s): return (rd(os.path.join(s.d, 'pay', 'payee')).split() or [''])[0]
+ENG = []; ENG_STOP = False
+def engine():   # the engine's part: each computer's friends file from its own lists (program-spec 132 and 133)
+    t_look = 0
+    while not ENG_STOP:
+        lk = time.time() - t_look >= 45
+        if lk: t_look = time.time()
+        for n in list(ENG):
+            if not n.engine or not n.on(): continue
+            if lk: ctl(n.ctl, 'dir owner look'); ctl(n.ctl, 'dir friend look')
+            d, last = n.devs(); F, D, lastf = n.fl()
+            if not last.startswith('ok ') or not lastf.startswith('ok '): continue
+            want = set(k for k, v in d.items() if v.get('self') == '0' and v.get('revoked') == '0')
+            for k in D: want |= D[k]
+            want.discard(n.dev)
+            try: have = set(open(n.fr).read().split())
+            except OSError: have = set()
+            if want != have: friends(n.fr, want)
+        time.sleep(0.5)
+def rnd(): return '%08x' % int.from_bytes(os.urandom(4), 'big')
+def pair(H, N, name, system, cap=40):   # the owner's own pairing code, shown on H, entered on N, approved
+    kn = 'own-' + rnd(); r = ctl(H.ctl, 'pake show %s own' % kn).strip(); m = re.match(r'code (\d{9}) life (\d+)$', r)
+    if not m: return dict(ok=False, show=r)
+    ctl(N.ctl, 'pake enter %s %s %s %s own' % (m.group(1), name, system, kn)); wait(lambda: H.pst().get('state') == 'confirm', cap); ctl(H.ctl, 'pake approve yes')
+    wait(lambda: N.pst().get('state') in ('done', 'failed') and H.pst().get('state') in ('done', 'failed'), 45)
+    return dict(ok=N.pst().get('state') == 'done' and H.pst().get('state') == 'done', n=N.pst().get('why'), h=H.pst().get('why'))
+def fpair(H, N, cap=60):   # a friend's code with its step: the two homes friends
+    kn = 'fr-' + rnd(); r = ctl(H.ctl, 'pake show %s friend sign' % kn).strip(); m = re.match(r'code (\d{9}) life (\d+)$', r)
+    if not m: return dict(ok=False, show=r)
+    ctl(N.ctl, 'pake enter %s - - %s friend sign' % (m.group(1), kn)); wait(lambda: N.fpst().get('state') in ('done', 'failed') and H.fpst().get('state') in ('done', 'failed'), cap)
+    return dict(ok=N.fpst().get('state') == 'done' and H.fpst().get('state') == 'done', n=N.fpst().get('why'), h=H.fpst().get('why'))
+def addr_of(L, owner_hex): return (re.search(r'\b([0-9a-f]{40})\b', led('address', L.rules, owner_hex).stdout) or [None, ''])[1]
+
+# ---- this test's own payee at the ledger (seeds it holds itself; nobody's): the statements a device would send, made by the reference
+class Own:
+    def __init__(s, L, tag):
+        s.L, s.seed, s.rec, s.payee = L, hashlib.blake2b(('test_pay owner ' + tag).encode(), digest_size=32).digest(), hashlib.blake2b(('test_pay recovery ' + tag).encode(), digest_size=32).digest(), os.urandom(32)
+        s.pub = R.ed_pub(s.seed); s.addr = R.address(L.net, s.pub)
+    def register(s): t = s.L.clock(); return back_of(s.L.put(R.payreg_kind1(s.seed, s.L.net, s.payee, R.ownrec(s.seed, R.ed_pub(s.rec), t - 10), t))[1])
+    def send(s, to, amount, t=None): return R.send(s.seed, s.L.net, to, amount, os.urandom(16), t or s.L.clock())
+
+def main_chain(L):
+    fwd = ['--pay-signers', L.signers(True), '--pay-forward']
+    A = Node('A', 0, owner=owner_key(1), pay=fwd); B = Node('B', 1, owner=owner_key(2), pay=fwd); A2 = Node('A2', 2, pay=['--pay-signers', L.signers(False)]); ENG.extend([A, B, A2]); ALL = (A, B, A2)
+    f = fpair(A, B); p = pair(A, A2, 'zebra%20desk', 'Linux')
+    # ---- PY1: A and B register through each other
+    t1, _ = wait(lambda: len(L.lines('PAYREG')) >= 2, 150); s0 = A.ps(); e0, sum0 = L.next_day(ALL)
+    ra, ta, _ = A.ask(); rb, tb, _ = B.ask(); sa, sb = A.ps(), B.ps(); ad_a, ad_b = addr_of(L, okey(1)), addr_of(L, okey(2))
+    check('PY1', f.get('ok') and t1 is not None and word(s0, 'registered') == '0' and ta is not None and tb is not None and word(sa, 'registered') == '1' and num(sa, 'epoch') == e0 and word(sa, 'address') == ad_a and len(ad_a) == 40
+          and word(sb, 'address') == ad_b and word(sa, 'path') == 'forwarder' and word(sa, 'home') == '1' and num(sa, 'credits') == 0 and A.pay('address').strip() == 'ok ' + ad_a and 'PAYREG taken' in L.log() and len(A.evs('pay', what='balance')) >= 1,
+          'the friendship %s; two PAYREG lines after %s s; before the epoch `%s`; after it A (asked %s, %s s) `%s`; B `%s`; the tool says A %s B %s' % (f, t1, s0, ra, ta, sa, sb, ad_a, ad_b))
+    # ---- PY2: the paired computer
+    r2, t2, _ = A2.ask(); s2 = A2.ps()
+    check('PY2', p.get('ok') and t2 is not None and word(s2, 'registered') == '1' and word(s2, 'home') == '0' and word(s2, 'address') == ad_a and len(L.lines('PAYREG', e0)) == 2 and A2.pay('send %s 1' % ad_b).strip() == 'err pay send: not the home' and not os.path.exists(os.path.join(A2.d, 'pay', 'payee')),
+          'the pairing %s; A2 (asked %s, %s s) `%s`; PAYREG lines in the epoch %d' % (p, r2, t2, s2, len(L.lines('PAYREG', e0))))
+    # ---- PY5: credits from the lab's line, a transfer, its fate
+    L.by_hand('LABCREDIT', (bytes.fromhex(A.payee()) + (5000000).to_bytes(8, 'little') + b'\x01').hex()); e1, _ = L.next_day(ALL); A.ask(); s5 = A.ps()
+    bad_ad = ad_b[:-1] + ('0' if ad_b[-1] != '0' else '1'); r_bad = [A.pay('send %s 5' % bad_ad).strip(), A.pay('send %s 0' % ad_b).strip(), A.pay('send %s 5' % ad_a).strip(), A.pay('send %s' % ad_b).strip()]
+    r5 = A.pay('send %s 1500000' % ad_b).strip(); tid = r5[3:] if r5.startswith('ok ') else ''
+    tr, _ = wait(lambda: any(x.get('id') == tid and x.get('state') == 'registered' for x in A.sends()), 90); n_send = len(L.lines('SEND'))
+    e2, _ = L.next_day(ALL); A.ask(); B.ask(); tap, _ = wait(lambda: any(x.get('id') == tid and x.get('state') == 'applied' for x in A.sends()), 60); sa5, sb5 = A.ps(), B.ps()
+    ev = [(e.get('state'), e.get('code')) for e in A.evs('pay', what='send', id=tid[:16])]
+    check('PY5', num(s5, 'credits') == 5000000 and num(s5, 'sendable') == 5000000 and r_bad == ['err pay send: the address does not check', 'err pay send: the amount is millionths, 1 or more', 'err pay send: your own address', 'err pay send: dir pay send ADDRESS AMOUNT']
+          and len(tid) == 64 and tr is not None and n_send == 1 and tap is not None and num(sa5, 'credits') == 3500000 and num(sb5, 'credits') == 1500000 and ('registered', 0) in ev and ('applied', 0) in ev and len(B.evs('pay', what='balance')) >= 2,
+          'with the lab\'s credits `%s`; the wrong lines %s; send `%s`; registered after %s s (%d SEND line); applied after %s s; A `%s`; B `%s`; A\'s send events %s' % (s5, r_bad, r5[:20], tr, n_send, tap, sa5, sb5, ev))
+    # ---- PY6: the pages
+    h1, e1s, l1 = A.page(0, 1); r_gap = A.pay('history 9 1').strip(); h2, e2s, l2 = A.page(num(h1, 'next'), 1); r_lim = A.pay('history 0 65').strip(); hb, ebs, _ = B.page(0, 8)
+    check('PY6', l1 == 'ok' and num(h1, 'first') == 2 and num(h1, 'count') == 1 and num(h1, 'total') == 2 and num(h1, 'next') == 2 and len(e1s) == 1 and e1s[0].get('kind') == 'sent' and e1s[0].get('id') == tid and e1s[0].get('other') == ad_b and e1s[0].get('after') == '3500000'
+          and r_gap == 'err pay history: ask the page above it first' and l2 == 'ok' and num(h2, 'first') == 1 and num(h2, 'next') == 0 and len(e2s) == 1 and e2s[0].get('kind') == 'lab' and r_lim == 'err pay history: BEFORE LIMIT, LIMIT 1 to 64'
+          and len(ebs) == 1 and ebs[0].get('kind') == 'received' and ebs[0].get('other') == ad_a and ebs[0].get('id') == tid,
+          'A\'s newest page `%s` %s; a page out of order `%s`; the page below `%s` %s; B\'s `%s` %s' % (h1, e1s, r_gap, h2, e2s, hb, ebs))
+    return A, B, A2, e0, e1, e2, ad_a, ad_b
+
+def stale_chain(L, A, e_old):   # PY3: the intake on an older state
+    s0 = A.ps(); n0 = len(A.evs('pay', what='stale')); newest = os.path.join(L.d, 'state.bin'); keep = Fp('state-newest.bin'); shutil.copyfile(newest, keep)
+    L.install(L.states[e_old]); r, t, _ = A.ask(); s1 = A.ps(); n1 = len(A.evs('pay', what='stale')); L.install(keep); r2, t2, _ = A.ask(); s2 = A.ps()
+    check('PY3', t is not None and n1 == n0 + 1 and num(s1, 'epoch') == num(s0, 'epoch') and num(s1, 'credits') == num(s0, 'credits') and num(s1, 'proven-at') == num(s0, 'proven-at') and 'an older root' in A.log() and t2 is not None and num(s2, 'proven-at') >= num(s0, 'proven-at') and len(A.evs('pay', what='stale')) == n1,
+          'before `%s`; the intake on epoch %d: asked %s, %s s, stale events %d to %d, `%s`; back on the newest: `%s`' % (s0, e_old, r, t, n0, n1, s1, s2))
+
+def lie_chain(L, A, B, A2):   # PY4: B changes a byte of what it carries; A2 forwards too, and tells the truth
+    A2.stop(); A2.args += ['--pay-forward']; A2.args[A2.args.index('--pay-signers') + 1] = L.signers(True); A2.start(); B.stop(); B.start({'MTL_TEST_PAY_FWD_FLIP': '1'})
+    wait(lambda: num(B.counts(), 'q') >= 0 and num(A2.counts(), 'q') >= 0, 20); time.sleep(3 * HELLO_S); n0 = len(A.evs('pay', what='stale')); got = []
+    for _ in range(4):   # (which partner A asks first is its own choice: four questions, so that the lying one is met at least once in most runs)
+        r, t, p0 = A.ask(40); got.append(t is not None)
+    cb, c2 = B.counts(), A2.counts(); B.stop(); B.start()
+    check('PY4', all(got) and len(A.evs('pay', what='stale')) == n0 and num(cb, 'fwd') + num(c2, 'fwd') >= 4 and num(c2, 'fwd') >= 1,
+          'four questions answered %s with B lying (B `%s`, A2 `%s`); stale events %d (a changed answer opens nothing: it is never judged)' % (got, cb, c2, len(A.evs('pay', what='stale')) - n0))
+
+def down_chain(L, A, ad_b):   # PY7
+    L.stop(); r = A.pay('send %s 1000' % ad_b).strip(); tid = r[3:] if r.startswith('ok ') else ''; time.sleep(25); w0 = [x.get('state') for x in A.sends() if x.get('id') == tid]
+    L.start(); tr, _ = wait(lambda: any(x.get('id') == tid and x.get('state') == 'registered' for x in A.sends()), 400, 1.0)
+    A.stop(); A.start({'MTL_TEST_PAY_LIFE_S': '8'}); ctl(A.ctl, 'dir pay test-clock %d' % L.add); time.sleep(3 * HELLO_S); L.stop(); r2 = A.pay('send %s 1000' % ad_b).strip(); tid2 = r2[3:] if r2.startswith('ok ') else ''
+    td, _ = wait(lambda: any(x.get('id') == tid2 and x.get('state') == 'dead' for x in A.sends()), 60); L.start()
+    check('PY7', w0 == ['waiting'] and tr is not None and td is not None and any(e.get('state') == 'dead' for e in A.evs('pay', what='send', id=tid2[:16])),
+          'the intake down: `%s`, %s after 25 s; registered %s s after it came back; with the hour as 8 s: `%s` dead after %s s' % (r[:12], w0, tr, r2[:12], td))
+
+def replay_chain(L, nodes=()):   # PY8 (its first half): this test as two devices' statements
+    Z, Y = Own(L, 'Z'), Own(L, 'Y'); rz, ry = Z.register(), Y.register(); L.by_hand('LABCREDIT', (Z.payee + (900).to_bytes(8, 'little') + b'\x01').hex()); L.next_day(nodes)   # (the credits are in a root before they are sent)
+    s = Z.send(Y.addr, 400); eph = os.urandom(32); sealed = R.seal(bytes.fromhex(L.intake), s, eph); n0 = len(L.lines('SEND'))
+    a1 = back_of(L.put_sealed(sealed, eph)[1]); a2 = back_of(L.put_sealed(sealed, eph)[1]); a3 = back_of(L.put(s)[1]); n1 = len(L.lines('SEND')); rr = Z.register()   # (a PAYREG of the same payee with another time: other bytes, so no repeat)
+    check('PY8', rz[:2] == ('back', 1) and ry[:2] == ('back', 1) and a1[:2] == ('back', 1) and a2 == ('no', 3, 8) and a3 == ('no', 3, 8) and n1 == n0 + 1 and rr == ('no', 1, 4),
+          'registered %s %s; the SEND %s; the same sealed bytes again %s; the same SEND sealed anew %s; SEND lines %d to %d; a second PAYREG of the same payee %s' % (rz, ry, a1, a2, a3, n0, n1, rr))
+    return Z, Y
+
+def direct_chain(L2):   # PY9: the lab's shortcut alone, on a ledger of its own
+    D = Node('D', 6, owner=owner_key(6), pay=['--pay-signers', L2.signers(False), '--pay-intake-direct', '%s,%s' % (L2.addr, L2.intake)]); N = Node('N', 7, owner=owner_key(7))
+    t1, _ = wait(lambda: len(L2.lines('PAYREG')) >= 1, 60); e, _ = L2.next_day([D]); r, t, _ = D.ask(); s = D.ps(); off = [N.pay(c).strip() for c in ('status', 'ask', 'address', 'send x 1', 'history 0 1')]
+    bad = subprocess.run([BIN, '--pay-intake-direct', '%s,%s' % (L2.addr, '00' * 32), '--pay-signers', L2.signers(False), '--dir', Fp('X-dir'), '--device-key', D.key, '--udp', '44499'], capture_output=True, text=True, cwd=OUT, timeout=20)
+    check('PY9', t1 is not None and t is not None and word(s, 'registered') == '1' and word(s, 'path') == 'direct' and num(s, 'epoch') == e and off == ['err pay: not on'] * 5 and 'THE LAB SHORTCUT' in D.log() and bad.returncode != 0 and 'no intake' in (bad.stderr + bad.stdout),
+          'a PAYREG line after %s s; asked %s, %s s: `%s`; a node with no option %s; a key that is no intake\'s: exit %d' % (t1, r, t, s, off, bad.returncode))
+    D.stop(); N.stop()
+
+def held_chain(L, A, B, Z, Y, ad_a):   # PY10: holds set by hand (no rule makes one yet)
+    e, _ = L.next_day((A, B)); cur = os.path.join(L.d, 'state.bin'); h1 = Fp('state-held-1.bin'); h2 = Fp('state-held-2.bin')
+    r1 = led('hold', cur, h1, A.payee(), 'penalty', '--sign', L.sign); r2 = led('hold', h1, h2, Z.payee.hex(), 'withheld', '--sign', L.sign); L.install(h2); L.stop(); L.start()
+    ra, ta, _ = A.ask(); s = A.ps(); ad_b = word(B.ps(), 'address'); r_send = A.pay('send %s 5' % ad_b).strip(); n0 = len(L.lines('SEND'))
+    az = back_of(L.put(Z.send(Y.addr, 1))[1]); ay = back_of(L.put(Y.send(Z.addr, 1))[1]); n1 = len(L.lines('SEND'))
+    check('PY10', r1.returncode == 0 and r2.returncode == 0 and ta is not None and word(s, 'held-from-sending') == '1' and word(s, 'hold') == 'held' and num(s, 'sendable') == 0 and r_send == 'err pay send: held' and az == ('no', 3, 14) and ay[:2] == ('back', 1) and n1 == n0 + 1,
+          'the holds made (%d, %d); A `%s`; its send `%s`; a held payee\'s SEND put to the intake %s; a SEND to the held payee %s; SEND lines %d to %d' % (r1.returncode, r2.returncode, s, r_send, az, ay, n0, n1))
+
+def fwd_chain(L, A, A2):   # PY11: A as a forwarder, asked by its own paired computer's test frames
+    def frame(body): return ctl(A2.ctl, 'dir owner test-frame 71 %s' % body.hex()).strip()
+    time.sleep(12); c0 = A.counts(); junk = os.urandom(8) + os.urandom(32) + os.urandom(100); r1 = [frame(junk) for _ in range(3)]; time.sleep(2); c1 = A.counts()
+    known = [frame(os.urandom(8) + bytes.fromhex(L.intake) + os.urandom(100)) for _ in range(20)]; time.sleep(15); c2 = A.counts(); short = frame(os.urandom(8) + bytes.fromhex(L.intake) + os.urandom(10)); time.sleep(1); c3 = A.counts()
+    check('PY11', all(x.startswith('ok ') for x in r1 + known) and num(c1, 'fwd') == num(c0, 'fwd') and num(c1, 'fwd_no') == num(c0, 'fwd_no') + 3 and num(c2, 'fwd') == num(c1, 'fwd') + 5 and num(c2, 'fwd_no') >= num(c1, 'fwd_no') + 15 and c3 == c2 and 'not taken' in L.log(),
+          'an unknown intake three times: `%s` to `%s`; its own intake 20 at once: `%s` (5 carried; the rest busy, and each carried one answered `not taken` by the intake); a body too short dropped `%s`' % (c0, c1, c2, c3))
+
+def recnew_chain(L, Z):   # PY12 (its ledger half)
+    new_rec = hashlib.blake2b(b'test_pay new recovery', digest_size=32).digest(); t = L.clock(); orec = R.ownrec(Z.seed, R.ed_pub(new_rec), t)
+    signed = R.recnew(Z.rec, orec); rn = signed[:178]
+    a0 = back_of(L.put(rn + bytes(64))[1]); a1 = back_of(L.put(signed)[1]); a2 = back_of(L.put(signed)[1]); n = len(L.lines('RECNEW')); e, summ = L.next_day(); t = L.clock()
+    k_old, k_new = hashlib.blake2b(b'test_pay key by old words', digest_size=32).digest(), hashlib.blake2b(b'test_pay key by new words', digest_size=32).digest()
+    s_old = back_of(L.put(R.succeed(Z.rec, Z.pub, R.ed_pub(k_old), t))[1]); s_new = back_of(L.put(R.succeed(new_rec, Z.pub, R.ed_pub(k_new), t))[1])
+    check('PY12', a0 == ('no', 4, 1) and a1[:2] == ('back', 1) and a2 == ('no', 4, 4) and n == 1 and '1 RECNEW' in summ and s_old == ('no', 2, 1) and s_new[:2] == ('back', 1),
+          'not signed %s; signed %s; again %s; RECNEW lines %d; after the epoch a SUCCEED by the old words %s, by the new %s' % (a0, a1, a2, n, s_old, s_new))
+
+start([sys.executable, os.path.join(HERE, 'fake_dht.py'), '%d,%d,%d' % (DHTP, DHTP + 1, DHTP + 2)], Fp('dht.out'))
+start([sys.executable, os.path.join(HERE, 'stun_fake.py'), str(STUNP), '127.0.0.1'], Fp('stun1.out'))
+start([sys.executable, os.path.join(HERE, 'stun_fake.py'), str(STUNP), '127.0.0.2'], Fp('stun2.out'))
+time.sleep(0.7)
+try:
+    threading.Thread(target=engine, daemon=True).start()
+    def guard(fn, name, *a):
+        try: return fn(*a)
+        except Exception as e: check(name, False, 'the test itself failed: %r' % (e,)); return None
+    L = Ledger('ledger', LEDP).start(); M = None; Z = Y = None
+    if ONLY & {'main', 'stale', 'lie', 'down', 'held', 'fwd'}: M = guard(main_chain, 'PY main', L)   # (the chains below stand on the main one's two homes)
+    if M:
+        A, B, A2, e0, e1, e2, ad_a, ad_b = M
+        if 'stale' in ONLY: guard(stale_chain, 'PY3', L, A, e1)
+        if 'fwd' in ONLY: guard(fwd_chain, 'PY11', L, A, A2)
+        if 'lie' in ONLY: guard(lie_chain, 'PY4', L, A, B, A2)
+        if 'down' in ONLY: guard(down_chain, 'PY7', L, A, ad_b)
+    if ONLY & {'replay', 'held', 'recnew'}:
+        zy = guard(replay_chain, 'PY8', L, M[:3] if M else ())
+        if zy: Z, Y = zy
+    if 'held' in ONLY and M and Z: guard(held_chain, 'PY10', L, M[0], M[1], Z, Y, M[6])
+    if 'recnew' in ONLY and Z: guard(recnew_chain, 'PY12', L, Y)   # (Y: Z may be held by now)
+    if 'direct' in ONLY: guard(direct_chain, 'PY9', Ledger('ledger2', LEDP + 1).start())
+except SystemExit: pass
+finally:
+    ENG_STOP = True
+    for p in procs:
+        try: p.kill()
+        except Exception: pass
+k = sum(1 for _, ok in RES if ok); print('== %d of %d pass (out: %s)' % (k, len(RES), OUT), flush=True)
+if AR.json: json.dump(RJ, open(AR.json, 'w'), indent=1)
+if RES and k == len(RES): print('ALL PASS')
+sys.exit(0 if RES and k == len(RES) else 1)
