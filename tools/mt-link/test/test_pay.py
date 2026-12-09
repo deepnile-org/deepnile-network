@@ -44,6 +44,15 @@
 #                 .ev.done, its line in EPOCH.evdone; a file whose hash fails is never sent
 # fwdlarge   PY28 --pay-fwd-large on a home and on its forwarder: three kept counts in fewer than three bundles; PY28b with a
 #                 forwarder that lacks the option: the home falls back and the three are accepted one a bundle
+# ---- round 980 (mt-node v9.8zb; directory-spec 3b.13c), each outside the default list; WRITTEN, NOT RUN:
+# answers10  PY29 a home with no new option beside a ledger of round L10 with the newer record of the run: no `answers10=`, the
+#                 three new lines say `not on`, a denied-pages folder the test made is never touched
+#            PY30 the same ledger, a home with --pay-answers10: answers10=1 meta2=1 pages=-, the parameters taken, stale 0; a home
+#                 with it beside a ledger with the older record: meta2=0
+#            PY31 a page file with no head held: `dir pay denied` says state=none, denied.txt is the answer's whole list
+# kinds      PY32 --pay-kinds on a seeder with a store door and on a downloader that dialed `CARD store`: a piece told by
+#                 `dir pay seeded` is signed, answered and kept as the seeder's file of kind 3; one byte more is refused
+#            PY33 a seeder without the option: three sends, no answer, no file
 # recnewhome PY12h (PY12's home half) a signed RECNEW on the main chain's home by `dir owner recnew`: the home sends it to the
 #                 ledger by itself after its next answer, once
 # NOT WRITTEN, and why: PY8's second half (a recorded answer handed to a node twice) has no way in from a test: an answer reaches
@@ -57,7 +66,7 @@ ap.add_argument('--ledger-exe', default=os.path.join(HERE, '..', '..', 'ledger',
 ap.add_argument('--only', default='main,stale,lie,down,replay,direct,held,fwd,recnew,check'); ap.add_argument('--out', default=''); ap.add_argument('--json', default='')
 AR = ap.parse_args()
 ONLY = set(w for w in AR.only.split(',') if w)
-WORDS = ['main', 'stale', 'lie', 'down', 'replay', 'direct', 'held', 'fwd', 'recnew', 'check', 'revoke', 'removed', 'rows', 'workoff', 'earn', 'tsq', 'answers9', 'evidence', 'fwdlarge', 'recnewhome']   # (round 965: revoke, PY-R1, outside the default list; round 969: removed PY14, rows PY15, outside it too; round 971: workoff PY16, earn PY17 PY18 PY20 PY21 PY22, tsq PY19, outside it too)
+WORDS = ['main', 'stale', 'lie', 'down', 'replay', 'direct', 'held', 'fwd', 'recnew', 'check', 'revoke', 'removed', 'rows', 'workoff', 'earn', 'tsq', 'answers9', 'evidence', 'fwdlarge', 'recnewhome', 'answers10', 'kinds']   # (round 980: answers10 PY29 PY30 PY31, kinds PY32 PY33, outside the default list)   # (round 965: revoke, PY-R1, outside the default list; round 969: removed PY14, rows PY15, outside it too; round 971: workoff PY16, earn PY17 PY18 PY20 PY21 PY22, tsq PY19, outside it too)
 if ONLY - set(WORDS): sys.exit('--only takes %s: not %s' % (', '.join(WORDS), AR.only))
 BIN = os.path.abspath(AR.bin); CARD = os.path.abspath(AR.card_exe); LED = os.path.abspath(AR.ledger_exe)
 OUT = os.path.abspath(os.path.join(AR.out or HERE, 'pay-' + time.strftime('%H%M%S'))); os.makedirs(OUT, exist_ok=True)
@@ -615,6 +624,99 @@ def recnew_chain(L, Z):   # PY12 (its ledger half)
     check('PY12', a0 == ('no', 4, 1) and a1[:2] == ('back', 1) and a2 == ('no', 4, 4) and n == 1 and '1 RECNEW' in summ and s_old == ('no', 2, 1) and s_new[:2] == ('back', 1),
           'not signed %s; signed %s; again %s; RECNEW lines %d; after the epoch a SUCCEED by the old words %s, by the new %s' % (a0, a1, a2, n, s_old, s_new))
 
+# ---- round 980 (mt-node v9.8zb; directory-spec 3b.13c). WRITTEN, NOT RUN
+def l10_or_skip(names):
+    if re.search(r'-l[1-9]\b', os.path.basename(LED)): print('SKIP %s  the ledger %s is before round L10 (--ledger-exe)' % (names, os.path.basename(LED)), flush=True); return False
+    return True
+def answers10_chain(LA, LB):   # PY29, PY30, PY31
+    # LA: a ledger whose rules turn on the parameters, the denied list, the newer record of the run and the list by pages; LB: one with
+    # the parameters and the list and the OLDER record of the run. Three homes that dial their intake themselves (THE LAB'S SHORTCUT):
+    # V with no new option and U with --pay-answers10 on LA, U2 with --pay-answers10 on LB. NOT KNOWN BEFORE A RUN: whether the tool's
+    # intake answers a question by round L10's decision under these keys; no ledger of a test holds 2,049 denied tickets, so no head
+    # comes and the pages' own path is the selftest's M980 (OWED with a real list: 3b.13c).
+    if not l10_or_skip('PY29-PY31'): return
+    vd, ud, u2d = Fp('v10-work'), Fp('u10-work'), Fp('u10b-work')
+    def home(tag, i, L, wd, more): return Node(tag, i, owner=owner_key(i), pay=['--pay-signers', L.signers(False), '--pay-intake-direct', '%s,%s' % (L.addr, L.intake), '--pay-work', wd, '--pay-tickets', '1000000,2'] + more)
+    V = home('V10', 23, LA, vd, []); U = home('U10', 24, LA, ud, ['--pay-answers10']); U2 = home('U10b', 25, LB, u2d, ['--pay-answers10'])
+    ta, _ = wait(lambda: len(LA.lines('PAYREG')) >= 2, 90); tb, _ = wait(lambda: len(LB.lines('PAYREG')) >= 1, 60); ea, _ = LA.next_day([V, U]); eb, _ = LB.next_day([U2])
+    page = b'DNDG1' + os.urandom(60); pf = {}
+    for d in (vd, ud):
+        pd = os.path.join(d, 'denied-pages', str(ea)); os.makedirs(pd, exist_ok=True); pf[d] = os.path.join(pd, '0.pg'); open(pf[d], 'wb').write(page)
+    V.ask(); U.ask(); U2.ask(); time.sleep(35.0); wv, wu, w2 = wline(V), wline(U), wline(U2)
+    same = lambda d: open(pf[d], 'rb').read() == page and sorted(os.listdir(os.path.dirname(pf[d]))) == ['0.pg']
+    rv = [V.pay(x).strip() for x in ('denied', 'kinds', 'seeded %s %s 1 1' % ('ab' * 32, 'cd' * 16))]
+    check('PY29', ta is not None and wv.startswith('WORK ') and 'answers10=' not in wv and 'answers9=' not in wv and rv == ['err pay denied: not on', 'err pay kinds: not on', 'err pay seeded: not on'] and same(vd)
+          and not os.path.exists(os.path.join(vd, 'denied.txt')) and not os.path.exists(os.path.join(vd, 'old')) and num(V.counts(), 'stale') == 0 and num(V.ps(), 'proven-at') == ea and V.on(),
+          'no new option, beside a ledger with the newer record of the run: the WORK line ends `%s`; the three lines %s; the page file the test put is untouched %s; denied.txt there %s; stale %d; proven-at %d (the root of epoch %d)' % (
+              ' '.join(wv.split()[-3:]), rv, same(vd), os.path.exists(os.path.join(vd, 'denied.txt')), num(V.counts(), 'stale'), num(V.ps(), 'proven-at'), ea))
+    du = U.pay('denied').strip().split('\n'); dn = rd(os.path.join(ud, 'denied.txt')).split('\n')
+    check('PY30', word(wu, 'answers10') == '1' and word(wu, 'meta2') == '1' and word(wu, 'pages') == '-' and word(wu, 'answers9') == '1' and num(wu, 'params') == ea and word(wu, 'limit') == '2000000' and num(U.counts(), 'stale') == 0 and num(U.ps(), 'proven-at') == ea
+          and tb is not None and word(w2, 'answers10') == '1' and word(w2, 'meta2') == '0' and word(w2, 'pages') == '-' and num(w2, 'params') == eb and num(U2.counts(), 'stale') == 0 and '--pay-answers9 is on with it' in U.log() and U.on() and U2.on(),
+          '--pay-answers10 beside the newer record of the run: `%s`, stale %d, proven-at %d; beside the older record: `%s`, stale %d' % (' '.join(wu.split()[-8:]), num(U.counts(), 'stale'), num(U.ps(), 'proven-at'), ' '.join(w2.split()[-8:]), num(U2.counts(), 'stale')))
+    check('PY31', du[:1] == ['DENIED epoch=0 total=0 pages=0 held=0 bad=0 state=none'] and du[-1:] == ['ok'] and same(ud) and len(dn) == 2 and dn[0].startswith('#') and dn[1] == '' and word(wu, 'denied') == '0',
+          'a page file with no head held: `%s`; the file untouched %s; denied.txt %d line(s) (the whole list of the answer: none denied); denied=%s' % (du[0] if du else '', same(ud), len(dn) - 1, word(wu, 'denied')))
+    for n in (V, U, U2): n.stop()
+def store_srv(port, blob):   # the program's store behind the door, as this test plays it: every connection gets the blob
+    ls = socket.socket(socket.AF_INET, socket.SOCK_STREAM); ls.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); ls.bind(('127.0.0.1', port)); ls.listen(4)
+    def run():
+        while True:
+            try: c, _ = ls.accept()
+            except OSError: return
+            try: c.sendall(blob); time.sleep(3.0)
+            except OSError: pass
+            finally: c.close()
+    threading.Thread(target=run, daemon=True).start(); return ls
+def fetch(ips, port, n, cap=40.0):   # the bytes a local connection to a dialed map reads (the sending half is never closed first)
+    for ip in ips:
+        try: s = socket.create_connection((ip, port), timeout=3.0)
+        except OSError: continue
+        got = 0; s.settimeout(2.0); t_end = time.time() + cap
+        try:
+            while got < n and time.time() < t_end:
+                try: d = s.recv(65536)
+                except socket.timeout: continue
+                if not d: break
+                got += len(d)
+        except OSError: pass
+        finally: s.close()
+        return got
+    return -1
+def kinds_chain(LK):   # PY32, PY33
+    # A seeder S with --pay-kinds and --pay-work whose program (this test) holds a store door on a listener; a seeder S2 with a door and
+    # WITHOUT the option; a downloader Dn with --pay-kinds and no work folder. Dn dials each seeder's own published card with the word
+    # `store`, reads the blob through the map and tells its node the bytes as one piece. NOT KNOWN BEFORE A RUN, and what this case shows
+    # first: whether a published card carries field 21 while the door is held (link-spec 15b's owed case), whether the dial through the
+    # door reaches the listener (15a's owed case), where the map listens, and whether a directory datagram crosses a session by card
+    # between two strangers. Each step is said in the detail so that the first one that fails is seen.
+    SP, SP2 = 44511, 44512; blob = os.urandom(300000); model = '3c' * 16; sd, s2d = Fp('s-work'), Fp('s2-work')
+    def kp(wd, more): return ['--pay-signers', LK.signers(False), '--pay-intake-direct', '%s,%s' % (LK.addr, LK.intake)] + (['--pay-work', wd] if wd else []) + more
+    S = Node('S', 26, owner=owner_key(26), pay=kp(sd, ['--pay-kinds'])); S2 = Node('S2', 27, owner=owner_key(27), pay=kp(s2d, [])); Dn = Node('Dn', 28, owner=owner_key(28), pay=kp(None, ['--pay-kinds']))
+    store_srv(SP, blob); store_srv(SP2, blob); kl = lambda: Dn.line('KINDS ', 'dir pay kinds'); ks = lambda: S.line('KINDS ', 'dir pay kinds')
+    def dial_store(to, port, cap=150.0):   # the door is said again at each try (its life is 180 s); the card is the one the seeder's node publishes
+        t_end = time.time() + cap; r = ''
+        while time.time() < t_end:
+            ctl(to.ctl, 'store-port %d' % port); r = ctl(Dn.ctl, 'dial %s store' % os.path.join(to.d, 'day.card'), 30.0).strip()
+            if r.startswith('ok '): return r
+            time.sleep(5.0)
+        return r
+    r1 = dial_store(S, SP); mp = int(r1.split()[1]) if r1.startswith('ok ') and len(r1.split()) > 1 and r1.split()[1].isdigit() else 0
+    got = fetch((Dn.ip, '127.0.0.1'), mp, len(blob)) if mp else -1; time.sleep(1.5); k0 = kl()
+    bads = [Dn.pay(x).strip() for x in ('seeded %s %s 5' % (S.dev, model), 'seeded %s %s 5 1' % (Dn.dev, model), 'seeded %s %s 5 1' % ('ab' * 32, model), 'seeded %s %s 70000 1' % (S.dev, model))]
+    rs = Dn.pay('seeded %s %s 5 %d' % (S.dev, model, len(blob))).strip(); tk, _ = wait(lambda: num(kl(), 'seed-answered') >= 1, 20, 0.5)
+    more = Dn.pay('seeded %s %s 5 1' % (S.dev, model)).strip(); e = LK.epoch(); cdir = os.path.join(sd, 'counts', str(e)); wcs = [f for f in os.listdir(cdir) if f.endswith('.wc')] if os.path.isdir(cdir) else []
+    tc, _ = wait(lambda: 'kind=3' in S.pay('counts %d' % e), 40, 1.0); cl = next((l for l in S.pay('counts %d' % e).splitlines() if 'kind=3' in l), ''); k1, k1s = kl(), ks()
+    check('PY32', r1.startswith('ok ') and got == len(blob) and bads == ['err pay seeded: DEVICE MODEL UNIT BYTES', 'err pay seeded: own', 'err pay seeded: no session', 'err pay seeded: DEVICE MODEL UNIT BYTES'] and rs == 'ok 1 %d' % len(blob) and tk is not None
+          and more == 'err pay seeded: more than came' and len(wcs) == 1 and tc is not None and num(cl, 'seq') == 1 and num(cl, 'amount') == len(blob) and num(cl, 'wu') == 0 and num(k1, 'seed-signed') == 1 and num(k1, 'seed-channels') == 1
+          and num(k1s, 'seed-in') >= 1 and num(k1s, 'seed-kept') == 1 and num(k1s, 'seed-receivers') == 1 and S.on() and Dn.on(),
+          '`dial CARD store` %r; %d of %d bytes through the map; four lines of a wrong kind %s; the piece told: %r, answered after %s s; one byte more: %r; the seeder\'s folder holds %d file(s) of the epoch, `%s`; the downloader `%s`; the seeder `%s`' % (
+              r1[:60], got, len(blob), bads, rs, tk, more, len(wcs), cl.strip()[:110], k1[:140], k1s[-90:]))
+    r2 = dial_store(S2, SP2); mp2 = int(r2.split()[1]) if r2.startswith('ok ') and len(r2.split()) > 1 and r2.split()[1].isdigit() else 0
+    got2 = fetch((Dn.ip, '127.0.0.1'), mp2, len(blob)) if mp2 else -1; time.sleep(1.5); s0 = num(kl(), 'seed-sent'); a0 = num(kl(), 'seed-answered'); rs2 = Dn.pay('seeded %s %s 5 %d' % (S2.dev, model, len(blob))).strip(); time.sleep(19.0); k2 = kl()
+    check('PY33', r2.startswith('ok ') and got2 == len(blob) and rs2 == 'ok 1 %d' % len(blob) and num(k2, 'seed-sent') == s0 + 3 and num(k2, 'seed-answered') == a0 and not os.path.isdir(os.path.join(s2d, 'counts')) and S2.pay('kinds').strip() == 'err pay kinds: not on' and S2.on() and Dn.on(),
+          'a seeder without --pay-kinds: `dial CARD store` %r, %d bytes; the piece told %r; 19 s on: sent %d -> %s (three sends: at once, after 5 s, after 10 s more), answered %d -> %s; a counts folder at the seeder %s' % (
+              r2[:60], got2, rs2, s0, word(k2, 'seed-sent'), a0, word(k2, 'seed-answered'), os.path.isdir(os.path.join(s2d, 'counts'))))
+    for n in (S, S2, Dn): n.stop()
+
 start([sys.executable, os.path.join(HERE, 'fake_dht.py'), '%d,%d,%d' % (DHTP, DHTP + 1, DHTP + 2)], Fp('dht.out'))
 start([sys.executable, os.path.join(HERE, 'stun_fake.py'), str(STUNP), '127.0.0.1'], Fp('stun1.out'))
 start([sys.executable, os.path.join(HERE, 'stun_fake.py'), str(STUNP), '127.0.0.2'], Fp('stun2.out'))
@@ -649,6 +751,9 @@ try:
     if 'answers9' in ONLY: guard(answers9_chain, 'PY24-PY26', Ledger('ledger6', LEDP + 5, fmt=5, earn=True).rules_set(ledger__answer_params=True, tickets__denied_list=True, work__active={'2e' * 16: [5, 6, 7, 8]}).start(), Ledger('ledger7', LEDP + 6, fmt=5, earn=True).start())   # (round 977)
     if 'evidence' in ONLY: guard(evidence_chain, 'PY27', Ledger('ledger8', LEDP + 7, fmt=5, earn=True).rules_set(exams__take_evidence=True).start())   # (round 977)
     if 'fwdlarge' in ONLY: guard(fwdlarge_chain, 'PY28', Ledger('ledger9', LEDP + 8, fmt=5, earn=True).start())   # (round 977)
+    if 'answers10' in ONLY: guard(answers10_chain, 'PY29-PY31', Ledger('ledger10', LEDP + 80, fmt=5, earn=True).rules_set(ledger__answer_params=True, tickets__denied_list=True, tickets__denied_pages=True, ledger__meta_params=True).start(),
+                                  Ledger('ledger11', LEDP + 81, fmt=5, earn=True).rules_set(ledger__answer_params=True, tickets__denied_list=True).start())   # (round 980)
+    if 'kinds' in ONLY: guard(kinds_chain, 'PY32-PY33', Ledger('ledger12', LEDP + 82, fmt=5, earn=True).start())   # (round 980)
 except SystemExit: pass
 finally:
     ENG_STOP = True
