@@ -5568,6 +5568,48 @@ def ln15_case():   # chain-spec 27.10, LN-I15: three blocks, the kept input spil
     stop(b1, *b2, b3, nw1, nw2)
 if want('LN15'): ln15_case()
 
+# --- round 981 (block-layer-spec 8l.14; directory-spec 3b.13b): the evidence file this device's node carries (X10v; WRITTEN, NOT RUN).
+# For the form with the pay path: in the other form MT_BLOCK_ECONOMY is never on and the case fails by its first run, saying so
+def ev_files(d):   # the files under a work folder's evidence/ -> [(its epoch folder's name, its name, its bytes)]
+    out = []
+    for root, _, fs in os.walk(os.path.join(d, 'evidence')):
+        for f in sorted(fs): out.append((os.path.basename(root), f, open(os.path.join(root, f), 'rb').read()))
+    return out
+def ev_file_py(ep, name, b):   # 8l.14's table, read here: "DNXV1" | epoch u32 | form u8 0 | len u16 | the DNEX4 | BLAKE2b-256 -> (the record or None, what)
+    if len(b) < 12 + 5 + 32 or b[:5] != b'DNXV1': return None, 'not a DNXV1'
+    if hashlib.blake2b(b[:-32], digest_size=32).digest() != b[-32:]: return None, 'its hash does not hold'
+    e, = struct.unpack_from('<I', b, 5); ln, = struct.unpack_from('<H', b, 10); rec = b[12:12 + ln]
+    if str(e) != ep: return None, 'epoch %d in a folder named %s' % (e, ep)
+    if b[9] != 0 or len(b) != 12 + ln + 32 or rec[:5] != b'DNEX4': return None, 'its form, its length or its record\'s name'
+    if name != hashlib.sha256(rec).digest()[:16].hex() + '.ev': return None, 'its name is not its record\'s'
+    return rec, 'read'
+def x10v_run(tag, econ, rules=True):   # X10's decoy (a noisy lead, two honest candidates), the three keys' networks in MT_BLOCK_NETS, a work folder
+    ld = Member(port(), tag + '-lead', {'MT_BLOCK_CHEAT': 'noise:0.01'}); c = Member(port(), tag + '-c'); t3 = Member(port(), tag + '-t')
+    cf = cands_file(tag, [(ld, 'n1'), (c, 'n2'), (t3, 'n3')]); tf = trust_file(tag); ef = tf + '.evidence.jsonl'
+    d = os.path.join(OUT, tag + '-econ'); os.makedirs(d, exist_ok=True)
+    if rules: open(os.path.join(d, 'rules.txt'), 'w', newline='\n').write('# written by run_suite.py (X10v)\nnet %s %s\n' % ('11' * 32, '22' * 32))
+    kw = {'MT_BLOCK_NETS': nets_file(tag, {ld.key: 'n1', c.key: 'n2', t3.key: 'n3'})}
+    if econ: kw.update({'MT_BLOCK_ECONOMY': '1', 'MT_BLOCK_ECONOMY_DIR': d})
+    rc, o = head(tag, [ld.port], 64, env=exam_env(cf, tf, 1, **kw)); r = parse(o); stop(ld, c, t3)
+    return {'rc': rc, 'raws': exev_lines(ef), 'files': ev_files(d), 'dir': d, 'lead': ld.key,
+            'l2': [e for e in r['events'] if e.startswith('EXAM EVIDENCE') and 'its DNEX4 for this device\'s node' not in e], 'l4': [e for e in r['events'] if 'its DNEX4 for this device\'s node' in e]}
+def x10v_case():
+    k = x10v_run('X10v', True); u = x10v_run('X10v-unset', False); n = x10v_run('X10v-norules', True, rules=False)
+    evs = [f for f in k['files'] if f[1].endswith('.ev')]; rec, what = ev_file_py(*evs[0]) if len(evs) == 1 else (None, '%d .ev files' % len(evs)); raw = k['raws'][0] if k['raws'] else b''
+    f2 = exev_py(raw) if raw else {}; nv = len(f2.get('votes', []))
+    # a DNEX4's end: ... | rows hash 32 | source 1 | the accuser's network 8 | the examinee's network 8 | signature 64 (8l.10)
+    src = rec[-81] if rec else None; acc = rec[-80:-72] if rec else b''; exm = rec[-72:-64] if rec else b''
+    ok = (k['rc'] == 0 and len(k['raws']) >= 1 and rec is not None and rec[5:37] == f2.get('accuser') and rec[37:69].hex() == k['lead'] and len(rec) == len(raw) + 8 * nv + 17 and len(rec) <= 65535
+          and src == 3 and exm[:1] == b'\x01' and acc[:1] == b'\x00' and evs[0][0] == str(int(time.time()) // 86400) and not [f for f in k['files'] if f[1].endswith('.tmp')]
+          and len(k['l4']) == 1 and 'its DNEX4 for this device\'s node: written: ' in k['l4'][0] and bool(k['l2'])
+          and u['rc'] == 0 and len(u['raws']) >= 1 and not u['files'] and not os.path.isdir(os.path.join(u['dir'], 'evidence')) and not u['l4'] and bool(u['l2'])
+          and n['rc'] == 0 and len(n['raws']) >= 1 and not n['files'] and len(n['l4']) == 1 and 'its DNEX4 for this device\'s node: not written: ' in n['l4'][0] and bool(n['l2']))
+    result('X10v', ok, 'the economy on: exit %s, %d DNEX2, %d files under evidence/ (%s), its file %s; its record %s bytes against the DNEX2\'s %d and %d votes, its source %s, its examinee %s, the examinee\'s network\'s form %s, the accuser\'s %s; its line: %s; '
+                       'the economy unset: exit %s, %d DNEX2, %d files, its DNEX4 lines %d; no rules.txt: exit %s, %d DNEX2, %d files, its line: %s' % (
+        k['rc'], len(k['raws']), len(k['files']), [f[0] + '/' + f[1] for f in k['files']][:3], what, len(rec) if rec else None, len(raw), nv, src, 'the cheater' if rec and rec[37:69].hex() == k['lead'] else 'NOT the cheater',
+        exm[:1].hex(), acc[:1].hex(), (k['l4'] or ['none (the form without the pay path never writes it)'])[0][:260], u['rc'], len(u['raws']), len(u['files']), len(u['l4']), n['rc'], len(n['raws']), len(n['files']), (n['l4'] or ['none'])[0][:200]))
+if want('X10v'): x10v_case()
+
 def zero_lines(m): return [ln for ln in open(m.out, encoding='utf-8', errors='replace').read().splitlines() if ln.startswith('ZERO')]
 def zero_audit(ln): mm = re.search(r'audit (-?\d+) nonzero', ln); return int(mm.group(1)) if mm else None
 def zero_cells(ln): mm = re.search(r': (\d+) cells zeroed', ln); return int(mm.group(1)) if mm else None

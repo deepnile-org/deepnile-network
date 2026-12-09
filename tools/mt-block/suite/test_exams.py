@@ -74,6 +74,9 @@
 #    WRITTEN, NOT RUN)
 #   (round 979: SX19d-SX19g, the outcome's resume states behind MT_BLOCK_EXAM_OUTCOME: the state file outcome.keep, a later
 #    process that takes up a KEPT, a RECORDED and an OPEN outcome; WRITTEN, NOT RUN)
+#   (round 981: SX19h, SX19i (its state-file form): a decoy whose members hold the head's tickets (run981: run978 with
+#    test_wc.py's folder, units and ticket one-shot): the claim's channels, a count before its record's time; SX19j, SX19k:
+#    a DONE outcome's folder moved to decoys-old after 30 days; WRITTEN, NOT RUN)
 #   (round 848: SX41a's and SX41b's plain runs send T2 one second after T1 and read his first words of T2 as the decoy runs: their result
 #         lines carry both times and the difference, read, not judged; tests owed 313)
 #   (round 849: SX41a's and SX41b's result lines carry the abandon's times from the decoy's log (8q HS3.3e2a), read, not judged)
@@ -1645,6 +1648,98 @@ def case_sx19g():   # round 979: an OPEN outcome: within its decoy's life a late
     ok = bool(r['done'] and s1 and s2 and l1['rdy'] and l2['rdy'] and ot1 == ot0 and st1 == 2 and 'OUTCOME: OPEN past its decoy\'s life and not resumed' in ot2 and st2 == 4 and l1['rc'] == 0 and l2['rc'] == 0)
     result('SX19g', ok, 'D_DONE seen %s; OPEN with a draw of now: the later process ready %s, outcome.txt %s, the state %s; OPEN with a draw 8 days back: ready %s, "OPEN past its decoy\'s life" %s, the state %s; exits %s and %s' % (
         r['done'], l1['rdy'], 'UNCHANGED' if ot1 == ot0 else 'CHANGED', st1, l2['rdy'], 'OPEN past its decoy\'s life' in ot2, st2, l1['rc'], l2['rc']))
+# ---- round 981 (block-layer-spec 8q): test_wc.py's tickets inside this file's served conversation (SX19h, SX19i), a DONE outcome's folder (SX19j, SX19k)
+MH981 = 'c9' * 16; NET981 = ('11' * 32, '22' * 32); TSEED981 = os.urandom(32).hex(); A981 = 1000000   # test_wc.py's made-up model hash, network names, ticket key and unit figure
+def env981(): return {k: v for k, v in os.environ.items() if not k.startswith('MT_BLOCK_')}
+def ticket981(head_hex, limit):   # test_wc.py's ticket(): the binary's test one-shot -> (the ticket's 230 hex, the ticket key's public half)
+    p = subprocess.run([ARGS.exe, 'wc-ticket', TSEED981, NET981[0], NET981[1], str(int(time.time()) // 86400), os.urandom(16).hex(), head_hex, str(limit)], capture_output=True, text=True, timeout=60, env=env981())
+    x = p.stdout.split()
+    if p.returncode != 0 or len(x) != 2 or len(x[0]) != 230: raise RuntimeError('wc-ticket: exit %s: %s %s' % (p.returncode, p.stdout[:200], p.stderr[:200]))
+    return x[0], x[1]
+def folder981(d, tpub, tickets=()):   # test_wc.py's folder(): a work folder as a node would write it (block-layer-spec 8l.7)
+    os.makedirs(d, exist_ok=True)
+    open(os.path.join(d, 'rules.txt'), 'w', newline='\n').write('# written by test_exams.py (run981)\nnet %s %s\ntkey 0 %s\nactive %s %d %d %d\nintake %s\n' % (NET981[0], NET981[1], tpub, MH981, A981, A981, A981, os.urandom(32).hex()))
+    open(os.path.join(d, 'tickets.txt'), 'w', newline='\n').write(''.join(t + '\n' for t in tickets)); return d
+def kept981(d):   # test_wc.py's kept(): the channels (32 hex) of a folder's kept counts
+    out = set()
+    for root, _, fs in os.walk(os.path.join(d, 'counts')):
+        for f in fs:
+            b = open(os.path.join(root, f), 'rb').read()
+            if f.endswith('.wc') and len(b) >= 57 + 32 and b[:5] == b'DNKC1': out.add(b[9:25].hex())
+    return out
+def run981(name, n_mem, env=None):   # run978 with the economy on at the head and at each member: the head's key written here (its tickets name it), a folder each, units of 5 layers from 25
+    import ed25519
+    w = World(name); kf = os.path.join(w.d, 'head.key'); seed = os.urandom(32); open(kf, 'w', newline='\n').write(seed.hex() + '\n'); hk = ed25519.public_key(seed).hex()
+    uf = os.path.join(w.d, 'units.txt'); open(uf, 'w', newline='\n').write('%s 5 25 40\n' % MH981); ue = {'MT_BLOCK_UNITS_FILE': uf, 'MT_BLOCK_UNITS_MODEL': MH981}
+    tp = ticket981('00' * 32, 1)[1]; dh = folder981(os.path.join(w.d, 'h-econ'), tp, [ticket981(hk, 1 << 40)[0] for _ in range(12)])
+    dm = [folder981(os.path.join(w.d, 'm%d-econ' % (i + 1)), tp) for i in range(n_mem)]
+    ms_ = [mem978(w, 'm%d' % (i + 1), dict(ue, MT_BLOCK_ECONOMY='1', MT_BLOCK_ECONOMY_DIR=dm[i])) for i in range(n_mem)]; ad = [m.addr() for m in ms_]
+    he = dict(ue, MT_BLOCK_ECONOMY='1', MT_BLOCK_ECONOMY_DIR=dh, MT_BLOCK_KEY_FILE=kf)
+    h1, ends1, rc1, rdy1 = conversation(w, ad, head_env=he, tag='h1'); pend = sorted(glob.glob(os.path.join(w.evid, 'draws', 'pending', '*'))); recs = w.records()
+    fp = os.path.join(w.d, 'figures.txt'); open(fp, 'w', encoding='utf-8', newline='\n').write(figs46())
+    e = dict(SX15_ENV); e.update({'MT_BLOCK_EXAM_SHARE': None, 'MT_BLOCK_EXAM_FIGURES': fp, 'MT_BLOCK_EXAM_SEED_FILE': SEEDF, 'MT_BLOCK_EXAM_SEED': '7'}); e.update(he); e.update(env or {})
+    h = w.head('h', e); h.send(open_msg(ad)); rdy = h.wait(evk('ready'), 240)[1] is not None; ends = []; dn = False
+    if rdy and len(pend) == 1:
+        ends.append(turn(h, T1, mw=24, limit=300)); dn = dkw46(w, h, r'D_DONE')
+        for tx in (T2, T3): ends.append(turn(h, tx, limit=300))
+    rc = h.close(); time.sleep(1.0); w.stop(); ds = dks46(w); lt, rt, dd = ds[0] if len(ds) == 1 else ('', '', '')
+    return {'w': w, 'pend': len(pend), 'recs': recs, 'rdy': rdy, 'done': dn, 'ends': ends, 'rc': rc, 'tx': h.text(), 'lt': lt, 'rt': rt, 'ot': out978(dd), 'nd': len(ds), 'dh': dh, 'dm': dm, 'he': he, 'hk': hk}
+def keep981(dd, state, wrote, ct=None):   # keep979 with the file's time given (seconds) and, with ct, every counted channel's time set to ct; a DONE file keeps its w line
+    st, hd, ss, wl, good = kread979(dd)
+    if st is None or not good: return False
+    hd[1] = str(state); hd[9] = '00000000000000aa'; hd[10] = str(int(wrote))
+    def chans(l):
+        x = l.split(' ')
+        if ct is not None and x[-1] != '-': x[-1] = ','.join('%s:%d' % (c.split(':')[0], ct) if c.split(':')[1] != '0' else c for c in x[-1].split(','))
+        return ' '.join(x)
+    b = (' '.join(hd) + '\n' + ''.join(chans(l) + '\n' for l in ss) + ('w ' + wl + '\n' if state == 4 and wl else '')).encode('utf-8')
+    open(os.path.join(dd, 'outcome.keep'), 'wb').write(b + b'end ' + hashlib.blake2b(b, digest_size=32).hexdigest().encode('ascii') + b'\n'); return True
+def counted981(dd): return sorted({c.split(':')[0] for l in kread979(dd)[2] if l.split(' ')[-1] != '-' for c in l.split(' ')[-1].split(',') if c.split(':')[1] != '0'})   # the decoy's channels that hold a signed count, by its state file
+def claim981(ot):   # outcome.txt's claim lines -> [(its file, the channels it says it names)], and the item of the last one opened by `xc open` (bytes, or None)
+    cm = re.findall(r'^OUTCOME: its claim written: (.*?) \(.*?(\d+) channels named\)', ot, re.M); body = None
+    if cm and os.path.exists(cm[-1][0].strip()):
+        p = subprocess.run([ARGS.exe, 'xc', 'open', cm[-1][0].strip()], capture_output=True, text=True, timeout=120, env=env981()); x = p.stdout.split()
+        try: body = bytes.fromhex(x[-1]) if p.returncode == 0 and x else None
+        except ValueError: body = None
+    return [(f.strip(), int(n)) for f, n in cm], body
+def case_sx19h():   # round 981 (8q, DCT-I1 to DCT-I3): two members that keep counts: the claim names the decoy's counted channels, each a channel a member KEPT, and not the person's sessions' channels
+    r = run981('SX19h', 2, OUT978); dd = dd979(r); ot = r['ot']; nopay = 'no claim: this form has no pay path' in ot
+    dc = counted981(dd); mk = set().union(*[kept981(d) for d in r['dm']]) if r['dm'] else set(); cm, body = claim981(ot); others = sorted(mk - set(dc))
+    named = [c for c in dc if body and bytes.fromhex(c) in body]; leaked = [c for c in others if body and bytes.fromhex(c) in body]
+    ok = bool(r['pend'] == 1 and r['rdy'] and r['done'] and r['rc'] == 0 and (nopay or (len(dc) >= 1 and set(dc) <= mk and len(cm) == 1 and cm[0][1] == len(dc) and body is not None and named == dc and others and not leaked)))
+    result('SX19h', ok, 'pending entries %s; ready %s; D_DONE seen %s; exit %s; the decoy\'s counted channels by its state file %d; the members kept counts on %d channels (%d of them the decoy\'s, %d others); its claim\'s lines %s; its item %s bytes: %d of the decoy\'s channels in it, %d of the others; the form without the pay path: %s; outcome.txt\'s end: %s' % (
+        r['pend'], r['rdy'], r['done'], r['rc'], len(dc), len(mk), len(set(dc) & mk), len(others), [(f[-50:], n) for f, n in cm], len(body) if body else None, len(named), len(leaked), nopay, ot[-300:].replace('\n', ' / ')))
+def case_sx19i():   # round 981 (8q, DCT-I1; THE STATE-FILE FORM): SX19h's run, the file set back to RECORDED with every counted channel timed at second 1000: a later process says each and still names it
+    r = run981('SX19i', 2, OUT978); dd = dd979(r); dc = counted981(dd); set_ = keep981(dd, 3, time.time() - 1000, ct=1000)
+    l = later979(r, 'h3', r['he']) if set_ else {'rdy': False, 'rc': None, 'tx': ''}; ot = out978(dd); st = kread979(dd)[0]; nopay = 'no claim: this form has no pay path' in ot
+    said = re.findall(r'^OUTCOME: the channel ([0-9a-f]{8})\.\. of member \d+: its last count is timed (\d+) s before its record\'s time', ot, re.M); cm, body = claim981(ot)
+    named = [c for c in dc if body and bytes.fromhex(c) in body]
+    ok = bool(r['done'] and set_ and l['rdy'] and l['rc'] == 0 and 'OUTCOME: taken up by a later process from its state RECORDED' in ot and st == 4 and len(dc) >= 1 and sorted(x[0] for x in said) == sorted(c[:8] for c in dc)
+              and all(int(x[1]) > 86400 for x in said) and (nopay or (len(cm) == 2 and cm[1][1] == len(dc) and named == dc)))
+    result('SX19i', ok, 'D_DONE seen %s; the file set to RECORDED with its %d counted channels timed at second 1000: %s; the later process ready %s, exit %s; taken up %s; "its last count is timed" lines %s; its claim\'s lines %s, %d of its channels in the item; the form without the pay path: %s; the state now %s' % (
+        r['done'], len(dc), set_, l['rdy'], l['rc'], 'from its state RECORDED' in ot, said, [(f[-50:], n) for f, n in cm], len(named), nopay, st))
+def old981(r, dd, tag):   # a later process on the folder, and where the decoy's folder is after it: (the later run, still in decoys, in decoys-old, the old folder's file names, its end line)
+    l = later979(r, tag); od = os.path.join(os.path.dirname(dd) + '-old', os.path.basename(dd))
+    ln = [x for x in l['tx'].splitlines() if 'EXAM OUTCOME old folders: ' in x]
+    return l, os.path.isdir(dd), os.path.isdir(od), sorted(os.listdir(od)) if os.path.isdir(od) else [], ln[-1] if ln else ''
+def case_sx19j():   # round 981 (8q "A DONE outcome's folder"; OUT-I11, OUT-I12): another process's DONE of 31 days ago: the folder moved whole into decoys-old, nothing in it changed
+    r = run978('SX19j', 2, OUT978); dd = dd979(r); names = sorted(os.listdir(dd)) if dd else []; ot0 = open(os.path.join(dd, 'outcome.txt'), 'rb').read() if dd and os.path.exists(os.path.join(dd, 'outcome.txt')) else b''
+    rb0 = open(r['recs'][0], 'rb').read() if len(r['recs']) == 1 else b''; set_ = bool(dd) and keep981(dd, 4, time.time() - 31 * 86400); kb = open(os.path.join(dd, 'outcome.keep'), 'rb').read() if set_ else b''
+    l, here, there, names2, ln = old981(r, dd, 'h3') if set_ else ({'rdy': False, 'rc': None}, None, None, [], '')
+    od = os.path.join(os.path.dirname(dd) + '-old', os.path.basename(dd)) if dd else ''; ot1 = open(os.path.join(od, 'outcome.txt'), 'rb').read() if there else b''; kb1 = open(os.path.join(od, 'outcome.keep'), 'rb').read() if there else b''
+    rb1 = open(r['recs'][0], 'rb').read() if rb0 else b''
+    ok = bool(r['done'] and set_ and l['rdy'] and l['rc'] == 0 and here is False and there and names2 == names and ot0 and ot1 == ot0 and kb1 == kb and rb0 and rb1 == rb0 and ': 1 moved to decoys-old' in ln and ', 0 due and not moved' in ln)
+    result('SX19j', ok, 'D_DONE seen %s; the file set to another process\'s DONE of 31 days ago %s; the later process ready %s, exit %s; its folder still in decoys %s, in decoys-old %s; its file names %s (%d); outcome.txt %s, outcome.keep %s, the record %s; its line: %s' % (
+        r['done'], set_, l['rdy'], l['rc'], here, there, 'THE SAME' if names2 == names else 'DIFFER', len(names), 'UNCHANGED' if ot1 == ot0 else 'CHANGED', 'UNCHANGED' if kb1 == kb else 'CHANGED', 'UNCHANGED' if rb1 == rb0 else 'CHANGED', ln[-200:]))
+def case_sx19k():   # round 981 (OUT-I11, OUT-I13): DONE for 29 days: it stays; KEPT for 31 days: taken up by the resume, ended at DONE, and not moved by that process
+    r = run978('SX19k', 2, OUT978); dd = dd979(r); s1 = bool(dd) and keep981(dd, 4, time.time() - 29 * 86400)
+    l1, here1, there1, _, ln1 = old981(r, dd, 'h3') if s1 else ({'rdy': False, 'rc': None}, None, None, [], '')
+    s2 = bool(s1 and here1) and keep981(dd, 1, time.time() - 31 * 86400)
+    l2, here2, there2, _, ln2 = old981(r, dd, 'h4') if s2 else ({'rdy': False, 'rc': None}, None, None, [], ''); ot = out978(dd); st = kread979(dd)[0]
+    ok = bool(r['done'] and s1 and s2 and l1['rdy'] and l2['rdy'] and l1['rc'] == 0 and l2['rc'] == 0 and here1 and not there1 and ': 0 moved to decoys-old' in ln1 and ', 0 due and not moved' in ln1
+              and here2 and not there2 and 'OUTCOME: taken up by a later process from its state KEPT' in ot and st == 4 and ': 0 moved to decoys-old' in ln2)
+    result('SX19k', ok, 'D_DONE seen %s; DONE of 29 days ago: the later process ready %s, exit %s, its folder in decoys %s, in decoys-old %s, its line: %s; KEPT of 31 days ago: ready %s, exit %s, taken up %s, the state %s, in decoys %s, in decoys-old %s, its line: %s' % (
+        r['done'], l1['rdy'], l1['rc'], here1, there1, ln1[-120:], l2['rdy'], l2['rc'], 'from its state KEPT' in ot, st, here2, there2, ln2[-120:]))
 CH978 = {'MT_BLOCK_EXAM_CHOOSE': '1'}
 def run14(name, extra, env=None, kill=False):   # round 978 (8q "HS3.4a's keeping, HS3.4b and HS3.4c's take" (10)): run41b's two blocks with key files, `extra` more candidates a block in a candidates file (each its own network), a forced decoy
     w = World(name); m1 = mem978(w, 'm1', dict(SX25F_MEM, LLAMA_MT_PART='4:25:32'), 25, 32); m2 = mem978(w, 'm2', dict(SX25F_MEM, LLAMA_MT_PART='4:32'), 32); xs = []
@@ -2032,7 +2127,8 @@ CASES = [('SX6a', case_sx6a), ('SX6b', case_sx6b), ('SX6c', case_sx6c), ('SX6d',
          ('SX48a', case_sx48a), ('SX48b', case_sx48b), ('SX49', case_sx49), ('SX41k', case_sx41k), ('SX41r', case_sx41r),   # round 966 (written, not run)
          ('SX21f', case_sx21f), ('SX21g', case_sx21g),   # round 976 (written, not run)
          ('SX19a', case_sx19a), ('SX19b', case_sx19b), ('SX19c', case_sx19c), ('SX14a', case_sx14a), ('SX14b', case_sx14b), ('SX14c', case_sx14c), ('SX14d', case_sx14d),   # round 978 (written, not run)
-         ('SX19d', case_sx19d), ('SX19e', case_sx19e), ('SX19f', case_sx19f), ('SX19g', case_sx19g)]   # round 979 (written, not run)
+         ('SX19d', case_sx19d), ('SX19e', case_sx19e), ('SX19f', case_sx19f), ('SX19g', case_sx19g),   # round 979 (written, not run)
+         ('SX19h', case_sx19h), ('SX19i', case_sx19i), ('SX19j', case_sx19j), ('SX19k', case_sx19k)]   # round 981 (written, not run)
 log('test_exams.py (round 673): %s, %s' % (ARGS.exe, time.strftime('%Y-%m-%d %H:%M:%S')))
 for name, fn in CASES:
     if not want(name): continue

@@ -2,7 +2,9 @@
 // 6c, 9.6b; round 972, 9 Dec 2026). A FORMAT and its pure functions: no socket, no file, no clock. It needs mt-id.h and mt-draw.h
 // alone, so another program can include it as it includes mt-draw.h.
 //
-// NOTHING WRITES A DNEX4 IN A SESSION. mt-block.cpp's own EXEV (DNEX1, DNEX2), its files, its gossip and the ladder that reads them
+// NO SESSION AND NO GOSSIP CARRIES A DNEX4. Since round 981 one FILE does (block-layer-spec 8l.14): the evidence file this device's
+// node carries, written by a decoy's own head process beside its DNEX2 (mt-block.cpp's evf_hand), with MT_BLOCK_ECONOMY on.
+// mt-block.cpp's own EXEV (DNEX1, DNEX2), its files, its gossip and the ladder that reads them
 // are what they were, byte for byte; DNEX3 is the name a second reading's record keeps (block-layer-spec 7z). DNEX4 is DNEX2's
 // fields in DNEX2's order, then what a ledger lacked: each key's network inside what the accuser signs, and the network's own two
 // names (the cluster's and the pool's, 32 bytes each) inside the signature's text, so that a record signed in one network verifies
@@ -137,6 +139,52 @@ inline std::string ev_from2(const std::string & r, Ev & out) {
     e.acc_net = net_none(); e.exm_net = net_none(); out = e; return "";
 }
 
+// ---- round 981 (block-layer-spec 8l.14): the evidence file this device's node carries (docs/directory-spec.md 3b.13b), and a DNEX2
+// made into the DNEX4 that goes into it. Pure: the bytes, the name, the rule of each key's network. The node's own reader is the
+// check of a file; evf_read is a second copy of its rule, for the selftest.
+//   "DNXV1" | epoch (u32) | form (u8: 0) | len (u16) | the DNEX4 (len: 5 to 65,535) | BLAKE2b-256 of every byte before it
+//   its place: evidence/<EPOCH>/<ID>.ev in the work folder; ID: 32 hex, the first 16 bytes of SHA-256 of the DNEX4
+static const size_t EVF_FIXED_B = 12, EVF_LEN_MAX = 65535, EVF_PATH_B = 2000;   // EVF_PATH_B: what the node's path carries today (a larger record waits there)
+inline std::string evf_id(const std::string & rec) { return mtdraw::hex(mtdraw::sha256(rec).substr(0, 16)); }
+inline std::string evf_make(uint32_t epoch, const std::string & rec) {   // empty: not a DNEX4, or longer than the file's length field holds
+    if (rec.size() < 5 || rec.size() > EVF_LEN_MAX || rec.compare(0, 5, "DNEX4") != 0) return std::string();
+    std::string b = "DNXV1"; mtdraw::put(b, epoch, 4); b.push_back('\0'); mtdraw::put(b, rec.size(), 2); b += rec; return b + mtdraw::b2b(32, b);
+}
+inline bool evf_read(const std::string & b, uint32_t epoch, const std::string & name_hex, std::string & rec) {   // the wrapper alone: the record is not judged
+    rec.clear(); if (b.size() < EVF_FIXED_B + 5 + 32 || b.size() > EVF_FIXED_B + EVF_LEN_MAX + 32 || b.compare(0, 5, "DNXV1") != 0 || mtdraw::b2b(32, b.substr(0, b.size() - 32)) != b.substr(b.size() - 32)) return false;
+    const size_t ln = (size_t) mtdraw::get(b, 10, 2); if ((uint32_t) mtdraw::get(b, 5, 4) != epoch || (uint8_t) b[9] != 0 || ln < 5 || b.size() != EVF_FIXED_B + ln + 32) return false;
+    const std::string r = b.substr(EVF_FIXED_B, ln); if (r.compare(0, 5, "DNEX4") != 0 || evf_id(r) != name_hex) return false; rec = r; return true;
+}
+inline std::string evf_rel(uint32_t epoch, const std::string & id) { return "evidence/" + std::to_string(epoch) + "/" + id + ".ev"; }
+// each key's network, from the text its head holds for it (8l.14): the lab's file's line for the key (from_file), else its candidate's
+// (a tag, the route's NET, the /16 of the address dialed). The record's source is its examinee's: 3 (a file of the accuser's: THE LAB'S
+// STAND-IN) when that text came from the file or is a tag, else 1 (the accuser's own link). Under 3 a text is taken as it is; under 1
+// only a candidate's own text that is an IPv4 /16 or an IPv6 /48 routed between networks; anything else is "not known" (EVF-I5)
+struct NetIn { std::string text; bool from_file = false; };
+inline NetIn net_in(const std::string & text, bool from_file) { NetIn n; n.text = text; n.from_file = from_file; return n; }
+inline bool net_routed(const std::string & n) {
+    if (!net_ok(n)) return false; const uint8_t t = (uint8_t) n[0], a = (uint8_t) n[1], b = (uint8_t) n[2];
+    if (t == NET_V4) return !(a == 0 || a == 10 || a == 127 || a >= 224 || (a == 100 && b >= 64 && b <= 127) || (a == 169 && b == 254) || (a == 172 && b >= 16 && b <= 31) || (a == 192 && b == 168));
+    return t == NET_V6 && (a & 0xe0) == 0x20;   // 2000::/3
+}
+inline uint8_t src_of(const NetIn & exm) { return exm.from_file || (!exm.text.empty() && (uint8_t) net_of_text(exm.text)[0] == NET_TAG) ? (uint8_t) SRC_FILE : (uint8_t) SRC_LINK; }
+inline std::string net_for(uint8_t src, const NetIn & k) {
+    if (k.text.empty()) return net_none(); const std::string n = net_of_text(k.text);
+    if (src == SRC_FILE) return n;
+    return !k.from_file && net_routed(n) ? n : net_none();
+}
+struct Nets { NetIn acc, exm; std::vector<std::pair<std::string, NetIn>> voters; };   // voters: each by its key (32)
+// a DNEX2's bytes (the accuser's own record) into its DNEX4, sealed under the network's two names: "" and rec, or why not
+inline std::string ev4_of2(const std::string & dnex2, const mtid::DevKey & k, const std::string & cluster32, const std::string & pool32, const Nets & n, std::string & rec, uint8_t & src) {
+    rec.clear(); src = 0; Ev e; const std::string w = ev_from2(dnex2, e); if (!w.empty()) return w;
+    if (e.accuser != mtdraw::key_of(k)) return "a DNEX2 of another accuser";
+    if (cluster32.size() != 32 || pool32.size() != 32) return "the network's two names are not 32 bytes each";
+    src = src_of(n.exm); e.net_src = src; e.acc_net = net_for(src, n.acc); e.exm_net = net_for(src, n.exm);
+    for (auto & v : e.votes) { v.net = net_none(); for (auto & kv : n.voters) if (kv.first == v.key) { v.net = net_for(src, kv.second); break; } }
+    rec = ev_seal(e, k, cluster32, pool32); if (rec.empty()) return "its DNEX4 does not read back (a field outside block-layer-spec 8l.10's bounds)";
+    return "";
+}
+
 // ---- the selftest's pure checks: "" or what failed
 inline std::string selftest() {
     using namespace mtdraw;
@@ -168,6 +216,32 @@ inline std::string selftest() {
     { Ev f = b; f.failed = 2; if (!ev_seal(f, acc, cl, po).empty()) return "a failed message past the messages"; f = b; f.width = 0; if (!ev_seal(f, acc, cl, po).empty()) return "a width of zero"; f = b; f.msgs[0].rows = 513; if (!ev_seal(f, acc, cl, po).empty()) return "a message of 513 rows";
       f = b; f.net_src = 0; if (!ev_seal(f, acc, cl, po).empty()) return "a record sealed without its networks' source"; f = b; if (!ev_seal(f, acc, cl.substr(1), po).empty()) return "a cluster name of 31 bytes"; }
     if (ev_hash(rec).size() != 32 || ev_hash(rec) == ev_hash(rec.substr(1))) return "a DNEX4's hash";
+    return "";
+}
+// round 981 (block-layer-spec 8l.14): the evidence file's bytes against a vector made OUTSIDE this code from the node's reader's rules
+// (a record of 64 bytes: "DNEX4", then the bytes 1 to 59; epoch 20431), its refusals, the rule of a key's network. No file is written
+inline std::string selftest_file() {
+    std::string rec = "DNEX4"; for (int i = 1; i < 60; i++) rec.push_back((char) i);
+    const std::string f = evf_make(20431, rec), id = evf_id(rec); std::string back;
+    if (f.size() != 108 || mtdraw::hex(f.substr(0, 12)) != "444e585631cf4f0000004000" || f.substr(12, 64) != rec || mtdraw::hex(f.substr(76)) != "228deae66398dcfa2da21258ae3586d3761eea122eff8ef33099dfdc5ab8af35"   // the file's last 32 bytes: its BLAKE2b-256 (a public test vector)
+        || mtdraw::hex(mtdraw::sha256(f)) != "a100e99155e0c86dc723b0348510dd3dcdc626418f8c26bf2e9872fcdf9104be" || id != "f9801bc138d790e7d3dfd14d80f46cc5") return "the evidence file's bytes against the vector";
+    if (!evf_read(f, 20431, id, back) || back != rec || evf_rel(20431, id) != "evidence/20431/f9801bc138d790e7d3dfd14d80f46cc5.ev") return "the evidence file read back, its place";
+    auto again = [](std::string b) { b.resize(b.size() - 32); return b + mtdraw::b2b(32, b); };   // a changed file under a good hash
+    { std::string x = f; x[20] = (char) (x[20] ^ 1); if (evf_read(x, 20431, id, back)) return "a changed byte"; }
+    { std::string x = f; x[9] = 1; if (evf_read(again(x), 20431, id, back)) return "form 1"; }
+    { std::string x = f; x[10] = (char) (x[10] + 1); if (evf_read(again(x), 20431, id, back)) return "a length that is not the file's"; }
+    { std::string x = f, r2 = rec; x[12] = 'X'; r2[0] = 'X'; if (evf_read(again(x), 20431, evf_id(r2), back)) return "a record that is not a DNEX4"; }
+    if (evf_read(f, 20432, id, back) || evf_read(f, 20431, evf_id(rec + "x"), back) || evf_read(f.substr(0, 40), 20431, id, back)) return "another epoch, another name, a cut file";
+    if (!evf_make(1, "DNEX2" + rec.substr(5)).empty() || !evf_make(1, "DNEX").empty()) return "a record the file has no place for";
+    { const std::string big = "DNEX4" + std::string(EVF_LEN_MAX - 5, 'x'); const std::string fb = evf_make(7, big); if (fb.size() != EVF_FIXED_B + EVF_LEN_MAX + 32 || !evf_read(fb, 7, evf_id(big), back) || back != big) return "a record of 65,535 bytes"; }
+    { const std::string big = "DNEX4" + std::string(EVF_LEN_MAX - 4, 'x'); if (big.size() != 65536 || !evf_make(7, big).empty()) return "a record of 65,536 bytes made"; }
+    const NetIn tag = net_in("home-a", false), v4 = net_in("198.51", false), prv = net_in("192.168", false), lo = net_in("127.0", false), v6 = net_in("20010db80001", false), ula = net_in("fd0012345678", false), filed = net_in("198.51", true), none = net_in("", false);
+    if (src_of(tag) != SRC_FILE || src_of(filed) != SRC_FILE || src_of(v4) != SRC_LINK || src_of(none) != SRC_LINK || src_of(prv) != SRC_LINK) return "a record's source by its examinee's text";
+    if (net_for(SRC_FILE, tag) != net_of_text("home-a") || net_for(SRC_FILE, prv) != net_of_text("192.168") || net_for(SRC_FILE, filed) != net_of_text("198.51") || net_for(SRC_FILE, none) != net_none()) return "a key's network under the lab's file";
+    if (net_for(SRC_LINK, v4) != net_of_text("198.51") || net_for(SRC_LINK, v6) != net_of_text("20010db80001") || net_for(SRC_LINK, tag) != net_none() || net_for(SRC_LINK, prv) != net_none() || net_for(SRC_LINK, lo) != net_none()
+        || net_for(SRC_LINK, ula) != net_none() || net_for(SRC_LINK, filed) != net_none() || net_for(SRC_LINK, none) != net_none() || net_for(SRC_LINK, net_in("10.1", false)) != net_none() || net_for(SRC_LINK, net_in("172.20", false)) != net_none()
+        || net_for(SRC_LINK, net_in("100.64", false)) != net_none() || net_for(SRC_LINK, net_in("169.254", false)) != net_none() || net_for(SRC_LINK, net_in("224.0", false)) != net_none() || net_for(SRC_LINK, net_in("0.1", false)) != net_none()
+        || net_for(SRC_LINK, net_in("172.32", false)) == net_none() || net_for(SRC_LINK, net_in("100.128", false)) == net_none()) return "a key's network under the link's source";
     return "";
 }
 
