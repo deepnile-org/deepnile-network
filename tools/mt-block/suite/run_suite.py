@@ -5427,6 +5427,87 @@ if want('LN2'): ln2_case()
 if want('LN4'): ln4_case()
 if want('LN4m'): ln4m_case()
 
+# round 970 (chain-spec 27.7; open item G.31): written, NOT RUN. SH2's run (700 words at MT_BLOCK_CTX=512, the journal): after each cut's last
+# SHORTENED line one "REPLAY: P positions through B blocks, M MB a hop (chain-spec 27.7)" with P that line's kept positions and B the
+# chain's blocks; the text SH2's (the line moves nothing); then a resume on the finished journal says the line once more. Premises read
+# in the code, not seen: a finished journal with cuts resumes to the same text (SH2b resumes a killed one), and the fake members' width
+# gives a whole number of MB
+def ln13_case():
+    if 'SH2' not in SH_TEXT: sh2_case()
+    ref = SH_TEXT.get('SH2'); ms = ch_members('LN13'); jf = os.path.join(OUT, 'LN13.journal')
+    if os.path.exists(jf): os.replace(jf, jf + '.old')
+    groups = [[m.port for m in g] for g in ms]
+    rc, o = chain_head('LN13', groups, n_gen=700, env=fk_env(MT_BLOCK_CTX='512', MT_BLOCK_JOURNAL=jf)); r = cparse(o)
+    pat = re.compile(r'REPLAY: (\d+) positions through (\d+) blocks, (\d+) MB a hop \(chain-spec 27\.7\)')
+    cuts = [e for e in sh_lines(o, 'SHORTENED: ') if 'members in new sessions' in e]
+    kept = [int(x.group(1)) for x in (re.search(r'is its (\d+) positions', e) for e in cuts) if x]
+    rl = [pat.search(e) for e in sh_lines(o, 'REPLAY: ') if '(chain-spec 27.7)' in e]
+    shaped = bool(rl) and all(rl) and all(int(x.group(2)) == len(ms) for x in rl) and [int(x.group(1)) for x in rl] == kept
+    rc2, o2 = chain_head('LN13-r', groups, n_gen=700, env=fk_env(MT_BLOCK_CTX='512', MT_BLOCK_JOURNAL=jf, MT_BLOCK_RESUME='1')); r2 = cparse(o2)
+    rl2 = [e for e in sh_lines(o2, 'REPLAY: ') if pat.search(e)]
+    result('LN13', rc == 0 and bool(cuts) and shaped and bool(ref) and r['text'] == ref and rc2 == 0 and bool(rl2) and r2['text'] == ref,
+           'exit %s; %d cuts, %d REPLAY lines (%s), their positions the cuts\' kept ones and their blocks %d: %s; text %s; the resume: exit %s, %s, text %s' % (
+               rc, len(cuts), len(rl), (sh_lines(o, 'REPLAY: ') or ['NONE'])[0][:80], len(ms), shaped, 'SH2\'s' if ref and r['text'] == ref else 'DIFFERS (or no SH2 text)',
+               rc2, (rl2 or ['NO REPLAY LINE'])[0][:80], 'SH2\'s' if ref and r2['text'] == ref else 'DIFFERS'))
+    stop(*[m for g in ms for m in g])
+if want('LN13'): ln13_case()
+
+# round 970 (capacity-spec 3b A9; directory-spec 10.16; open item G.20 (a)): written, NOT RUN. U3's two runs with the node's file of
+# the keys' ages in place of the test switch: a file with its first line alone (every key new: the second newcomer refused BUSY,
+# "newcomers"), then the six head keys first seen eight days ago (the second taken). The member says its A9 line once. No head key in
+# any file the member wrote (KEY-I3: the ages file is the test's, standing for the node's). Premise read, not seen: hk_hello's head
+# key is ed25519.public_key(its seed), as U3's leak check takes it
+def nc3_run(tag, body):   # as u3_run, the ages from a file -> (held types, the fifth's type, the second's type, code, text, the member's log)
+    kf = key_file(tag); af = os.path.join(OUT, tag + '.ages'); open(af, 'w', newline='\n').write(body)
+    m = Member(port(), tag, dict(HOLD_ENV, MT_BLOCK_KEY_FILE=kf, MT_BLOCK_NEWCOMERS='1', MT_BLOCK_KEY_AGES=af))
+    held = [hk_hello(m, bytes([0x60 + i]) * 32, inst='NC3h%02d' % i) for i in range(4)]
+    s5, t5, j5, _, n5 = hk_hello(m, bytes([0x70]) * 32, inst='NC3x00'); s5.close()   # a fifth: NO_ROOM: under load from now on
+    for x in held[1:]: x[0].close()
+    time.sleep(2.0)
+    sn, tn, jn, _, nn = hk_hello(m, bytes([0x71]) * 32, inst='NC3n00')
+    for x in (held[0], (sn,)):
+        try: x[0].close()
+        except Exception: pass
+    lg = m_log(m); stop(m)
+    return [x[1] for x in held], t5, tn, nn, str(jn), lg
+def nc3_case():
+    today = int(time.time() // 86400); keys_hex = [ed25519.public_key(bytes([b]) * 32).hex() for b in list(range(0x60, 0x64)) + [0x70, 0x71]]
+    h1, t5, tn, nn, jn, lg1 = nc3_run('NC3-new', 'DNAG1 %d\n' % today)
+    h2, t5b, to, no, jo, lg2 = nc3_run('NC3-old', 'DNAG1 %d\n' % today + ''.join('%s %d %d 9\n' % (k, today - 8, today) for k in sorted(keys_hex)))
+    h3, t5c, tb, nb3, jb, lg3 = nc3_run('NC3-bad', ''.join('%s %d %d 9\n' % (k, today - 8, today) for k in sorted(keys_hex)))   # no DNAG1 line: nothing taken, every key new
+    said = [("A9: a key's age is read from the directory's record" in lg1 and '0 keys' in lg1), ('6 keys' in lg2), ('does not begin with DNAG1' in lg3)]
+    result('NC3', h1 == [2, 2, 2, 2] and t5 == 5 and tn == 5 and nn == 8 and 'newcomers' in jn and h2 == [2, 2, 2, 2] and t5b == 5 and to == 2 and tb == 5 and all(said),
+           'a file with no key: four held %s, the fifth type %s, a second newcomer: type %s code %s "%s"; the keys eight days old: held %s, the second: type %s; a file with no first line: the second type %s; the A9 lines %s' % (
+               h1, t5, tn, nn, jn[:60], h2, to, tb, said))
+if want('NC3'): nc3_case()
+
+# round 970 (directory-spec 3a.10; open item B.46 (b)): written, NOT RUN. DC8's member at kind 2, d 3, and two heads one after the
+# other with MT_BLOCK_PROVEN_FILE: the first finds no file, checks the proof and leaves one line "KEYHEX 2 3"; the second reads one
+# key and leaves the file as it was; both join the member and write the reference text. Premises read, not seen: the head's
+# PROVEN line goes to its stderr file (the log's name + '.err'), and a member's .key is its key's 64 hex
+if want('PV1'):
+    d = cards_dir('PV1'); kf = key_file('PV1-b'); pf = os.path.join(OUT, 'PV1.proven'); a = Member(port(), 'PV1-a')
+    if os.path.exists(pf): os.replace(pf, pf + '.old')
+    b = Member(port(), 'PV1-b', card_env(d, 'b', MT_BLOCK_CARD_D='3', MT_BLOCK_CARD_KIND='2', MT_BLOCK_KEY_FILE=kf))
+    wait_for(lambda: 'waits for this key' in open(b.out).read(), 30)
+    pr = subprocess.run([CARD, 'proof2', kf, '3'], capture_output=True, text=True, timeout=600).stdout
+    m = re.search(r'nonce ([0-9a-f]{16}) d (\d+) kind 2', pr)
+    if m: open(kf + '.proof2', 'w').write('%s %s 2\n' % (m.group(1), m.group(2)))
+    t_c = wait_for(lambda: os.path.exists(os.path.join(d, 'b.card')), 60)
+    env = card_head_env(d, MT_BLOCK_CARD_DMIN='3', MT_BLOCK_CARD_KIND='2', MT_BLOCK_PROVEN_FILE=pf)
+    def pv_lines(): return open(pf, encoding='utf-8', errors='replace').read().splitlines() if os.path.exists(pf) else []
+    def pv_err(o): return open(o + '.err', encoding='utf-8', errors='replace').read() if os.path.exists(o + '.err') else ''
+    rc1, o1 = head('PV1-1', [a.port], 128, env=env); r1 = parse(o1); l1 = pv_lines()
+    rc2, o2 = head('PV1-2', [a.port], 128, env=env); r2 = parse(o2); l2 = pv_lines()
+    j1 = [e for e in follower_joins(r1) if 'port %d' % b.port in e]; j2 = [e for e in follower_joins(r2) if 'port %d' % b.port in e]
+    e1 = pv_err(o1); e2 = pv_err(o2)
+    result('PV1', bool(m) and t_c is not None and rc1 == 0 and rc2 == 0 and l1 == ['%s 2 3' % b.key] and l2 == l1 and '0 keys read (no file yet)' in e1 and '1 keys read,' in e2 and bool(j1) and bool(j2)
+           and r1['text'] == REF128 and r2['text'] == REF128,
+           'proof2 %s; its card %s; the first head: exit %s, the file %s, said "%s", joined %s, text %s; the second: exit %s, the file %s, said "%s", joined %s, text %s' % (
+               'made' if m else 'NOT MADE', 'written' if t_c is not None else 'NOT WRITTEN', rc1, [x[:20] + '..' + x[64:] for x in l1] or 'EMPTY', ([x for x in e1.splitlines() if x.startswith('PROVEN')] or ['NO PROVEN LINE'])[0][:70], bool(j1), same(r1, REF128),
+               rc2, 'the same' if l2 == l1 else 'CHANGED (%d lines)' % len(l2), ([x for x in e2.splitlines() if x.startswith('PROVEN')] or ['NO PROVEN LINE'])[0][:70], bool(j2), same(r2, REF128)))
+    stop(a, b)
+
 def zero_lines(m): return [ln for ln in open(m.out, encoding='utf-8', errors='replace').read().splitlines() if ln.startswith('ZERO')]
 def zero_audit(ln): mm = re.search(r'audit (-?\d+) nonzero', ln); return int(mm.group(1)) if mm else None
 def zero_cells(ln): mm = re.search(r': (\d+) cells zeroed', ln); return int(mm.group(1)) if mm else None
