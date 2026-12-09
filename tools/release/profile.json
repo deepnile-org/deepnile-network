@@ -56,6 +56,7 @@
     "Round 936's update (4 Dec, the release lane's helper, after the mt-block lane's commit d112b341): mt-block v2.227 (round 915: a head's card need on the card from llama.cpp's dry run at the NGL it asks, its model's and its contexts' card bytes and 512 MB, the file's figure only as the fallback, block-layer-spec 7 (b) (34)-(40)); the two mt-block children's sources unchanged (round 915 changed no llama.cpp file: llama.cpp-mt-r915's 24 other files are llama.cpp-mt-r913b's byte for byte, so the release's llama patch is still llama-8bed7cf-r913b.patch); no switch, variable, option or placeholder is new or read with another meaning (some reads moved earlier in run_head, their lines kept); release-profile-spec 6's Read-at lines carried by tools/release/cite_lines.py (C14).",
     "Round 937's update (6 Dec, the manager, after the mt-block lane's commit 1ba985e2): mt-block v2.228 (round 917: block-layer-spec 8q HS3.3e2d, a later turn's prompt at his op and the gate); the two mt-block children's sources unchanged (round 917 changed no llama.cpp file: llama.cpp-mt-r917's 24 other files are llama.cpp-mt-r913b's byte for byte, so the release's llama patch is still llama-8bed7cf-r913b.patch); no profile variable, option or placeholder is new; four test switches read anew and P101's DN_TEST_TPM_SOCKET (mt-id.h, Linux, a test switch) in release-profile-spec 6's rows; its Read-at lines carried by tools/release/cite_lines.py (C14).",
     "Round 953's update (6 Dec, the manager, after the mt-block lane's commit f53a3a1f): mt-block v2.232 (rounds 950-952b: write-correct-spec 10.13 PL-F2, a FALLBACK's due resend first, alone, from its copy; the test switches MT_BLOCK_TEST_FALLBACK and MT_BLOCK_MTP_FLIP=every; the version line names mt-id.h E.9 (e)); the two mt-block children's sources unchanged (no llama.cpp change: llama.cpp-mt-r950, -r951 and -r952 copy llama.cpp-mt-r913b's 24 other files byte for byte, so the release's llama patch is still llama-8bed7cf-r913b.patch); no profile variable, option or placeholder is new; MT_BLOCK_MTP_FLIP read anew and MT_BLOCK_TEST_FALLBACK in release-profile-spec 6's rows; its Read-at lines carried by tools/release/cite_lines.py (C14).",
+    "Round P98's update (4 Dec, the program session's patch, program-spec 98.6): both MT_BLOCK_BEACON values {files}/beacon.json (the release's data files' folder: a Mac bundle's Contents/Resources, {bin} on Windows and Linux; MB-I1); MT_BLOCK_RELEASE_KEYS and MTL_RELEASE_KEYS {data}/updates/release-keys.txt in the member's, head-serve's and the node's env, where dn-engine 0.1.86 writes the file (MB-I4); release-profile-spec 4.2 gains {files} and section 6 makes both P; no version changed.",
     "It replaces the program's named shortcut SC-2 (dn-engine --children FILE) once the engine builds its children from it (release-profile-spec 5: E1-E9)."
   ],
   "guard_margin_mb": 3072,
@@ -113,7 +114,9 @@
         {"opt": "--open", "flag": "{open}"},
         {"opt": "--open-ports", "value": "{open_ports}", "note": "since v9.6n by link-spec 15's rule (at most 16, none twice, never the node's own control or status port; a bad list: exit 2); changed with no restart by the control's open-ports"}
       ],
-      "env": {},
+      "env": {
+        "MTL_RELEASE_KEYS": {"value": "{data}/updates/release-keys.txt", "note": "round P98 (program-spec 98.5-98.6, MB-I4; update-trust-spec 3d, v9.6l): the release keys the engine writes after each verified refresh, in the data folder; a file not there: the built-in list"}
+      },
       "check": "ctl-status {ctl}",
       "start_s": 30,
       "stop": {"signal": "break", "wait_s": 10, "ops": ["quit"]},
@@ -135,6 +138,7 @@
         "MT_BLOCK_KEY_FILE": {"value": "{data}/keys/device.key"},
         "MT_BLOCK_OFFER": {"value": "{data}/keys/device.key.offer"},
         "MT_BLOCK_FRIENDS": {"value": "{friends_file}", "note": "O-R1 (member-offer-spec 18): the heads it serves while its offer says public false, beside its own key; today the engine's file holds this device's own key alone (B.52 (h))"},
+        "MT_BLOCK_OWN_KEYS": {"value": "{own_keys_file}", "note": "block-layer-spec 8s (decision 236; program-spec 146, round P146): the owner's other computers' keys, for a member whose card backend cannot wipe; left out on a computer with no owner"},
         "MT_BLOCK_NODE_CTL": {"value": "{ctl}", "note": "N7 (block-layer-spec 8h): its node's control port, loopback only with a token"},
         "MT_BLOCK_NODE_CTL_TOKEN": {"value": "{ctl_token_file}", "note": "N7 (block-layer-spec 8h; link-spec 11): the node's token file of this start"},
         "MT_BLOCK_MINVER": {"value": "{data}/D/minver.txt"},
@@ -148,8 +152,9 @@
         "MT_BLOCK_UNITS_FILE": {"value": "{data}/D/units.txt", "note": "E.17 (a) (block-layer-spec 7z, units-spec 8d): the release's units templates, one line a model (directory-spec 14.1), the file the engine writes for mt-node"},
         "MT_BLOCK_UNITS_MODEL": {"value": "{modelhex}", "note": "E.17 (a): the run's model, units.json's model hash's first 16 bytes in 32 lower-case hex: the member's card names it with its run, its slices count from S0"},
         "MT_BLOCK_WIT_DIR": {"value": "{data}/D/wit", "note": "round 579 (hs-o3-design 11.4, block-layer-spec 8p): its witness lock files; the engine makes D/wit before it starts (program-spec 81.1)"},
-        "MT_BLOCK_BEACON": {"value": "{bin}/beacon.json", "note": "round 579 (block-layer-spec 8p, 8n.1): the release's beacon file; shipped in the CPU set since round 790 when the commit holds tools/release/beacon.json (taken by mtwit::cfg_of and blst's key checks at the collect), unsigned until the release is signed (a file not there: the configuration without it)"},
-        "MT_BLOCK_LOCAL_CARDS": {"value": "{local_cards}", "note": "round 579 (decision 260, block-layer-spec 8m; program-spec 81.1): its local card written there"}
+        "MT_BLOCK_BEACON": {"value": "{files}/beacon.json", "note": "round 579 (block-layer-spec 8p, 8n.1): the release's beacon file ({files} since round P98, program-spec 98.2: a Mac bundle's Contents/Resources, {bin} elsewhere); shipped in the CPU set since round 790 when the commit holds tools/release/beacon.json (taken by mtwit::cfg_of and blst's key checks at the collect), unsigned until the release is signed (a file not there: the configuration without it)"},
+        "MT_BLOCK_LOCAL_CARDS": {"value": "{local_cards}", "note": "round 579 (decision 260, block-layer-spec 8m; program-spec 81.1): its local card written there"},
+        "MT_BLOCK_RELEASE_KEYS": {"value": "{data}/updates/release-keys.txt", "note": "round P98 (program-spec 98.5-98.6, MB-I4; update-trust-spec 3d): the release keys the engine writes after each verified refresh, in the data folder, never beside the program; a file not there: the built-in list"}
       },
       "check": "tcp 127.0.0.1:{port}",
       "start_s": 120,
@@ -185,10 +190,11 @@
         "MT_BLOCK_FRIENDS": {"value": "{friends_file}", "note": "round 450 (block-layer-spec 7z, HS-I23; member-offer-spec 18's head side): the reach friends takes these keys' cards; mine only this device's key and the owner's devices by their route's OWN"},
         "MT_BLOCK_UNITS_FILE": {"value": "{data}/D/units.txt", "note": "E.17 (a) (round 480, HS-I30): the units templates; the model's line is the open's modelhex's"},
         "MT_BLOCK_EXAM_SHARE": {"value": "{exam_share}", "note": "round 579 (hs-o3-design 8.3; program-spec 81.2): the release's {bin}/exam-share.txt when it is 1-600 characters of digits, : and , (else 0: no exams); head-serve only"},
-        "MT_BLOCK_BEACON": {"value": "{bin}/beacon.json", "note": "round 579 (block-layer-spec 8p, 8n.1): the release's beacon file; shipped in the CPU set since round 790 when the commit holds tools/release/beacon.json, unsigned until the release is signed"},
+        "MT_BLOCK_BEACON": {"value": "{files}/beacon.json", "note": "round 579 (block-layer-spec 8p, 8n.1): the release's beacon file ({files} since round P98, program-spec 98.2: a Mac bundle's Contents/Resources, {bin} elsewhere); shipped in the CPU set since round 790 when the commit holds tools/release/beacon.json, unsigned until the release is signed"},
         "MT_BLOCK_LOCAL_CARDS": {"value": "{local_cards}", "note": "round 579 (decision 260, block-layer-spec 8m): the local cards its choose reads beside the view's"},
         "MT_BLOCK_OFFER": {"value": "{data}/keys/device.key.offer", "note": "round 851 (hs-o3-design 3.4 (3), 8.3; block-layer-spec 8q HS3.3c3a): the owner's offer, read only, by the decoy's gate (its stop_why: battery, temperature, full_screen and meter close it); no .offer default in head-serve; reached only under the test switch MT_BLOCK_TEST_DECOY until HS3.3c3b2"},
-        "MT_BLOCK_EXAM_FIGURES": {"value": "{data}/D/exam-figures.txt", "note": "round 851 (hs-o3-design 3.6, 8.3; block-layer-spec 8q HS3.3c3b1, 8o): his figures, counts only (FIG-I10), read before ready and written at the process's end; keyed tags only with the open's tagkey (FIG-I13); never in a problem report"}
+        "MT_BLOCK_EXAM_FIGURES": {"value": "{data}/D/exam-figures.txt", "note": "round 851 (hs-o3-design 3.6, 8.3; block-layer-spec 8q HS3.3c3b1, 8o): his figures, counts only (FIG-I10), read before ready and written at the process's end; keyed tags only with the open's tagkey (FIG-I13); never in a problem report"},
+        "MT_BLOCK_RELEASE_KEYS": {"value": "{data}/updates/release-keys.txt", "note": "round P98 (program-spec 98.5-98.6, MB-I4; update-trust-spec 3d): the release keys the engine writes after each verified refresh, in the data folder, never beside the program; a file not there: the built-in list"}
       },
       "check": "none",
       "start_s": 60,

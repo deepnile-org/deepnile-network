@@ -27,7 +27,9 @@ PLACEHOLDERS = {'data', 'bin', 'logs', 'udp_port', 'ctl', 'ctl_token_file', 'own
                 'model', 'split', 'n_gen', 'out_file', 'ports', 'layout', 'cuts', 'tail', 'prompt_file', 'status_file',
                 'log_file', 'friends_file', 'card_out', 'head_ngl', 'cpu_only',   # round 407: head_ngl; round 409: cpu_only (decision 232)
                 'modelhex',   # rounds 480-481 (E.17 (a)): the member's MT_BLOCK_UNITS_MODEL
-                'exam_share', 'local_cards'}   # program-spec 81 (P69; G.36 (c)): head-serve's exam share, the local cards' folder
+                'exam_share', 'local_cards',
+                'own_keys_file',   # program-spec 146 (round P146): the member's MT_BLOCK_OWN_KEYS (block-layer-spec 8s)
+                'files'}   # program-spec 98.2 (round P98): the release's data files' folder (a Mac bundle's Contents/Resources)   # program-spec 81 (P69; G.36 (c)): head-serve's exam share, the local cards' folder
 ACTIONS = {'again', 'refused', 'repair', 'stop', 'end', 'end-failed', 'end-unavailable'}   # section 3.6
 ROLES = {'node', 'member', 'head', 'head-serve'}
 KINDS = {'server', 'once', 'conversation'}
@@ -153,8 +155,8 @@ def check_outside(by_role, read, miss):   # C13 (program-spec 85.1)
     bv = bc.get('value') if isinstance(bc, dict) else None
     if not isinstance(bv, str) or not bv.strip():
         miss('C13', 'head-serve names no MT_BLOCK_BEACON (INV-13, decision 224)')
-    elif bv.startswith('{bin}/'):
-        name = bv[len('{bin}/'):]
+    elif bv.startswith(('{bin}/', '{files}/')):   # the set is one flat folder (97.1); {files} is the Mac's Resources (98.2)
+        name = bv.split('/', 1)[1]
         raw = read(name)
         if raw is None: miss('C13', 'the set has no %s (head-serve\'s MT_BLOCK_BEACON)' % name)
         else:
@@ -492,6 +494,7 @@ def selftest(profile_text, spec_text, rev):
         ('C5', 'a one-shot option', lambda p: role(p, 'node')['args'].append({'opt': '--selftest', 'flag': '{open}'}), None),
         ('C5', 'a one-shot subcommand', lambda p: role(p, 'member')['argv'].__setitem__(0, 'block-id'), None),   # round 453
         ('C8', 'an unknown placeholder', lambda p: role(p, 'member')['env']['MT_BLOCK_OFFER'].__setitem__('value', '{nope}/x'), None),
+        ('C8', "the own keys file's placeholder under another name", lambda p: role(p, 'member')['env']['MT_BLOCK_OWN_KEYS'].__setitem__('value', '{own_keys}'), None),   # P146
         ('C8', 'a lab path', lambda p: role(p, 'head-serve')['env']['MT_BLOCK_TRUST'].__setitem__('value', 'C:\\work\\trust.txt'), None),
         ('C2', 'a wrong version', lambda p: role(p, 'node').__setitem__('version', 'mt-node v9.6i'), None),
         ('C9', 'a margin of 512', lambda p: p.__setitem__('guard_margin_mb', 512), None),
