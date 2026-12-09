@@ -201,6 +201,42 @@ for name, case, shares in QUIET_CASES:
         word = 'PASS' if ok else 'FAIL'
         print('%s  %s at %d%%  quiet %s  (%s\'s own rule over all members %s: %s; %.0f s)' % (word, name, sh, json.dumps(q), case, 'held' if r['pass'] else 'broke', json.dumps(r['measures']), wall), flush=True)
         summary.append((name, '%d%% quiet' % sh, word))
+# round 977 (lane D; directory-spec 5c.19, B1 to B4; DIR-I109 to DIR-I111, DIR-I113). WRITTEN, NOT RUN. Each only when named:
+# --only RB0,RB,B4
+#   RB0  the switches at 0 against the switches absent (DE0, D-03, D-04): one trace, one count of events, the same measures,
+#        no "recover" object
+#   RB   RB1 to RB5 with --recover 1 under each case's own rule; beside each its control at --recover 0, reported only
+#        (a control that passes says the case does not show its part to matter: decision 289 (3))
+#   B4   D-03, D-04 and SP3c with --recover 1 --rb4 1 against --recover 1: each case's own rule on both arms
+# What none of them can say before a run: whether B4's arm moves a case's trace at all (a world with no slot missed
+# beside a fresh one never reaches it: b4_obs 0 says so in the line).
+if 'RB0' in ONLY:
+    for case in ('DE0', 'D-03', 'D-04'):
+        print('---- RB0 on %s: --recover 0 --rb4 0 is the switches absent' % case, flush=True)
+        g0 = run(case, []); g1 = run(case, ['--recover', '0', '--rb4', '0'])
+        if not g0 or not g1: summary.append(('RB0', case, 'NO RESULT')); continue
+        r0, r1 = g0[0], g1[0]; diff = [k for k in ('trace', 'events', 'pass', 'measures', 'drops', 'records', 'swim', 'frame_bytes', 'wait_dropped') if r0.get(k) != r1.get(k)]
+        word = 'PASS' if not diff and 'recover' not in r0 and 'recover' not in r1 else 'FAIL'
+        print('%s  RB0 on %s  (trace %s and %s; differing fields %s)' % (word, case, r0.get('trace'), r1.get('trace'), diff or 'none'), flush=True)
+        summary.append(('RB0', case, word))
+if 'RB' in ONLY:
+    for case in ('RB1', 'RB2', 'RB3', 'RB4', 'RB5'):
+        print('---- RB: %s with --recover 1, and its control at --recover 0' % case, flush=True)
+        g1 = run(case, ['--recover', '1']); g0 = run(case, ['--recover', '0'])
+        if not g1: summary.append((case, 'recover 1', 'NO RESULT')); continue
+        r1, wall = g1; word = 'PASS' if r1['pass'] else 'FAIL'
+        ctl = 'no result' if not g0 else ('fails (the part matters here)' if not g0[0]['pass'] else 'passes (the case does not show its part to matter)')
+        print('%s  %s  %s  recover %s  (the control %s; %.0f s)' % (word, case, json.dumps(r1['measures']), json.dumps(r1.get('recover')), ctl, wall), flush=True)
+        summary.append((case, 'recover 1', word)); summary.append((case, 'recover 0', 'REPORT (the control %s)' % ctl))
+if 'B4' in ONLY:
+    for case in ('D-03', 'D-04', 'SP3c'):
+        print('---- B4: %s with --recover 1 --rb4 1 against --recover 1' % case, flush=True)
+        g1 = run(case, ['--recover', '1', '--rb4', '1']); g0 = run(case, ['--recover', '1'])
+        if not g1 or not g0: summary.append(('B4', case, 'NO RESULT')); continue
+        r1, r0 = g1[0], g0[0]; q = r1.get('recover') or {}
+        word = 'PASS' if r1['pass'] and 'b4' in q else 'FAIL'
+        print('%s  B4 on %s  %s  recover %s  (without rb4: %s, %s, recover %s)' % (word, case, json.dumps(r1['measures']), json.dumps(q), 'held' if r0['pass'] else 'broke', json.dumps(r0['measures']), json.dumps(r0.get('recover'))), flush=True)
+        summary.append(('B4', case, word)); summary.append(('B4', case + ' ctl', 'REPORT (%s)' % ('held' if r0['pass'] else 'broke')))
 print('== summary')
 for c, h, w in summary: print('  %-6s %-18s %s' % (c, h, w))
 n_rule = [w.split(' (')[0] for c, h, w in summary if w.split(' (')[0] in ('PASS', 'FAIL', 'NO RESULT') and not w.startswith('SKIPPED')]   # (round 702: I3b's words counted by their first word)

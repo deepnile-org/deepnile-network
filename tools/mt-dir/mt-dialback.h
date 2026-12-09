@@ -35,6 +35,13 @@ enum : uint8_t { F_REQ = 0x40, F_DONE = 0x41, F_FWD = 0x42, F_SENT = 0x43 };
 inline bool is_frame(uint8_t t) { return t >= F_REQ && t <= F_SENT; }
 static const size_t NONCE_B = 16, B_SIZE = 21, WIT_MAX = 64;   // (round 530: 13.7's networks held)
 inline std::string b_packet(const std::string & nonce) { return std::string("MTD3B", 5) + nonce; }   // 21 bytes: smaller than the request that caused it
+// round 977 (directory-spec 13.6b): the request of a dial-back over IPv6, REQ6: frame 0x40 with a body of 19 bytes,
+// nonce (16) | port (u16) | family (u8) = 6. DialBack::frame reads a REQ of exactly 18 bytes and nothing else, so a node
+// that does not know REQ6 drops it at that size check before any use: no answer, and the asker's round says nothing.
+// The host of a second DialBack (the IPv6 door's) adds the byte on the way out and takes it off on the way in.
+static const size_t REQ6_B = NONCE_B + 3;
+inline std::string req6_body(const std::string & req18) { return req18.size() == NONCE_B + 2 ? req18 + std::string(1, '\6') : std::string(); }
+inline bool req6_parse(const std::string & b, std::string & req18) { if (b.size() != REQ6_B || (uint8_t) b[NONCE_B + 2] != 6) return false; req18 = b.substr(0, NONCE_B + 2); return true; }
 
 struct Conf {
     double every_s = 1500, valid_s = 1800;   // a round every 25 minutes, so a verdict is renewed inside its 30 minutes (DIR-I25)

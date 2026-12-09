@@ -63,6 +63,7 @@ LIST = [
     ('forgedj', ['test_forgedj.py', BIN], {}, 600),   # v9.3m (open item B.41, link-path-spec 19): a stranger's first message needs mac2; a forged source gets one cookie reply a second, nothing more
     ('devicekey', ['test_devicekey.py', BIN], {}, 300),   # v9.3m (plan 06.4's HK6, link-security-spec 9d): --device-key and --show-keys
     ('ipv6first', ['test_ipv6first.py', BIN], {}, 1800),
+    ('meet6', ['test_meet6.py', BIN, '--out', OUT], {}, 3600),   # round 977 (directory-spec 5.1e): the meeting points on the IPv6 DHT, --dir-meet6: MP6-1 to MP6-10 as written, RG6-1 (NOT READY, exit 3, on a binary without the option)
     ('scenarios', ['test_scenarios.py', BIN], {}, 3600),
     ('region', ['test_region.py', BIN], {}, 900),   # v9.5n (directory-spec 5.1b, owed by plan 04.6): the region step, `dir region next|status|drop`, RG1-RG4 (skipped before v9.5n)
     ('heads', ['test_heads.py', BIN], {}, 900),   # v9.5p (update-trust-spec 4d; the audit's finding 4): the release log's heads: --check-head on the release tool's own files, two nodes' heads-heard.txt (skipped before v9.5p)

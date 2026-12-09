@@ -33,6 +33,11 @@
 #   L10 (round 815, directory-spec 3a.4's marks' cap, DIR-I103; mt-node v9.8f) a head whose D\weights holds 1,002 kept TWICE marks
 #      of 1,002 keys and whose D\evidence holds the files of the three oldest keys and of the newest: 1.5 s after the start DIRID
 #      twice_capped=2 twice_out=2, the two oldest keys' files gone, the two others left; without twice_capped= a NOTE line
+#   L12 (round 977, directory-spec 5a.31, DIR-I31; mt-node v9.8z; WRITTEN, NOT RUN) a member whose D\units.txt cuts its model into
+#      units of 4 layers and whose hand-over card is 0-5, off the edges: without --dir-layout-strict one core as today (a
+#      DIRSWARM line, `dir layout` strict=0 off_layout=0); started again with it: no DIRSWARM line, `dir layout` strict=1
+#      off_layout=1, the log's "handed to no swarm (off_layout)" line once; a card 0-7, on the edges, with the option: its two
+#      units' cores
 # Not timing tests (each wait is a bound). Ports 35100-35199.
 #   python tools\mt-dir\test\test_dirlocal.py [--bin tools\mt-link\out\mt-node-v95a.exe] [--card tools\mt-dir\out\mt-card.exe]
 # Written 18 Nov (plan 03's 03.2), NOT RUN.
@@ -328,6 +333,22 @@ try:
     det11 = '(after %s s; %s; wanted %s)' % (t11, [x[:6] + '..' + x[64:] if len(x) > 64 else x for x in got11], [x[:6] + '..' + x[64:] if len(x) > 64 else x for x in want11])
     if new11: check('L11 D\\ages beside D\\weights within 75 s: its day, each key\'s first and last day seen and its days of the last 60 (10.16, AGE-I1)', t11 is not None and got11 == want11, det11)
     else: print('NOTE L11 written down on a binary before v9.8w: %s' % det11, flush=True)
+    # ---- L12 (round 977, 5a.31, DIR-I31): a published range off the units' template gets no swarm with --dir-layout-strict. WRITTEN, NOT RUN
+    if 'M977' in st:
+        def run12(tag, last, strict):
+            O12 = os.path.join(OUT, tag + '-own'); D12 = os.path.join(OUT, tag + '-dir'); log12 = os.path.join(OUT, tag + '-member.out'); os.makedirs(O12); os.makedirs(D12)
+            open(os.path.join(D12, 'units.txt'), 'w', newline='\n').write('%s 4 0 16\n' % MODEL)
+            mk_card(KM, os.path.join(O12, '0-%d.card' % last), hand + ['split=0', 'last=%d' % last, 'seq=%d' % int(time.time() * 1000)])
+            p12 = start([BIN, '--udp', str(P['m_udp']), '--ctl', '127.0.0.1:%d' % P['m_ctl'], '--device-key', KM, '--dir', D12, '--dir-own', O12, '--open', '--open-ports', str(BLOCKP),
+                         '--stun', 'none', '--dht-boot', 'off', '--dir-kind', '1', '--dir-dmin', '0'] + (['--dir-layout-strict'] if strict else []), log12)
+            t12 = wait_file(os.path.join(D12, 'pub', '0-%d.card' % last), 15); time.sleep(3.0)   # (the templates are read at the start; the cores follow the published card within a turn)
+            stt = ctl(P['m_ctl'], 'dir status'); lay = ctl(P['m_ctl'], 'dir layout').strip(); stop(p12, P['m_ctl'])
+            return t12, sum(1 for x in stt.splitlines() if x.startswith('DIRSWARM ')), lay, open(log12, encoding='utf-8', errors='replace').read().count('is handed to no swarm (off_layout)')
+        a12, b12, c12 = run12('L12a', 5, False), run12('L12b', 5, True), run12('L12c', 7, True)
+        check('L12 a range off the units\' edges: one core without --dir-layout-strict, none with it and said once (off_layout=1); a range on the edges with it: its two units\' cores (5a.31, DIR-I31)',
+              all(x[0] is not None for x in (a12, b12, c12)) and a12[1:] == (1, 'ok strict=0 off_layout=0 models=1', 0) and b12[1:] == (0, 'ok strict=1 off_layout=1 models=1', 1) and c12[1:] == (2, 'ok strict=1 off_layout=0 models=1', 0),
+              '(published after, cores, `dir layout`, the log\'s lines: off the edges without the option %s; with it %s; on the edges with it %s)' % (a12, b12, c12))
+    else: print('NOTE L12 (5a.31, DIR-I31) needs a binary of round 977 (its selftest names M977)', flush=True)
 finally:
     for p in procs:
         try: p.kill()

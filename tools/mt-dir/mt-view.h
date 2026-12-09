@@ -47,6 +47,17 @@ struct ViewConf {
     bool unheard = false; int unheard_n = 2; double unheard_again_s = 30;   // round 817 (5c.15, DIR-I104): a key that answered once and then none of 2 measures in a row (the second 30 s after, while a control key answered) leaves P until heard again; false: v9.8f's rule, the default since round 821 (decision 266: on again only after tests owed 299's trace and mend)
     bool top_alive = true;   // round 722 (5c.14, DIR-I97): a key new to an observer's TOPs goes with its kept ALIVE (incarnation >= 1); false: v41's rule
     bool pace = true; double pace_s = 60, pace_max_s = 600, hint_max_s = 600; int pace_tries = 2;   // round 526 (5c.12, DIR-I77): a refused slot paced; false: v29's rule (a measure)
+    // round 977 (round 922's copy patch brought into the tree, every rule OFF by default; directory-spec 5c.19, DIR-I109-I111; decision 285 (B)): a head recovers its sources faster. Each rule off by default: the
+    // Observer then does what v49a's does, frame for frame (the selftest RB (J)). B1: a replaced slot's lists kept until its new source
+    // answers; B2: every silent slot redrawn at once while the head hears the network; B3: a take passes over what the head holds gone or
+    // unanswered
+    bool rb1 = false, rb2 = false, rb3 = false;
+    double keep_s = 30, miss_s = 12, first_s = 22, hear_gap_s = 6, ctl_every_s = 4, b2_gap_s = 30, unans_s = 300; int ctl_n = 2, unans_max = 256, heard_max = 256;
+    bool hear_run = true;   // a NAMED TEST SWITCH (5c.19's selftest RB (E); RB3's second control): false, B2 on anything heard in the last miss_s (the way 5c.19 rejects)
+    // round 977 (directory-spec 5c.19's B4, round 945's amendment; DIR-I113; open item G.52), OFF by default: a slot missed while another is
+    // fresh is asked again twice (at miss_s and probe_gap_s later) and emptied probe_gap_s after the second OBSERVE; with it on, a
+    // replacement takes a spare only from a draw that ended within spare_s, and never a key B3 passes over
+    bool rb4 = false; double probe_gap_s = 3, spare_s = 60;
 };
 enum : uint8_t { F_OBSERVE = 0x30, F_TOP = 0x31, F_UPDATE = 0x32, F_UNOBSERVE = 0x33, F_SAMPLE = 0x34, F_SAMPLE_REPLY = 0x35, F_MPING = 0x38, F_MPONG = 0x39 };
 inline bool is_frame(uint8_t t) { return (t >= F_OBSERVE && t <= F_SAMPLE_REPLY) || t == F_MPING || t == F_MPONG; }
@@ -190,10 +201,14 @@ inline std::string sample_reply(const std::vector<std::string> & targets, const 
 
 // ---------------------------------------------------------------- the head's side
 inline bool kept_rank_selftest(std::string & why);   // round 907 (5c.18): the selftest RK, below (a friend of the Observer)
+inline bool recover_selftest(std::string & why);   // round 922 (5c.19): the selftest RB, below (a friend of the Observer)
+inline bool rb4_selftest(std::string & why);   // round 977 (5c.19's B4): RB's (K) to (O), below (a friend of the Observer)
 inline bool renew_due(double t, double t_obs, double renew_s) { return t - t_obs >= renew_s; }   // round 539 (5c.13): a source's renewal due (pure)
 class Observer {
 public:
     friend bool kept_rank_selftest(std::string & why);   // round 907 (5c.18 (D)): one call through the working's own path
+    friend bool recover_selftest(std::string & why);   // round 922 (5c.19 (H), (I)): a draw's candidates read, a mark set
+    friend bool rb4_selftest(std::string & why);   // round 977 (5c.19's B4, (N)): a draw's candidates read
     struct Hooks {
         std::function<void(const std::string &, uint8_t, const std::string &)> out;
         std::function<std::vector<std::string>()> entries;          // its entries' keys (5.1; the emulator's given contacts too)
@@ -214,7 +229,39 @@ public:
         std::function<bool(const std::string &)> last;              // v9.5o (5c.2): a key it saw DEAD twice in the last hour (12.5: last in a TOP; unset: none)
         std::function<void(const std::string &, const std::string &)> ask;   // v9.5x (5c.8): GRAFT that id from that key, held or not (a source's proof that it gives what it lists)
         std::function<double(const std::string &)> step;            // round 438 (directory-spec 10.14): the block layer's step time of that key for this block, ms (< 0 or unset: none)
+        std::function<bool(const std::string &)> held_gone;         // round 922 (5c.19 B3): its member table holds that key SUSPECT, DEAD or LEFT (unset: none)
     };
+    // round 922 (directory-spec 5c.19): B2's redraws and control MPINGs, B1's lists kept and those ended by keep_s, B3's candidates passed
+    // over, takes whose every candidate B3 passed over (5c's choice taken), takes B3 changed, keys marked unanswered; and (read only) the
+    // SAMPLEs and OBSERVEs sent (5c.19's price, against the baseline's)
+    uint64_t n_b2 = 0, n_b2_ctl = 0, n_b1_kept = 0, n_b1_aged = 0, n_b3_skip = 0, n_b3_all = 0, n_b3_moved = 0, n_unans = 0, n_samples = 0, n_observes = 0;
+    double last_b2() const { return t_b2_; }
+    uint64_t n_b4 = 0, n_b4_obs = 0, n_b4_old = 0, n_b4_skip = 0;   // round 977 (5c.19's B4): slots emptied by B4, its OBSERVEs, replacements whose spares were older than spare_s, spares B3 passed over at a replacement
+    // round 922: NAMED TEST READS for RB4's DIR-I111 oracle (nothing of the head changes): B3's last choice with `rb3` (when, its
+    // candidates, the slot's own source, those it kept, 5c's choice, the one returned, whether it fell back), and a hook told of every
+    // take before it is made (unset: nothing)
+    struct B3Read { double t = -1; std::vector<std::string> cands, kept; std::string own, plain, best; bool fell = false; };
+    B3Read b3_last; std::function<void(double, int, const std::string &)> test_took;
+    // round 922 (5c.19 B2 point 2): an authenticated datagram the device took from key k (the host gives each one, of any layer). A
+    // present slot's own frames are its word, never heard. It feeds B2's hearing run and ends k's B3 mark
+    void heard(double t, const std::string & k) {
+        if (!(c_.rb2 || c_.rb3) || !on_ || own_ || k.empty() || slot_of(k) >= 0) return;
+        if (t - t_hlast_ > c_.hear_gap_s) t_hrun0_ = t;   // a new hearing run
+        t_hlast_ = t; heard_at_[k] = t; if ((int) heard_at_.size() > c_.heard_max) drop_oldest(heard_at_);
+        if (c_.rb3) unans_.erase(k);
+    }
+    void turn_slot(double t, int i) {   // round 922: a NAMED TEST SWITCH (5c.19's RB1): slot i turned now, as 5c's 10-minute turn turns it (no draw running; not the cache's kept source)
+        t_now_ = t; if (!on_ || own_ || i < 0 || i > 2 || draw_.t0 >= 0 || src_[i].key.empty() || src_[i].kept) return;
+        n_turns++; src_[i].turn = true; start_draw(t, i);
+    }
+    struct KeptRead { int slot = -1, salt = -1; double t_leave = 0; std::vector<std::string> keys; };
+    std::vector<KeptRead> kept_read() const {   // round 922 (READS for 5c.19's oracles): B1's kept lists, by slot and salt
+        std::vector<KeptRead> v; for (int i = 0; i < 3; i++) for (auto & L : kept_[i]) { KeptRead r; r.slot = i; r.salt = L.first; r.t_leave = L.second.t_leave; for (auto & id : L.second.ids) r.keys.push_back(h_.ku(id.substr(0, 32))); v.push_back(r); }
+        return v; }
+    std::map<int, std::vector<std::string>> lists_read(int slot) const {   // slot's present lists' keys, by salt
+        std::map<int, std::vector<std::string>> m; if (slot < 0 || slot > 2) return m; for (auto & L : src_[slot].lists) if (!L.second.empty()) for (auto & id : L.second) m[L.first].push_back(h_.ku(id.substr(0, 32))); return m; }
+    std::vector<std::string> old_read() const { std::vector<std::string> v; for (auto & L : old_) for (auto & id : L.second) v.push_back(h_.ku(id.substr(0, 32))); return v; }   // 5c.4's kept lists' keys
+    bool unanswered(double t, const std::string & k) const { auto u = unans_.find(k); return u != unans_.end() && t - u->second < c_.unans_s; }
     uint64_t n_unheard = 0, n_reheard = 0, n_uh_doubt = 0, n_uh_ctl = 0, n_uh_late = 0;   // (round 827, 5c.15 (1b): n_uh_late, the late answers taken)   // round 817 (5c.15): keys aged out of P, heard again, second silences with no other key answering, control measures
     size_t unheard_now() const { return unheard_.size(); }
     uint64_t n_draws = 0, n_refused = 0, n_silent = 0, n_hiding = 0, n_turns = 0, n_gone = 0, n_disagree = 0, n_measured = 0;
@@ -231,7 +278,8 @@ public:
     void setup(const ViewConf & c, const Hooks & h, const std::string & me, dirmeet::Drbg * rng) { c_ = c; h_ = h; me_ = me; rng_ = rng; }
     bool on() const { return on_; }
     void start(double t) { if (on_) return; on_ = true; t_turn_ = t + c_.redraw_s; t_retry_ = t; }
-    void stop() { for (auto & s : src_) if (!s.key.empty()) h_.out(s.key, F_UNOBSERVE, std::string()); for (auto & s : src_) s = Src(); old_.clear(); on_ = false; draw_ = Draw(); ver_++; answered_ = false; last_ = Draw(); prev_ = Draw(); repick_at_ = -1; own_ = false; own_p_.clear(); }
+    void stop() { for (auto & s : src_) if (!s.key.empty()) h_.out(s.key, F_UNOBSERVE, std::string()); for (auto & s : src_) s = Src(); old_.clear(); on_ = false; draw_ = Draw(); ver_++; answered_ = false; last_ = Draw(); prev_ = Draw(); repick_at_ = -1; own_ = false; own_p_.clear();
+        for (auto & K : kept_) K.clear(); unans_.clear(); heard_at_.clear(); t_hrun0_ = t_hlast_ = t_b2_ = t_ctl_ = -1e18; spare_t_.clear(); }   // (round 922: 5c.19's state; round 977: B4's)
     // v9.5z (directory-spec 5c.9, DIR-I60): a held and wanted block's head view, from its member core. The host gives, each second,
     // the ranked set (the union over the three salts of the TOP its own store gives its own target: what an honest source holding
     // that store lists for this key; its own card left out) and its store's counts (the claim). Nothing is drawn, no source
@@ -300,6 +348,7 @@ public:
         }
         std::vector<std::string> ids; for (size_t j = 0; j < n; j++) ids.push_back(b.substr(22 + ID_B * j, ID_B));
         s.lists[salt] = ids; old_.erase(salt); ver_++;
+        if (c_.rb1) kept_[i].erase(salt);   // round 922 (5c.19 B1 rule 2 (a)): its slot's kept list of that salt ends at its new source's first TOP of it
         for (auto & id : ids) { const std::string k = h_.ku(id.substr(0, 32)); if (!h_.held(k, dirmeet::get_le((const uint8_t *) id.data() + 32, 8))) h_.fetch(from, id); }
     }
     void tick(double t) {
@@ -311,8 +360,11 @@ public:
         if (repick_at_ >= 0 && t >= repick_at_ && draw_.t0 < 0) { repick_at_ = -1; const Draw * d = last_.id == repick_id_ ? &last_ : prev_.id == repick_id_ ? &prev_ : nullptr;   // v9.5r (5c.4): a late answer that disagreed: its draw finished again over every answer (its cards fetched meanwhile)
             if (d) { n_dis_redraw++; if (d->slot < 0) { for (int i = 0; i < 3 && i < (int) d->targets.size(); i++) if (!src_[i].kept) repick(t, *d, i, i); } else if (d->slot < 3 && !src_[d->slot].kept) repick(t, *d, d->slot, 0); } }   // v9.5s (5c.5): the draw the answer was read against; a slot's draw: its target 0 for its slot alone
         for (int i = 0; i < 3; i++) { Src & s = src_[i]; if (s.key.empty()) continue;
-            if (t - s.t_last > c_.silent_s) { n_silent++; replace(t, i, "silent 30 s"); continue; }   // D-04: 3 missed heartbeats
+            if (t - s.t_last > c_.silent_s) { n_silent++; mark_unans(t, s.key); replace(t, i, "silent 30 s"); continue; }   // D-04: 3 missed heartbeats; (round 922, 5c.19 B3: its key marked unanswered)
             if (renew_due(t, s.t_obs, c_.renew_s)) { observe(i); s.t_obs = t; } }   // round 539 (5c.13, DIR-I84): the renewal's time kept (03.8-v9.7i sent one at every tick past 60 s)
+        if (c_.rb1) b1_age(t);   // round 922 (5c.19 B1 rule 2 (b))
+        if (c_.rb2 || c_.rb3) rb_tick(t);   // round 922 (5c.19 B2, B3)
+        if (c_.rb4) b4_tick(t);   // round 977 (5c.19's B4)
         if (t >= t_turn_ && draw_.t0 < 0) { t_turn_ = t + c_.redraw_s;   // one source in turn every 10 minutes (C1 c); the cache's kept while it answers
             for (int k = 0; k < 3; k++) { const int i = (turn_ + k) % 3; if (!src_[i].key.empty() && !src_[i].kept) { turn_ = i + 1; n_turns++; src_[i].turn = true; start_draw(t, i); break; } } }
         if (t >= t_hide_) { t_hide_ = t + c_.hide_every_s; hiding(t); gives(t); }   // (v9.5x, 5c.8: gives)
@@ -324,6 +376,7 @@ private:
     std::vector<std::string> ranked_now() const {   // P from the present lists (kept lists included) and the cards held fresh now (v9.5r-v9.8k's computation)
         std::set<std::string> ks; for (auto & s : src_) for (auto & L : s.lists) for (auto & id : L.second) ks.insert(id);
         for (auto & L : old_) for (auto & id : L.second) ks.insert(id);
+        for (auto & K : kept_) for (auto & L : K) for (auto & id : L.second.ids) ks.insert(id);   // round 922 (5c.19 B1 rule 5): the slots' kept lists
         std::set<std::string> out; for (auto & id : ks) { const std::string k = h_.ku(id.substr(0, 32)); if (h_.held(k, 0)) out.insert(k); }
         return std::vector<std::string>(out.begin(), out.end());
     }
@@ -337,12 +390,81 @@ private:
         std::vector<std::string> v; for (auto & k : ranked_all_k()) if (!unheard_.count(k)) v.push_back(k); return v;
     }
     struct Src { std::string key; uint8_t salts = 0; double t_obs = 0, t_last = 0, t_reask = -1e9; int strikes = 0, redrawn = 0, cm = -1, cr = -1; bool kept = false, turn = false; std::map<int, std::vector<std::string>> lists;
-                 std::deque<std::pair<double, std::string>> asks; double t_gave = -1e18; };   // (v9.5x, 5c.8: the cards asked of it, not yet given; when it last gave one)
+                 std::deque<std::pair<double, std::string>> asks; double t_gave = -1e18;   // (v9.5x, 5c.8: the cards asked of it, not yet given; when it last gave one)
+                 double t_take = 0; bool first_missed = false;   // (round 922, 5c.19 B2 and B3: when it was taken; its first answer missed, its key marked once)
+                 int b4_n = 0; double t_b4 = -1e18; };   // (round 977, 5c.19's B4: its OBSERVEs sent in this silence, the last one's time)
     struct Draw { std::vector<std::string> targets; double t0 = -1; int slot = -1; std::set<std::string> asked, answered; std::map<int, std::vector<std::pair<std::string, std::string>>> cand; std::map<int, std::map<std::string, std::vector<std::string>>> by_entry; double t_end = -1e18; uint64_t id = 0; };   // (v9.5s, 5c.5: its end and its number)
     struct Meas { double rtt = -1, t_sent = 0, t_done = -1e18, t_start = 0; std::vector<double> got; int sent = 0; std::string nonce; bool running = false, heard = false; std::vector<std::string> nonces; };   // (round 827, 5c.15 (1b): every MPING's nonce of the measure, 8 at most)   // (round 817: its start, any answer)
     ViewConf c_; Hooks h_; std::string me_; dirmeet::Drbg * rng_ = nullptr; bool on_ = false, answered_ = false;   // (v9.5r, 12.10: a source answered since the start)
     bool own_ = false; std::vector<std::string> own_p_; int own_cm_ = -1, own_cr_ = -1;   // v9.5z (5c.9): its own mode, the host's ranked set and counts
     Src src_[3]; std::map<int, std::vector<std::string>> old_; Draw draw_; std::map<int, std::vector<std::string>> spares_;
+    // ---- round 922 (directory-spec 5c.19): B1's kept lists (slot, salt: its ids and the leave's time); B3's marks (key: when); the keys
+    // last heard and B2's hearing run (its start, the last datagram heard); the last B2 and the last control round
+    struct KeptL { std::vector<std::string> ids; double t_leave = 0; };
+    std::map<int, KeptL> kept_[3]; std::map<std::string, double> unans_, heard_at_;
+    double t_hrun0_ = -1e18, t_hlast_ = -1e18, t_b2_ = -1e18, t_ctl_ = -1e18;
+    // ---- round 977 (directory-spec 5c.19's B4; DIR-I113): when each slot's spares were drawn (the end of the draw they came from)
+    std::map<int, double> spare_t_;
+    void b4_tick(double t) {   // B4 rules 1, 2 and 4 (only with rb4)
+        bool fresh = false; for (auto & s : src_) if (!s.key.empty() && s.cm >= 0 && t - s.t_last < c_.miss_s) fresh = true;   // (round 977, the merge's mend: strictly less, the loop's own test below; with <= a slot silent exactly miss_s was fresh and missed at once, and every slot silent since one moment was asked by B4: the selftest's (M))
+        for (int i = 0; i < 3; i++) { Src & s = src_[i]; if (s.key.empty() || s.cm < 0) continue;   // empty, or pending (no first TOP yet): never B4's
+            const double sil = t - s.t_last;
+            if (sil < c_.miss_s) { s.b4_n = 0; continue; }   // a TOP came: fresh, B4 ended for it
+            if (!fresh) continue;   // rule 4: no fresh slot (every slot missed is B2's case; the head's own blip silences all)
+            if (s.b4_n == 0) { observe(i); s.t_obs = t; s.b4_n = 1; s.t_b4 = t; n_b4_obs++; }   // rule 1: at miss_s
+            else if (s.b4_n == 1 && t - s.t_b4 >= c_.probe_gap_s) { observe(i); s.t_obs = t; s.b4_n = 2; s.t_b4 = t; n_b4_obs++; }   // and once more probe_gap_s later
+            else if (s.b4_n == 2 && t - s.t_b4 >= c_.probe_gap_s && sil >= c_.miss_s + 2 * c_.probe_gap_s) {   // rule 2: silent probe_gap_s after the second (DIR-I113)
+                n_b4++; mark_unans(t, s.key); replace(t, i, "silent after two OBSERVEs (5c.19 B4)"); } }
+    }
+    static void drop_oldest(std::map<std::string, double> & m) { if (m.empty()) return; auto o = m.begin(); for (auto it = m.begin(); it != m.end(); ++it) if (it->second < o->second) o = it; m.erase(o); }
+    void mark_unans(double t, const std::string & k) {   // B3 rule 1: a key whose slot missed its first answer, or was emptied for its silence (30 s, or B2)
+        if (!c_.rb3 || k.empty()) return; if (!unans_.count(k)) n_unans++; unans_[k] = t; if ((int) unans_.size() > c_.unans_max) drop_oldest(unans_); }
+    bool b3_skip(double t, const std::string & k) const { return (h_.held_gone && h_.held_gone(k)) || unanswered(t, k); }   // B3 rule 2: held SUSPECT, DEAD or LEFT, or marked
+    // B3 rules 2 and 3: 5c's choice among the candidates B3 does not pass over (a slot's own present source, `own`, never passed over);
+    // when it passes over every one that 5c would take, 5c's choice, counted (n_b3_all): never an empty slot because of B3
+    template <class F> std::string b3_choose(double t, const std::vector<std::string> & c, F choose, const std::string & own = std::string()) {
+        const std::string plain = choose(c); if (!c_.rb3) return plain;
+        std::vector<std::string> f; for (auto & k : c) if ((!own.empty() && k == own) || !b3_skip(t, k)) f.push_back(k);
+        const std::string best = choose(f);
+        b3_last.t = t; b3_last.cands = c; b3_last.kept = f; b3_last.own = own; b3_last.plain = plain; b3_last.best = best.empty() ? plain : best; b3_last.fell = best.empty();   // (a test read)
+        if (!best.empty()) { n_b3_skip += (uint64_t) (c.size() - f.size()); if (best != plain) n_b3_moved++; return best; }
+        if (!plain.empty()) n_b3_all++;
+        return plain;
+    }
+    bool holds_salt(int s) const { for (auto & x : src_) { if (x.key.empty()) continue; auto it = x.lists.find(s); if (it != x.lists.end() && !it->second.empty()) return true; } return false; }
+    void lists_leave(double t, int i, bool b1) {   // B1 rule 1: a source leaves slot i for a B1 reason (silence, B2, DEAD or LEAVE, the turn, a refusal, a repick): each list it held kept as the slot's; else (rule 3, or rb1 off) 5c.4's rule
+        if (!c_.rb1 || !b1) { keep_old(i); return; }
+        for (auto & L : src_[i].lists) { if (L.second.empty()) continue; KeptL & K = kept_[i][L.first]; if (K.ids.empty()) n_b1_kept++; K.ids = L.second; K.t_leave = t; }   // (rule 4: a source that never answered held no list; the slot's older kept lists stay with their first leave's time)
+    }
+    void b1_age(double t) {   // B1 rule 2 (b): a kept list ends keep_s after its leave while a present source holds a list of its salt
+        for (auto & K : kept_) for (auto it = K.begin(); it != K.end();) { if (t - it->second.t_leave >= c_.keep_s && holds_salt(it->first)) { it = K.erase(it); n_b1_aged++; ver_++; } else ++it; }
+    }
+    void rb_tick(double t) {   // B3's marks (a first answer missed; their age) and B2 (the control; the redraw)
+        if (c_.rb3) for (auto it = unans_.begin(); it != unans_.end();) { if (t - it->second >= c_.unans_s) it = unans_.erase(it); else ++it; }
+        int ne = 0, nm = 0; double word = -1e18;   // the non-empty slots, the missed ones, the slots' last word
+        for (int i = 0; i < 3; i++) { Src & s = src_[i]; if (s.key.empty()) continue; ne++; word = std::max(word, s.t_last);   // (a pending slot's t_last is its t_take)
+            if (s.cm < 0) { if (t - s.t_take >= c_.first_s) { nm++; if (!s.first_missed) { s.first_missed = true; mark_unans(t, s.key); } } }   // pending for first_s: missed (5c.13 as amended)
+            else if (t - s.t_last > c_.miss_s) nm++; }   // answered once and silent over miss_s
+        if (!c_.rb2 || ne == 0 || nm < ne) return;   // B2 acts only while every non-empty slot is missed (B2 point 5)
+        if (t - t_hlast_ >= c_.ctl_every_s && t - t_ctl_ >= c_.ctl_every_s) control(t);   // B2 point 3
+        const bool heard_ok = c_.hear_run ? (t - t_hlast_ <= c_.hear_gap_s && t - std::max(t_hrun0_, word) >= c_.miss_s) : (t - t_hlast_ <= c_.miss_s);
+        if (heard_ok && draw_.t0 < 0 && t - t_b2_ >= c_.b2_gap_s) b2(t);   // B2 point 4
+    }
+    void control(double t) {   // B2 point 3: ctl_n control MPINGs to keys of P and of its entries that are not slots, the most recently heard first, then P's order; their MPONGs heard and nothing else
+        t_ctl_ = t; std::vector<std::pair<double, std::string>> c; std::set<std::string> seen;
+        auto add = [&](const std::string & k) { if (k.empty() || k == me_ || slot_of(k) >= 0 || !seen.insert(k).second) return; auto h = heard_at_.find(k); c.push_back({ h == heard_at_.end() ? -1e18 : h->second, k }); };
+        for (auto & k : ranked_all_k()) add(k);
+        for (auto & k : h_.entries()) add(k);
+        std::stable_sort(c.begin(), c.end(), [](const std::pair<double, std::string> & a, const std::pair<double, std::string> & b) { return a.first > b.first; });
+        for (int n = 0; n < c_.ctl_n && n < (int) c.size(); n++) { h_.out(c[(size_t) n].second, F_MPING, rng_->bytes(8)); n_b2_ctl++; }
+    }
+    void b2(double t) {   // B2 point 4: every non-empty slot emptied at once (its lists kept by B1, its key marked unanswered, UNOBSERVE, its spares dropped), then one full draw
+        n_b2++; t_b2_ = t;
+        for (int i = 0; i < 3; i++) { if (src_[i].key.empty()) continue; const std::string k = src_[i].key;
+            lists_leave(t, i, true); ver_++; h_.out(k, F_UNOBSERVE, std::string()); mark_unans(t, k);
+            const int rd = src_[i].redrawn + 1; src_[i] = Src(); src_[i].redrawn = rd; spares_[i].clear(); pace_[i].tries = 0; }   // (a paced slot, empty, stays paced)
+        start_draw(t, -1);
+    }
     struct Pace { int tries = 0, empties = 0; double wait = -1; };   // round 526 (5c.12, DIR-I77): refusals in a row, empty draws in a row (k), the empty slot's next draw
     Pace pace_[3]; std::map<std::string, double> busy_;
     bool is_busy(const std::string & k, double t) const { auto it = busy_.find(k); return it != busy_.end() && it->second > t; }
@@ -382,15 +504,16 @@ private:
     double t_now_ = 0; uint64_t ver_ = 1; mutable uint64_t rk_ver_ = 0; mutable double rk_t_ = -1; mutable std::vector<std::string> rk_;   // the ranked set's cache: kept by the working only (round 907, 5c.18)
     int slot_of(const std::string & k) const { for (int i = 0; i < 3; i++) if (src_[i].key == k) return i; return -1; }
     uint8_t salts_of(int i) const { return (uint8_t) ((1 << i) | (1 << ((i + 1) % 3))); }   // source i: salts i and i + 1 (mod 3)
-    void observe(int i) { std::string m(1, (char) c_.top_n); m.push_back((char) src_[i].salts); h_.out(src_[i].key, F_OBSERVE, m); }
+    void observe(int i) { std::string m(1, (char) c_.top_n); m.push_back((char) src_[i].salts); h_.out(src_[i].key, F_OBSERVE, m); n_observes++; }   // (round 922: counted, read only)
     void keep_old(int i) {   // v9.5r (5c.4): a leaving source's list of a salt kept (old_) only while no other source of ours answers that salt; a salt the other answers has its own list (a dead source's kept its dead members ranked: I5)
         for (auto & L : src_[i].lists) { bool other = false; for (int j = 0; j < 3; j++) if (j != i && !src_[j].key.empty() && src_[j].lists.count(L.first)) other = true;
             if (other) old_.erase(L.first); else old_[L.first] = L.second; }
     }
-    void take_source(double t, int i, const std::string & k, bool kept) {
-        Src & s = src_[i]; keep_old(i); ver_++;   // a replaced source's lists kept until the new one's TOP of that salt (D-04; v9.5r: only a salt no other source answers)
+    void take_source(double t, int i, const std::string & k, bool kept, bool b1 = true) {   // (round 922: b1, the leave a B1 reason; false for hiding and 5c.8)
+        if (test_took) test_took(t, i, k);   // (round 922: a test read, before the take)
+        Src & s = src_[i]; lists_leave(t, i, b1); ver_++;   // a replaced source's lists kept until the new one's TOP of that salt (D-04; v9.5r: only a salt no other source answers; round 922, 5c.19 B1 with rb1)
         if (!s.key.empty() && s.key != k) h_.out(s.key, F_UNOBSERVE, std::string());
-        const int rd = s.redrawn + (s.key.empty() ? 0 : 1); s = Src(); s.key = k; s.salts = salts_of(i); s.t_obs = t; s.t_last = t; s.kept = kept; s.redrawn = rd;
+        const int rd = s.redrawn + (s.key.empty() ? 0 : 1); s = Src(); s.key = k; s.salts = salts_of(i); s.t_obs = t; s.t_last = t; s.kept = kept; s.redrawn = rd; s.t_take = t;
         observe(i); src_[i].t_obs = t;
     }
     std::vector<std::string> draw_to() const {   // its entries and its current sources (a re-draw goes through them too), 8 at most
@@ -405,7 +528,7 @@ private:
         const int n = slot < 0 ? c_.targets : 2;   // a full draw: 3 slots and a spare target; a slot's: its target and a spare
         for (int i = 0; i < n; i++) draw_.targets.push_back(rng_->bytes(32));   // drawn after the entries are known, never reused (C1)
         std::string m(1, (char) n); for (auto & tg : draw_.targets) m += tg;
-        for (auto & k : to) { h_.out(k, F_SAMPLE, m); draw_.asked.insert(k); }
+        for (auto & k : to) { h_.out(k, F_SAMPLE, m); draw_.asked.insert(k); n_samples++; }   // (round 922: counted, read only)
     }
     bool owes(const Draw & d, double t, const std::string & from, size_t n) const {   // v9.5s (5c.5): a finished draw that asked `from`, has no answer from it, ended 30 s ago at most and has n targets
         return d.t0 >= 0 && d.asked.count(from) && !d.answered.count(from) && t - d.t_end <= c_.late_s && n == d.targets.size(); }
@@ -429,10 +552,14 @@ private:
     }
     void repick(double t, const Draw & d, int i, int ti) {   // v9.5r (5c.4): slot i takes the nearest of a finished draw's target ti over every answer, late ones too, from a network the other sources do not hold (its own source kept when it is that one); v9.5s (5c.5): the draw and target given
         std::vector<std::string> c = nearest_of(d, ti); std::set<std::string> used; for (int j = 0; j < 3; j++) if (j != i && !src_[j].key.empty()) used.insert(h_.net_of(src_[j].key));
-        std::string best; for (auto & k : c) { if ((slot_of(k) >= 0 && slot_of(k) != i) || (slot_of(k) != i && is_busy(k, t))) continue; if (!used.count(h_.net_of(k))) { best = k; break; } }   // (round 526: a refusing member's hint)
-        if (best.empty()) for (auto & k : c) if ((slot_of(k) < 0 && !is_busy(k, t)) || slot_of(k) == i) { best = k; break; }
+        auto choose = [&](const std::vector<std::string> & v) { std::string best;
+            for (auto & k : v) { if ((slot_of(k) >= 0 && slot_of(k) != i) || (slot_of(k) != i && is_busy(k, t))) continue; if (!used.count(h_.net_of(k))) { best = k; break; } }   // (round 526: a refusing member's hint)
+            if (best.empty()) for (auto & k : v) if ((slot_of(k) < 0 && !is_busy(k, t)) || slot_of(k) == i) { best = k; break; }
+            return best; };
+        const std::string best = b3_choose(t, c, choose, src_[i].key);   // (round 922, 5c.19 B3 with rb3; its own present source never passed over)
         if (best.empty() || best == src_[i].key) return;
         take_source(t, i, best, false); std::vector<std::string> sp; for (auto & k : c) if (k != best) sp.push_back(k); spares_[i] = sp;
+        spare_t_[i] = d.t_end > -1e17 ? d.t_end : t;   // round 977 (5c.19 B4 rule 3): its spares are that finished draw's
     }
     void sample_in(double t, const std::string & from, const std::string & b) {
         const size_t n = b.empty() ? 0 : (uint8_t) b[0]; if (n < 1 || b.size() != 1 + n * 2 * ID_B) return;   // v9.5u (5c.6): a malformed answer read against nothing
@@ -470,36 +597,51 @@ private:
         std::vector<std::string> c = nearest(ti); const std::vector<std::string> kn = with_cache ? h_.known() : std::vector<std::string>();
         if (with_cache) for (auto & k : kn) if (h_.held(k, 0) && slot_of(k) < 0) { c.insert(c.begin(), k); break; }   // the cache's source (C1 d)
         std::set<std::string> used; for (int i = 0; i < 3; i++) if (i != slot && !src_[i].key.empty()) used.insert(h_.net_of(src_[i].key));
-        std::string best; for (auto & k : c) { if (slot_of(k) >= 0 || is_busy(k, t)) continue; if (!used.count(h_.net_of(k))) { best = k; break; } }   // (round 526: a refusing member's hint)
-        if (best.empty()) for (auto & k : c) if (slot_of(k) < 0 && !is_busy(k, t)) { best = k; break; }   // (fewer than three networks: the nearest)
+        auto choose = [&](const std::vector<std::string> & v) { std::string best;
+            for (auto & k : v) { if (slot_of(k) >= 0 || is_busy(k, t)) continue; if (!used.count(h_.net_of(k))) { best = k; break; } }   // (round 526: a refusing member's hint)
+            if (best.empty()) for (auto & k : v) if (slot_of(k) < 0 && !is_busy(k, t)) { best = k; break; }   // (fewer than three networks: the nearest)
+            return best; };
+        const std::string best = b3_choose(t, c, choose);   // (round 922, 5c.19 B3 with rb3)
         if (best.empty()) return false;
         const bool kept = with_cache && !c.empty() && best == c[0] && std::find(kn.begin(), kn.end(), best) != kn.end();
         take_source(t, slot, best, kept);
         std::vector<std::string> sp; for (auto & k : c) if (k != best) sp.push_back(k); spares_[slot] = sp;
+        spare_t_[slot] = t;   // round 977 (5c.19 B4 rule 3): its spares are this draw's, which ends now
         return true;
     }
     void finish_draw(double t) {
         if (draw_.slot < 0) { for (int i = 0; i < 3; i++) if (src_[i].key.empty() && t >= pace_[i].wait && !pick(t, i, i, i == 0)) t_retry_ = t + c_.retry_s;   // (round 526: a paced slot waits)
-            std::vector<std::string> spare = nearest(3); for (int i = 0; i < 3; i++) for (auto & k : spare) if (slot_of(k) < 0) spares_[i].push_back(k); }
+            std::vector<std::string> spare = nearest(3); for (int i = 0; i < 3; i++) for (auto & k : spare) if (slot_of(k) < 0) spares_[i].push_back(k);
+            for (int i = 0; i < 3; i++) spare_t_[i] = t; }   // round 977 (5c.19 B4 rule 3): a full draw's spares (a slot that kept its source through it holds older ones beside them: named, its spares count as this draw's)
         else { const int i = draw_.slot; const std::string was = src_[i].key;   // (pick never takes the slot's own source again: a re-draw changes it)
-            if (!pick(t, i, 0, false)) { std::vector<std::string> sp = nearest(1); if (!sp.empty() && slot_of(sp[0]) < 0 && !is_busy(sp[0], t)) take_source(t, i, sp[0], false); else if (was.empty()) t_retry_ = t + c_.retry_s; } }
+            if (!pick(t, i, 0, false)) { std::vector<std::string> sp = nearest(1);
+                const std::string k = b3_choose(t, sp, [&](const std::vector<std::string> & v) { return !v.empty() && slot_of(v[0]) < 0 && !is_busy(v[0], t) ? v[0] : std::string(); });   // (round 922, 5c.19 B3 with rb3)
+                if (!k.empty()) take_source(t, i, k, false); else if (was.empty()) t_retry_ = t + c_.retry_s; } }
         prev_ = last_; last_ = draw_; last_.t_end = t;   // v9.5r (5c.4): kept 30 s for an entry's late answer; v9.5s (5c.5): and the one before it
         draw_ = Draw();
     }
-    void replace(double t, int i, const char * why, bool refused = false) {   // the next nearest of its target, else a new draw for that slot
+    void replace(double t, int i, const char * why, bool refused = false, bool b1 = true) {   // the next nearest of its target, else a new draw for that slot; (round 922: b1, the leave a B1 reason, 5c.19: false for hiding and 5c.8)
         (void) why; auto & sp = spares_[i];
+        if (c_.rb4 && !sp.empty()) {   // round 977 (5c.19 B4 rule 3): a spare only from a draw that ended within spare_s, never a key B3 passes over; else the slot's own draw (below)
+            auto st = spare_t_.find(i);
+            if (st == spare_t_.end() || t - st->second > c_.spare_s) { sp.clear(); n_b4_old++; }
+            else { std::vector<std::string> f; for (auto & k : sp) { if (b3_skip(t, k)) n_b4_skip++; else f.push_back(k); } sp = f; } }
         if (!refused) pace_[i].tries = 0;
         else if (c_.pace && ++pace_[i].tries > c_.pace_tries) {   // round 526 (5c.12 (1), DIR-I77): refused by a third in a row: the slot stays empty, drawn again after 60 s x 2^k (10 minutes at most)
-            keep_old(i); ver_++; h_.out(src_[i].key, F_UNOBSERVE, std::string());
+            lists_leave(t, i, b1); ver_++; h_.out(src_[i].key, F_UNOBSERVE, std::string());
             const int rd = src_[i].redrawn + 1; src_[i] = Src(); src_[i].redrawn = rd; sp.clear();
             double w = c_.pace_s; for (int q = 0; q < pace_[i].empties && w < c_.pace_max_s; q++) w *= 2;
             pace_[i].wait = t + std::min(w, c_.pace_max_s); pace_[i].empties++; pace_[i].tries = 0; n_paced++; return;
         }
         { std::set<std::string> used; for (int j = 0; j < 3; j++) if (j != i && !src_[j].key.empty()) used.insert(h_.net_of(src_[j].key));   // v9.5r (5c.4): spares keep the network rule: one from a network the other sources do not hold first, else the nearest
-          for (int pass = 0; pass < 2; pass++) for (size_t q = 0; q < sp.size(); q++) { const std::string k = sp[q]; if (slot_of(k) >= 0 || !h_.held(k, 0) || is_busy(k, t) || (pass == 0 && used.count(h_.net_of(k)))) continue;   // (round 526: a refusing member's hint)
-              sp.erase(sp.begin() + (long) q); take_source(t, i, k, false); return; }
+          auto choose = [&](const std::vector<std::string> & v) {
+              for (int pass = 0; pass < 2; pass++) for (auto & k : v) { if (slot_of(k) >= 0 || !h_.held(k, 0) || is_busy(k, t) || (pass == 0 && used.count(h_.net_of(k)))) continue;   // (round 526: a refusing member's hint)
+                  return k; }
+              return std::string(); };
+          const std::string k = b3_choose(t, sp, choose);   // (round 922, 5c.19 B3 with rb3; the first spare of that key taken out, as before)
+          if (!k.empty()) { sp.erase(std::find(sp.begin(), sp.end(), k)); take_source(t, i, k, false, b1); return; }
           sp.clear(); }
-        keep_old(i); ver_++; h_.out(src_[i].key, F_UNOBSERVE, std::string());   // (v9.5r, 5c.4)
+        lists_leave(t, i, b1); ver_++; h_.out(src_[i].key, F_UNOBSERVE, std::string());   // (v9.5r, 5c.4; round 922, 5c.19 B1 with rb1)
         const int rd = src_[i].redrawn + 1; src_[i] = Src(); src_[i].redrawn = rd;
         if (draw_.t0 < 0) start_draw(t, i);
     }
@@ -513,7 +655,7 @@ private:
         for (int x = 0; x < 3; x++) { Src & X = src_[x]; if (X.key.empty()) continue;
             while (!X.asks.empty() && t - X.asks.front().first > c_.give_every_s + c_.give_grace_s) X.asks.pop_front();
             int miss = 0; double last = -1e18; for (auto & a : X.asks) { if (t - a.first < c_.give_grace_s) continue; if (a.first - last >= 1.0) { miss++; last = a.first; } }
-            if (miss >= c_.give_misses) { n_no_give++; replace(t, x, "it gives no card it lists"); continue; }
+            if (miss >= c_.give_misses) { n_no_give++; replace(t, x, "it gives no card it lists", false, false); continue; }   // (round 922: not a B1 leave, 5c.19 B1 rule 3)
             if (!h_.ask || t - X.t_gave < c_.give_every_s) continue;
             std::vector<std::string> ids; const std::string own = h_.kw(X.key); for (auto & L : X.lists) for (auto & id : L.second) if (id.compare(0, 32, own) != 0) ids.push_back(id);
             if (ids.empty()) continue; const std::string id = ids[(size_t) rng_->below(ids.size())];
@@ -535,7 +677,7 @@ private:
                     if (!in.count(k) && h_.young(k) && yper[h_.net_of(k)] >= c_.top_young) continue;   // v9.5o (5c.2): nor the young cap
                     if (!in.count(k) && (int) L.size() >= c_.top_n && h_.last && h_.last(k)) continue;   // v9.5o (5c.2): a key the head saw DEAD twice goes last: out of a full TOP rightly
                     expect++; if (!in.count(k)) miss++; } }
-            if (expect >= c_.hide_min && miss > c_.hide_share * expect) { if (++X.strikes >= c_.hide_strikes) { n_hiding++; X.strikes = 0; replace(t, x, "it hides"); } }
+            if (expect >= c_.hide_min && miss > c_.hide_share * expect) { if (++X.strikes >= c_.hide_strikes) { n_hiding++; X.strikes = 0; replace(t, x, "it hides", false, false); } }
             else X.strikes = 0; }
     }
     void measures(double t) {
@@ -573,6 +715,7 @@ private:
         for (const Draw * x : { &last_, &prev_ }) if (t - x->t_end <= c_.late_s + c_.draw_wait_s) for (auto & c : x->cand) for (auto & y : c.second) keep.insert(h_.ku(y.first.substr(0, 32)));   // v9.5r (5c.4): the last draw's, while a late answer may still come; v9.5s (5c.5): the last two
         for (auto & s : src_) for (auto & L : s.lists) for (auto & id : L.second) keep.insert(h_.ku(id.substr(0, 32)));   // v9.5r (5c.4): every key a held list names (the ranked set is kept a second: a card fetched within it was dropped on arrival)
         for (auto & L : old_) for (auto & id : L.second) keep.insert(h_.ku(id.substr(0, 32)));
+        for (auto & K : kept_) for (auto & L : K) for (auto & id : L.second.ids) keep.insert(h_.ku(id.substr(0, 32)));   // (round 922, 5c.19 B1 rule 5: the slots' kept lists)
         for (auto & sp : spares_) for (auto & k : sp.second) keep.insert(k);
         for (auto & k : h_.known()) keep.insert(k);
         for (auto & k : h_.store()) if (!keep.count(k)) h_.drop(t, k);
@@ -1095,4 +1238,291 @@ inline bool kept_rank_selftest(std::string & why) {
 // round 969 (directory-spec 13.8, DQ-I3): the quiet mode serves no observer: every OBSERVE is refused by 5c.12's own
 // path (the pool full at 0, the longest hint), so a head draws another source; a head's own asking is unchanged
 inline void quiet_conf(ViewConf & c) { c.obs_cap = 0; }
+
+// ---- round 922: the selftest RB (J)'s scenario (directory-spec 5c.19). A head in memory for 200 s, its world answering by rule:
+// a key OBSERVEd answers each salt asked with a TOP 1 s later and beats every 10 s until UNOBSERVEd; an entry answers a SAMPLE (e1 0.3 s later, two
+// keys for target 0, one for the others; e2 0.4 s later, one key a target, every key new); a key MPINGed answers 0.2 s later;
+// "d3" never answers; at 60 s the turn (redraw_s 60); at 100 s the three sources then present fall silent and a stranger's MPONG
+// comes every 2 s until 140 s; at 150 s slot 1's source is DEAD (key_gone). Everything the head does is recorded: each frame it
+// sends, each card it fetches or drops, its sources and P after each tick (every 0.5 s); the record's BLAKE2b-128, in hex, is
+// returned. Run with HEAD's mt-view.h (mt-node v9.8l's, v49a's Observer) it gave RBJ_V49A below; this one text also fed
+// the scratch harness that computed it (round 922), its two calls of 5c.19's (held_gone, heard) left out there.
+inline std::string rbj_run(const ViewConf & cc) {
+    double now = 0; std::set<std::string> held, dead, silent = { "d3" }; std::string rec; int fresh_n = 0;
+    struct Due { double t; std::string from; int kind; std::string body; };   // kind 0: a TOP (body: the frame), 1: a SAMPLE_REPLY, 2: an MPONG
+    std::vector<Due> due; std::map<std::string, std::pair<double, uint8_t>> beat;   // a key OBSERVEd: its next heartbeat, its salts
+    auto kw = [](const std::string & k) { std::string w = k; w.resize(32, '\0'); return w; };
+    auto ku = [](const std::string & w) { std::string k = w; while (!k.empty() && k.back() == '\0') k.pop_back(); return k; };
+    auto hex = [](const std::string & b) { static const char * x = "0123456789abcdef"; std::string s; for (unsigned char ch : b) { s += x[ch >> 4]; s += x[ch & 15]; } return s; };
+    auto topf = [&](int salt, const std::vector<std::string> & keys) { std::string m(1, (char) salt); dirmeet::put_le(m, 8, 2); dirmeet::put_le(m, 4, 2); m += std::string(16, '\0'); m.push_back((char) keys.size());
+        for (auto & k : keys) { m += kw(k); dirmeet::put_le(m, 1, 8); } return m; };
+    Observer::Hooks h;
+    h.out = [&](const std::string & to, uint8_t ty, const std::string & b) {
+        rec += "o " + to + " " + std::to_string((int) ty) + " " + hex(b) + "\n";
+        if (dead.count(to) || silent.count(to)) return;
+        if (ty == F_OBSERVE && b.size() == 2) { const uint8_t salts = (uint8_t) b[1];
+            for (int s = 0; s < 3; s++) if (salts & (1 << s)) { const std::vector<std::string> L = { "m" + to, "k" + std::to_string(s) }; due.push_back({ now + 1.0, to, 0, topf(s, L) }); }
+            beat[to] = { now + 11.0, salts }; }
+        if (ty == F_SAMPLE && !b.empty() && (to == "e1" || to == "e2")) { const size_t n = (uint8_t) b[0]; std::string m(1, (char) n);
+            for (size_t i = 0; i < n; i++) for (int j = 0; j < 2; j++) { if (j == 1 && (to == "e2" || i > 0)) { m += std::string(ID_B, '\0'); continue; }
+                const std::string k = "d" + std::to_string(++fresh_n); held.insert(k); m += kw(k); dirmeet::put_le(m, 1, 8); }
+            due.push_back({ now + (to == "e1" ? 0.3 : 0.4), to, 1, m }); }
+        if (ty == F_MPING) due.push_back({ now + 0.2, to, 2, b });
+        if (ty == F_UNOBSERVE) beat.erase(to); };
+    h.entries = []() { return std::vector<std::string>{ "e1", "e2" }; }; h.known = []() { return std::vector<std::string>(); };
+    h.held = [&held](const std::string & k, uint64_t) { return held.count(k) > 0; };
+    h.net_of = [](const std::string & k) { return "n-" + k; }; h.young = [](const std::string &) { return false; };
+    h.issued = [&now](const std::string &) { return now - 100.0; };
+    h.fetch = [&rec](const std::string & from, const std::string & id) { rec += "f " + from + " " + id.substr(0, 8) + "\n"; };
+    h.store = [&held]() { return std::vector<std::string>(held.begin(), held.end()); };
+    h.drop = [&rec](double, const std::string & k) { rec += "x " + k + "\n"; };
+    h.kw = kw; h.ku = ku; h.k32 = [](const std::string & k) { return dirmeet::b2b(k); };
+    h.unix_now = [&now]() { return 1794960000.0 + 600.0 + now; }; h.note = [](double, const std::string &) {};
+    h.held_gone = [](const std::string & k) { return k == "d5"; };
+    ViewConf c = cc; c.redraw_s = 60; c.hide_min = 1 << 20;
+    Observer H; dirmeet::Drbg rng; rng.seed("rb-selftest-j"); H.setup(c, h, "head", &rng);
+    for (const char * p : { "msa", "msb", "msc", "k0", "k1", "k2" }) held.insert(p);
+    auto deliver = [&](const std::string & from, uint8_t ty, const std::string & b) {
+        H.heard(now, from);   // (the host gives every datagram, as DirNode does)
+        H.frame(now, from, ty, b); };
+    H.set_sources(0.0, { "sa", "sb", "sc" });
+    for (int step = 1; step <= 4000; step++) {
+        now = step * 0.05;
+        for (size_t i = 0; i < due.size(); i++) if (due[i].t > -1 && due[i].t <= now + 1e-9) { Due d = due[i]; due[i].t = -2; if (dead.count(d.from)) continue;
+            if (d.kind == 0) { const std::string m = d.body; for (size_t j = 0; j < (uint8_t) m[21]; j++) held.insert(ku(m.substr(22 + ID_B * j, 32))); deliver(d.from, F_TOP, m); }
+            else if (d.kind == 1) deliver(d.from, F_SAMPLE_REPLY, d.body); else deliver(d.from, F_MPONG, d.body); }
+        std::vector<std::pair<std::string, uint8_t>> bt; for (auto & kv : beat) if (!dead.count(kv.first) && kv.second.first <= now + 1e-9) { kv.second.first += 10.0; bt.push_back({ kv.first, kv.second.second }); }
+        for (auto & x : bt) for (int s = 0; s < 3; s++) if (x.second & (1 << s)) deliver(x.first, F_TOP, topf(s, {}));
+        if (step == 2000) for (auto & k : H.sources()) if (!k.empty()) dead.insert(k);   // 100 s: the sources then present fall silent
+        if (step >= 2000 && step <= 2800 && step % 40 == 0) deliver("x1", F_MPONG, std::string(8, 'x'));   // a stranger heard every 2 s (no measure of it: nothing else)
+        if (step == 3000) { const auto S = H.sources(); if (!S[1].empty()) H.key_gone(now, S[1]); }   // 150 s: slot 1's source DEAD
+        if (step % 10 == 0) { H.tick(now); std::string s = "t " + std::to_string(step) + " S"; for (auto & k : H.sources()) s += " " + k; s += " P"; for (auto & k : H.ranked_all()) s += " " + k; rec += s + "\n"; }
+    }
+    return hex(dirmeet::b2b(rec, 16));
+}
+static const char * const RBJ_V49A = "2960f6ba8915c1c88c1f3c696583ced4";   // (round 922: rbj_run(ViewConf()) with HEAD's mt-view.h, mt-node v9.8l's)
+// ---- round 922: the selftest RB (directory-spec 5c.19; dir-emu's --dir-selftest): a head's Observer in memory, three sources sa
+// (salts 0, 1), sb (1, 2), sc (2, 0), entries e1 and e2, sparse ticks. (A) B1: slot 0 turned while each salt's other source
+// answers: its lists stay in P until the new source's first TOP of each salt; with rb1 off they leave at once (the test can
+// fail). (B) B1's age: no TOP from the new source: the kept lists leave at 30 s, not at 29.9 s. (C) Not B1: a source replaced
+// for hiding: its list leaves at once while the other source answers. (D) B2: every slot silent, a stranger heard every 2 s:
+// every slot emptied at the first tick past 12 s after the last TOP (not at 11.9 s), a full draw sent, the three keys marked.
+// (E) A blip: nothing heard for 20 s, then the stranger again and the sources' heartbeats 4 s later: no B2; with the hearing
+// run off (a named test switch) a B2 at the return (the test can fail). (F) The control: every slot missed, nothing heard: 2
+// MPINGs to keys that are not slots, again 4 s later; their MPONGs start the run and B2 follows. (G) B2's gap: every new slot
+// missed again within 30 s of a B2: no B2 until 30 s. (H) B3: the nearest candidate LEFT, the next DEAD, the next unanswered:
+// the slot takes the fourth; heard again, the third is taken. (I) B3's floor: every candidate passed over: the nearest taken,
+// n_b3_all 1. (J) Off: rb1, rb2 and rb3 false give v49a's record (RBJ_V49A); on, another (the test can fail)
+struct RbHead {
+    double now = 0; std::set<std::string> held, gone; std::vector<std::pair<std::string, uint8_t>> out; std::vector<std::string> out_b;
+    ViewConf c; Observer H; dirmeet::Drbg rng;
+    static std::string kw(const std::string & k) { std::string w = k; w.resize(32, '\0'); return w; }
+    static std::string ku(const std::string & w) { std::string k = w; while (!k.empty() && k.back() == '\0') k.pop_back(); return k; }
+    void start(const ViewConf & cc, const char * seed) {
+        c = cc; rng.seed(seed); Observer::Hooks h;
+        h.out = [this](const std::string & to, uint8_t ty, const std::string & b) { out.push_back({ to, ty }); out_b.push_back(b); };
+        h.entries = []() { return std::vector<std::string>{ "e1", "e2" }; }; h.known = []() { return std::vector<std::string>(); };
+        h.held = [this](const std::string & k, uint64_t) { return held.count(k) > 0; };
+        h.net_of = [](const std::string & k) { return "n-" + k; }; h.young = [](const std::string &) { return false; };
+        h.issued = [this](const std::string &) { return now - 100.0; };
+        h.fetch = [](const std::string &, const std::string &) {};
+        h.store = [this]() { return std::vector<std::string>(held.begin(), held.end()); }; h.drop = [](double, const std::string &) {};
+        h.kw = kw; h.ku = ku; h.k32 = [](const std::string & k) { return dirmeet::b2b(k); };
+        h.unix_now = [this]() { return 1794960000.0 + 600.0 + now; }; h.note = [](double, const std::string &) {};
+        h.held_gone = [this](const std::string & k) { return gone.count(k) > 0; };
+        for (const char * k : { "k1", "k2", "k3", "k4", "k5", "k6", "k7", "k8", "k9" }) held.insert(k);
+        H.setup(c, h, "head", &rng); H.set_sources(now, { "sa", "sb", "sc" });
+    }
+    void top(const std::string & from, int salt, const std::vector<std::string> & keys) {
+        std::string m(1, (char) salt); dirmeet::put_le(m, 8, 2); dirmeet::put_le(m, 4, 2); m += std::string(16, '\0'); m.push_back((char) keys.size());
+        for (auto & k : keys) { m += kw(k); dirmeet::put_le(m, 1, 8); } H.heard(now, from); H.frame(now, from, F_TOP, m); }
+    void lists() { top("sa", 0, { "k1", "k2" }); top("sa", 1, { "k3" }); top("sb", 1, { "k4" }); top("sb", 2, { "k5" }); top("sc", 2, { "k6" }); top("sc", 0, { "k7" }); }
+    void beats(const std::vector<std::string> & who) { for (auto & k : who) { const int i = k == "sa" ? 0 : k == "sb" ? 1 : 2; top(k, i, {}); top(k, (i + 1) % 3, {}); } }
+    void reply(const std::string & from, const std::vector<std::vector<std::string>> & per) {   // a SAMPLE_REPLY: up to two ids a target
+        std::string m(1, (char) per.size());
+        for (auto & tg : per) for (int j = 0; j < 2; j++) { if (j < (int) tg.size()) { held.insert(tg[(size_t) j]); m += kw(tg[(size_t) j]); dirmeet::put_le(m, 1, 8); } else m += std::string(ID_B, '\0'); }
+        H.heard(now, from); H.frame(now, from, F_SAMPLE_REPLY, m); }
+    void hear(const std::string & k) { H.heard(now, k); H.frame(now, k, F_MPONG, std::string(8, 'x')); }   // a stranger's datagram (no measure of it: heard, nothing else)
+    void tick(double t) { now = t; H.tick(t); }
+    bool in_p(const std::string & k) const { const auto P = H.ranked_all(); return std::find(P.begin(), P.end(), k) != P.end(); }
+    int sent(uint8_t ty, const std::string & to = std::string()) const { int n = 0; for (auto & o : out) if (o.second == ty && (to.empty() || o.first == to)) n++; return n; }
+    bool all_empty() const { for (auto & k : H.sources()) if (!k.empty()) return false; return true; }
+};
+inline bool recover_selftest(std::string & why) {
+    auto bad = [&](const std::string & w) { why = w; return false; };
+    ViewConf base; base.hide_min = 1 << 20; base.redraw_s = 600;   // (no hiding counted but in (C); the turn only where asked)
+    // (A) and (B)
+    for (int mode = 0; mode < 3; mode++) {   // 0: (A) rb1 on; 1: (A) rb1 off; 2: (B)
+        RbHead X; ViewConf c = base; c.redraw_s = 60; c.rb1 = mode != 1; X.start(c, "rb-selftest-a");
+        X.now = 1; X.lists(); X.tick(1);
+        for (double t = 10; t <= 60; t += 10) { X.now = t; X.beats({ "sa", "sb", "sc" }); X.tick(t); }   // the turn at 60: slot 0's draw
+        X.now = 60.3; X.reply("e1", { { "c1", "c2" }, { "c3" } }); X.tick(62.0);   // the draw finished: slot 0 taken
+        const std::string nw = X.H.sources()[0];
+        if (nw.empty() || nw == "sa" || X.H.sources()[1] != "sb" || X.H.sources()[2] != "sc") return bad("(A) the turn did not take a new source for slot 0 (the selftest's own state)");
+        if (mode == 1) { if (X.in_p("k1") || X.in_p("k3")) return bad("(A) with rb1 off the turned source's lists stayed in P while each salt's other source answers: the test cannot fail"); continue; }
+        if (!X.in_p("k1") || !X.in_p("k2") || !X.in_p("k3")) return bad("(A) B1: the turned source's lists left P before its slot's new source answered");
+        if (mode == 0) {
+            X.now = 64; X.top(nw, 0, { "k8" }); X.tick(64);
+            if (X.in_p("k1") || !X.in_p("k3") || !X.in_p("k8")) return bad("(A) B1: the new source's first TOP of salt 0 did not end that salt's kept list alone");
+            X.now = 65; X.top(nw, 1, { "k9" }); X.tick(65);
+            if (X.in_p("k3") || !X.H.kept_read().empty() || X.H.n_b1_kept != 2) return bad("(A) B1: the new source's first TOP of salt 1 did not end the last kept list");
+            continue; }
+        for (double t = 70; t <= 90; t += 10) { X.now = t; X.beats({ "sb", "sc" }); X.tick(t); }
+        X.tick(91.9); if (!X.in_p("k1") || !X.in_p("k3")) return bad("(B) B1: a kept list left P before 30 s");
+        X.tick(92.0); if (X.in_p("k1") || X.in_p("k3") || X.H.n_b1_aged != 2 || X.H.sources()[0] != nw) return bad("(B) B1: the kept lists did not leave at 30 s while the salts' other sources answer");
+    }
+    {   // (C)
+        RbHead X; ViewConf c; c.rb1 = true; X.start(c, "rb-selftest-c"); X.held.insert("y1"); for (const char * k : { "m1", "m2", "m3", "m4" }) X.held.insert(k);
+        const std::vector<std::string> M = { "m1", "m2", "m3", "m4" };
+        auto feed = [&]() { X.top("sa", 0, { "y1" }); X.top("sa", 1, { "y1" }); X.top("sb", 1, M); X.top("sb", 2, M); X.top("sc", 2, M); X.top("sc", 0, M); };
+        for (double t = 101; t <= 141; t += 10) { X.now = t; feed(); if (!X.in_p("y1")) return bad("(C) the hider's own key not in P before its replacement (the selftest's own state)"); X.tick(t); if (X.H.n_hiding) break; }   // (from 101 s: the hooks' cards issued 100 s before now, at or after 0, so 5c.3's age counts them)
+        if (X.H.n_hiding < 1 || X.H.sources()[0] == "sa") return bad("(C) the hider was not replaced (the selftest's own state)");
+        if (X.in_p("y1") || !X.H.kept_read().empty()) return bad("(C) B1 kept the list of a source replaced for hiding");
+    }
+    {   // (D) and (G)
+        RbHead X; ViewConf c = base; c.rb1 = c.rb2 = c.rb3 = true; X.start(c, "rb-selftest-d");
+        X.now = 1; X.lists(); X.tick(1);
+        for (double t = 2; t <= 32; t += 2) { X.now = t; X.hear("x1"); if (t == 10 || t == 20) X.beats({ "sa", "sb", "sc" }); if (t == 10 || t == 20 || t == 30) X.tick(t); }
+        X.tick(31.9); if (X.H.n_b2 != 0 || X.all_empty()) return bad("(D) B2 before the slots were missed (11.9 s after the last TOP)");
+        X.tick(32.1);
+        bool four = false; for (size_t i = 0; i < X.out.size(); i++) if (X.out[i].second == F_SAMPLE && X.out[i].first == "e1" && !X.out_b[i].empty() && (uint8_t) X.out_b[i][0] == 4) four = true;
+        if (X.H.n_b2 != 1 || !X.all_empty() || !four || X.sent(F_UNOBSERVE) != 3) return bad("(D) B2: every slot silent while a stranger is heard: not all emptied at once 12 s after the last TOP, or no full draw sent");
+        if (!X.H.unanswered(32.1, "sa") || !X.H.unanswered(32.1, "sb") || !X.H.unanswered(32.1, "sc")) return bad("(D) B2: the emptied slots' keys not marked unanswered (B3)");
+        if (!X.in_p("k1") || !X.in_p("k5")) return bad("(D) B2: the emptied slots' lists not kept (B1)");
+        X.now = 32.4; X.reply("e1", { { "d1" }, { "d2" }, { "d3" }, { "d4" } }); X.tick(34.2);
+        const auto S = X.H.sources(); if (S[0] != "d1" || S[1] != "d2" || S[2] != "d3") return bad("(G) the full draw did not take d1, d2 and d3 (the selftest's own state)");
+        X.now = 35; X.top("d1", 0, { "k8" }); X.top("d2", 1, { "k8" }); X.top("d3", 2, { "k8" });
+        for (double t = 35.5; t <= 63.0; t += 0.5) { X.now = t; if (std::fmod(t, 2.0) == 0) X.hear("x1"); X.tick(t);
+            if (t < 62.1 && X.H.n_b2 != 1) return bad("(G) B2 again within 30 s of the last");
+            if (t >= 62.5 && X.H.n_b2 != 2) return bad("(G) no B2 at 30 s after the last while every slot is missed and the network heard (the test cannot fail)"); }
+    }
+    for (int run = 0; run < 2; run++) {   // (E): run 0 the hearing run (5c.19), run 1 the named test switch (anything heard in the last 12 s)
+        RbHead X; ViewConf c = base; c.rb1 = c.rb2 = c.rb3 = true; c.hear_run = run == 0; X.start(c, "rb-selftest-e");
+        X.now = 1; X.lists(); X.tick(1);
+        for (double t = 2; t <= 60; t += 1) { X.now = t;
+            if (((int) t % 2 == 0) && (t <= 20 || t >= 40)) X.hear("x1");
+            if (t == 10 || t == 20 || t == 44 || t == 54) X.beats({ "sa", "sb", "sc" });
+            X.tick(t);
+            if (run == 1 && t >= 40) break; }
+        if (run == 0 && (X.H.n_b2 != 0 || X.H.sources()[0] != "sa" || X.H.sources()[1] != "sb" || X.H.sources()[2] != "sc")) return bad("(E) B2 after the head's own blip (DIR-I110)");
+        if (run == 1 && X.H.n_b2 != 1) return bad("(E) with the hearing run off no B2 at the blip's return: the test cannot fail");
+    }
+    {   // (F)
+        RbHead X; ViewConf c = base; c.rb1 = c.rb2 = c.rb3 = true; c.meas_at_once = 0; X.start(c, "rb-selftest-f");   // (no measure: every MPING a control)
+        X.now = 1; X.lists(); X.tick(1);
+        X.now = 10; X.beats({ "sa", "sb", "sc" }); X.tick(10); X.now = 20; X.beats({ "sa", "sb", "sc" }); X.tick(20);
+        size_t seen = 0; std::vector<std::pair<double, int>> rounds; double b2_at = -1;
+        for (int step = 105; step <= 300; step++) { const double t = step * 0.2; X.now = t; X.tick(t);   // (a tick every 0.2 s from 21 s)
+            int n = 0; std::vector<std::string> to; for (size_t i = seen; i < X.out.size(); i++) if (X.out[i].second == F_MPING) { n++; to.push_back(X.out[i].first);
+                if (X.out[i].first == "sa" || X.out[i].first == "sb" || X.out[i].first == "sc") return bad("(F) a control MPING went to a slot"); }
+            seen = X.out.size(); if (n) rounds.push_back({ t, n });
+            if (X.H.n_b2 && b2_at < 0) b2_at = t;
+            if (n && rounds.size() >= 2 && b2_at < 0) { X.now = t + 0.1; for (auto & k : to) X.hear(k); } }   // from the second round on, the MPONGs come 0.1 s later
+        if (rounds.size() < 2 || rounds[0].first < 32.1 || rounds[0].first > 32.3 || rounds[0].second != 2 || std::fabs(rounds[1].first - rounds[0].first - 4.0) > 0.11 || rounds[1].second != 2)
+            return bad("(F) the control: not 2 MPINGs at the first tick every slot was missed (32.2 s) and again 4 s later");
+        if (b2_at < 0 || b2_at < rounds[1].first + 0.1 + 12.0 - 1e-6 || b2_at > rounds[1].first + 0.1 + 12.0 + 0.5) return bad("(F) their MPONGs did not start the run that B2 waits for");
+        if (X.H.n_b2_ctl < 4) return bad("(F) the control MPINGs not counted");
+    }
+    for (int all = 0; all < 2; all++) for (int heard_back = 0; heard_back < 2 - all; heard_back++) {   // (H): all 0; heard_back 1, the third heard again; (I): all 1
+        RbHead X; ViewConf c = base; c.rb1 = c.rb2 = c.rb3 = true; X.start(c, "rb-selftest-h");
+        X.now = 1; X.lists(); X.tick(1);
+        X.now = 5; X.H.key_gone(5, "sa");   // slot 0's source DEAD: its draw
+        X.now = 5.3; X.reply("e1", { { "c1", "c2" }, { "c5" } }); X.now = 5.4; X.reply("e2", { { "c3", "c4" }, {} });
+        const std::vector<std::string> ord = X.H.nearest(0);
+        if (ord.size() != 4) return bad("(H) the draw's target 0 has not four candidates (the selftest's own state)");
+        X.gone.insert(ord[0]); X.gone.insert(ord[1]); X.H.mark_unans(5.5, ord[2]); if (all) X.H.mark_unans(5.5, ord[3]);
+        if (heard_back) { X.now = 6.0; X.hear(ord[2]); }
+        X.tick(7.0);
+        const std::string got = X.H.sources()[0];
+        if (all) { if (got != ord[0] || X.H.n_b3_all != 1) return bad("(I) B3's floor: every candidate passed over, the nearest not taken or not counted"); }
+        else if (heard_back) { if (got != ord[2]) return bad("(H) B3: a key heard again was still passed over"); }
+        else if (got != ord[3] || X.H.n_b3_skip < 3 || X.H.n_b3_moved != 1) return bad("(H) B3: the slot did not take the fourth candidate past one LEFT, one DEAD and one unanswered");
+    }
+    {   // (J)
+        ViewConf off, on; on.rb1 = on.rb2 = on.rb3 = true;
+        const std::string a = rbj_run(off), b = rbj_run(on);
+        if (a != RBJ_V49A) return bad("(J) with rb1, rb2 and rb3 off the head did not do what v49a's does (its record " + a + ")");
+        if (b == RBJ_V49A) return bad("(J) with rb1, rb2 and rb3 on the record is v49a's: the test cannot fail");
+    }
+    return true;
+}
+// ---- round 977: the selftest RB's (K) to (O) (directory-spec 5c.19's B4, DIR-I113), on RB's head in memory (sa, sb, sc; sparse
+// ticks at chosen moments). (K) slot 0 silent from 20 s while sb and sc beat: its OBSERVE again at 32 s (not at 31.9) and at 35 s
+// (not at 34.9), emptied at 38 s (not at 37.9), a slot's draw sent; with rb4 off none of it (the test can fail). (L) a heartbeat
+// of sa after the first OBSERVE: fresh, never emptied. (M) every slot silent: no OBSERVE of B4's, nothing emptied by it. (N) a
+// replacement by B4 with spares from a draw that ended 58 s before: the nearest spare taken; 61 s before: none taken, the slot
+// emptied and its own draw sent. (O) rb4 is off by default (with it off the record of (J) is the Observer's without 5c.19).
+// WRITTEN IN ROUND 977, COMPILED ONLY: its first run is the first binary's that carries it
+inline bool rb4_selftest(std::string & why) {
+    auto bad = [&](const std::string & w) { why = w; return false; };
+    if (ViewConf().rb4 || ViewConf().rb1 || ViewConf().rb2 || ViewConf().rb3) return bad("(O) a rule of 5c.19 is on by default");
+    ViewConf base; base.hide_min = 1 << 20; base.redraw_s = 600; base.give_misses = 1000000;   // (no hiding, no turn, no 5c.8 replacement: B4 alone moves a slot)
+    const std::vector<std::string> all = { "sa", "sb", "sc" }, two = { "sb", "sc" };
+    for (int arm = 0; arm < 2; arm++) {   // (K): arm 0 rb4 on, arm 1 off (the control)
+        RbHead X; ViewConf c = base; c.rb4 = arm == 0; X.start(c, "rb-selftest-k");
+        X.now = 1; X.lists(); X.tick(1);
+        X.now = 10; X.beats(all); X.tick(10); X.now = 20; X.beats(all); X.tick(20);
+        X.now = 30; X.beats(two); X.tick(30);
+        const int o0 = X.sent(F_OBSERVE, "sa"), s0 = X.sent(F_SAMPLE);
+        X.tick(31.9); if (X.sent(F_OBSERVE, "sa") != o0) return bad("(K) an OBSERVE to the silent slot before 12 s of its silence");
+        X.tick(32.0);
+        if (arm == 1) { X.tick(35.0); X.tick(38.0);
+            if (X.sent(F_OBSERVE, "sa") != o0 || X.H.sources()[0] != "sa" || X.H.n_b4 != 0 || X.H.n_b4_obs != 0) return bad("(K) with rb4 off the silent slot was asked again or emptied before 30 s");
+            continue; }
+        if (X.sent(F_OBSERVE, "sa") != o0 + 1) return bad("(K) B4: no OBSERVE to the missed slot at 12 s while two slots are fresh");
+        X.tick(34.9); if (X.sent(F_OBSERVE, "sa") != o0 + 1) return bad("(K) B4: the second OBSERVE before 3 s after the first");
+        X.tick(35.0); if (X.sent(F_OBSERVE, "sa") != o0 + 2 || X.H.n_b4_obs != 2) return bad("(K) B4: no second OBSERVE 3 s after the first");
+        X.tick(37.9); if (X.H.sources()[0] != "sa" || X.H.n_b4 != 0) return bad("(K) B4: the slot emptied before 18 s of its silence");
+        X.tick(38.0);
+        if (!X.H.sources()[0].empty() || X.H.n_b4 != 1 || X.sent(F_UNOBSERVE, "sa") != 1 || X.sent(F_SAMPLE) <= s0) return bad("(K) B4: the slot not emptied at 18 s, or no UNOBSERVE, or no draw of its own sent");
+        if (X.H.sources()[1] != "sb" || X.H.sources()[2] != "sc") return bad("(K) B4 moved a fresh slot");
+    }
+    {   // (L)
+        RbHead X; ViewConf c = base; c.rb4 = true; X.start(c, "rb-selftest-l");
+        X.now = 1; X.lists(); X.tick(1);
+        X.now = 10; X.beats(all); X.tick(10); X.now = 20; X.beats(all); X.tick(20);
+        X.now = 30; X.beats(two); X.tick(30); X.tick(32.0);
+        if (X.H.n_b4_obs != 1) return bad("(L) no first OBSERVE (the selftest's own state)");
+        X.now = 33; X.beats({ "sa" }); X.tick(35.0); X.tick(38.0);
+        X.now = 40; X.beats(two); X.tick(40); X.tick(44.9);
+        if (X.H.sources()[0] != "sa" || X.H.n_b4 != 0 || X.H.n_b4_obs != 1) return bad("(L) B4: a slot that beat after the first OBSERVE was asked again or emptied");
+    }
+    {   // (M)
+        RbHead X; ViewConf c = base; c.rb4 = true; X.start(c, "rb-selftest-m");
+        X.now = 1; X.lists(); X.tick(1);
+        X.now = 10; X.beats(all); X.tick(10); X.now = 20; X.beats(all); X.tick(20);
+        const int o0 = X.sent(F_OBSERVE);
+        for (double t : { 32.0, 35.0, 38.0, 45.0 }) X.tick(t);
+        if (X.sent(F_OBSERVE) != o0 || X.H.n_b4 != 0 || X.H.n_b4_obs != 0 || X.all_empty()) return bad("(M) B4 acted while every slot was silent (B2's case, never B4's)");
+    }
+    for (int old = 0; old < 2; old++) {   // (N): old 0, the spares' draw ended 58 s before the replacement; old 1, 61 s before
+        RbHead X; ViewConf c = base; c.rb4 = true; X.start(c, "rb-selftest-h");
+        X.now = 1; X.lists(); X.tick(1);
+        X.now = 5; X.H.key_gone(5, "sa");   // slot 0's source DEAD: its draw
+        X.now = 5.3; X.reply("e1", { { "c1", "c2" }, { "c5" } }); X.now = 5.4; X.reply("e2", { { "c3", "c4" }, {} });
+        const std::vector<std::string> ord = X.H.nearest(0);
+        if (ord.size() != 4) return bad("(N) the draw's target 0 has not four candidates (the selftest's own state)");
+        X.tick(7.0);   // the draw ends: slot 0 takes the nearest, its spares the other three, drawn at 7 s
+        const std::string nw = X.H.sources()[0];
+        if (nw != ord[0]) return bad("(N) slot 0 did not take the nearest candidate (the selftest's own state)");
+        // nw's last TOP at 47 s (old 0) or 50 s (old 1): its OBSERVEs 12 s and 15 s later, emptied 18 s later, at 65 s (58 s after 7) or 68 s (61 s after)
+        X.now = 8; X.top(nw, 0, { "k8" }); X.tick(8);
+        for (double t = 10; t <= 40; t += 10) { X.now = t; X.beats(two); X.top(nw, 0, {}); X.top(nw, 1, {}); X.tick(t); }
+        if (old == 0) { X.now = 47; X.top(nw, 0, {}); X.top(nw, 1, {}); X.tick(47); X.now = 50; X.beats(two); X.tick(50); X.tick(59.0); X.now = 60; X.beats(two); X.tick(60); }
+        else { X.now = 50; X.beats(two); X.top(nw, 0, {}); X.top(nw, 1, {}); X.tick(50); X.now = 60; X.beats(two); X.tick(60); }
+        if (X.H.sources()[0] != nw || X.H.n_b4 != 0 || X.H.n_b4_obs != (old ? 0u : 1u)) return bad("(N) slot 0 moved, or B4's first OBSERVE not at 12 s of its silence (the selftest's own state)");
+        const int s0 = X.sent(F_SAMPLE);
+        if (old == 0) {
+            X.tick(62.0); X.tick(65.0);
+            if (X.H.n_b4 != 1 || X.H.n_b4_old != 0 || X.H.sources()[0] != ord[1]) return bad("(N) B4: a spare from a draw that ended within 60 s was not taken at the replacement");
+        } else {
+            X.tick(62.0); X.tick(65.0); X.tick(67.9);
+            if (X.H.n_b4 != 0) return bad("(N) B4: emptied before 18 s of silence (the selftest's own state)");
+            X.tick(68.0);
+            if (X.H.n_b4 != 1 || X.H.n_b4_old != 1 || !X.H.sources()[0].empty() || X.sent(F_SAMPLE) <= s0) return bad("(N) B4: a spare from a draw that ended 61 s before was taken, or no draw of the slot's own was sent");
+        }
+    }
+    return true;
+}
+
 }  // namespace view

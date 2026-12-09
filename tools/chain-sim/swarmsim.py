@@ -59,6 +59,10 @@ does not look at its sender): `--relink` (off by default), 5a.4's DIR-I45: a PIN
 ACKed, then, once a key every 2 s, answered by a NEIGHBOR (low: the view short, the guard allowing) or a DISCONNECT; the
 other end, holding us, says yes and we take it back; `--relink count` only samples the one-sided link ends each minute
 (SC29). 9a.15's piece 8 stays unbuilt: no `--half-open`, nothing of 5a.3, no model check of DIR-I45.
+Round 977 (9 Dec 2026; 9a.15's piece 8, its first half): `--half-open restart|make` (off by default), a share
+(`--half-open-p`, 0.1) of link ends kept at one end only: restart, a returning member's old neighbour not told; make, a
+new link recorded at one end. The one-sided ends are sampled as with `--relink count`; half_open_made counts them. Never
+run when written; 5a.3's start case, a model check of DIR-I45 and a selfcheck are owed.
 Round 974, part 3 (9 Dec 2026; the same list's last two, each off by default): `--store-prune` (5c, 5c.4, 5c.5: the head's
 store pruned every 10 s: kept, every key a held list names, its sources' cards, the running draw's and, 32 s long, the
 last two ended draws'; SC30), `--update-any` (5a.5, 5c: a head takes an UPDATE's event from any key, not only from a
@@ -461,6 +465,13 @@ class SwarmSim:
         # one-sided link ends sampled each minute and nothing else (a read: no draw, no event, no datagram)
         s.o_relink = A.relink == 'today'
         s.o_rlc = A.relink != 'off'
+        # round 977 (9a.15's piece 8; directory-spec 9a.16): a share of link ends kept at one end only, by the reading
+        # named; off: no draw, no path taken. A stream apart (the run's own draws are not moved by it)
+        s.o_ho = getattr(A, 'half_open', 'off')
+        s.ho_p = float(getattr(A, 'half_open_p', 0.1))
+        s.ho_rng = random.Random(A.seed * 7919 + 9778)
+        if s.o_ho != 'off':
+            s.o_rlc = True   # its one-sided link ends are sampled each minute (a read)
         s.o_prune = A.store_prune                      # round 974: 5c's prune of the head's store (5c.4, 5c.5's keeps)
         s.o_upd = A.update_any                         # round 974: 5a.5, 5c: an UPDATE's event from any key
         # ---- devices: 0..M-1 members (a pool of 2 S under d06), M..D-1 heads
@@ -886,6 +897,10 @@ class SwarmSim:
         s.link_alive(na, b)
         s.link_alive(nb, a)
         s.sync(w, a, b)
+        if s.o_ho == 'make' and s.ho_rng.random() < s.ho_p:   # round 977 (9a.15's piece 8, reading `make`): one end
+            lose = nb if s.ho_rng.random() < 0.5 else na      # never kept the link: it drops it at once and says nothing
+            s.cnt['half_open_made'] = s.cnt.get('half_open_made', 0) + 1
+            s.unlink1(lose, a if lose is nb else b, False, promote=False)
 
     def link_alive(s, n, y):   # mt-swarm.h's add_active (5a.15 (2a)'s table: "a new neighbour's ALIVE comes with a renewal
         # of every ticket"): our ALIVE to the new neighbour, and what we hold against it (it refutes at once). Round 363: without
@@ -2991,6 +3006,9 @@ class SwarmSim:
                 del s.pl[(w, d)]
             for y in s.nodes[w]:   # the old sessions' end is told at the restart: no neighbour keeps a dead link
                 if d in y.act and y.d != d and s.online[y.d]:
+                    if s.o_ho == 'restart' and s.ho_rng.random() < s.ho_p:   # round 977 (9a.15's piece 8, reading
+                        s.cnt['half_open_made'] = s.cnt.get('half_open_made', 0) + 1   # `restart`): this neighbour is not told
+                        continue
                     s.unlink1(y, d, False)
             cache = n.pas + n.act
             if s.o_join and n.cache is not None:   # round 969 (9a.15, piece 4; 5a.11 (2)): the cache its last leave wrote
@@ -4602,6 +4620,11 @@ def parse_args(argv=None):
       'key outside the active view is ACKed and then, once a key every 2 s, answered by a NEIGHBOR (low; the view short, '
       'the guard allowing) or a DISCONNECT, and a yes from a key that holds us takes it back; count: only the one-sided '
       'link ends sampled each minute (link_ends_sampled, link_ends_one_sided); off: the model before 974')
+    a('--half-open', choices=['off', 'restart', 'make'], default='off', help='round 977 (9a.15 piece 8, DIR-I45): a share of '
+      'link ends kept at one end only. restart: a returning member is not told to a neighbour that still holds it; make: '
+      'a new link is recorded at one end only; off: links made and ended at both ends together (the model before 977). '
+      'Counts half_open_made and the one-sided link ends each minute')
+    a('--half-open-p', type=float, default=0.1, help='round 977: the share of --half-open (0.1); read only with a reading on')
     a('--regraft', action='store_true', help='5b.4 (round 558): when no other announcer is left, the last one is GRAFTed a '
       'second time, once, after its 500 ms (mt-node v9.5t); off: the card given up after the first (the model before 558)')
     a('--again-s', type=float, default=0.0, help='5a.15 (2b): a record first seen this long before, sent again, is answered '

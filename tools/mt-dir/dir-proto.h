@@ -52,6 +52,10 @@ struct DirEvent { double t; int kind; std::string key; std::string text; };
 // disjoint lookups with the density check):
 //   'G' point (20)   get_peers at that meeting point; the answer comes from "dht": 'g' point (20) | n (u16) | n x (length (u8) | address)
 //   'P' point (20)   announce_peer there (the node's own door; nothing comes back)
+//   'A' point (20)   round 977 (directory-spec 5.1e): announce_peer there on the IPv6 DHT (only from a core with NodeConf::meet6
+//                    whose host said its IPv6 door is proved: set_reach6; a host that does not know the letter drops the request)
+//   from "dht": 'h'  round 977 (5.1e): a point's addresses from the IPv6 DHT, 'g''s layout; read only with NodeConf::meet6, and the
+//                    point's IPv4 lookup stays in flight (the stop rule's "every point tried on IPv4" is the IPv4 answers' alone)
 static const char * const DHT_KEY = "dht";
 // Every frame (user 1 of the sealed datagram): type (u8) | swarm id (8) | body (03.6's header; 03.5's carry region 0's
 // swarm id: one swarm a block until 03.6, named in directory-spec 5.1)
@@ -163,6 +167,7 @@ struct NodeConf {
     bool dialback = false;       // 03.10 (directory-spec 13): it asks for dial-backs (mt-node: its one asking core) and answers them; off: the emulator's older cases
     bool relay_offer = false;    // 03.10: its relay offer is on (field 14 only while the last dial-back said reachable: DIR-I25)
     bool no_announce = false;    // round 974 (directory-spec 13.8, DQ-I3): it announces at no meeting point, whatever its door or its dial-back says (a quiet member; false: as before)
+    bool meet6 = false;          // round 977 (directory-spec 5.1e): the meeting points on the IPv6 DHT (the search's IPv6 half of its budget and entries, the stop rule, the 'A' announce; false: as before)
     dialback::Conf db;           // 03.10: the dial-back's timers
     uint16_t run0 = 0xFFFF; uint8_t span = 1;   // v9.5p (14.2): the emulator's own card's run: its first unit and its units (0xFFFF: its own block)
 };
@@ -228,6 +233,8 @@ public:
         sh2.unix_now = [this]() { return unix_s(t_last_); };
         sh2.item_new = [this](double t, uint8_t kind, const std::string & b) { ev(t, EV_ITEM, std::string(1, (char) kind), std::string()); if (kind == spread::K_TWICE) twice_effect(t, b); item_new(t, kind, b); };
         sh2.twice_ok = [this](const std::string & w, std::string & k) { return twice_check(w, k); };
+        sh2.revoke_ok = [this](const std::string & w, std::string & dev, uint64_t & fr) { if (!revoke_ok || w.size() != spread::REVOKE_ITEM_B) return -1; return revoke_ok(w, bytes_of(ku(w.substr(37, 32)), 0), dev, fr); };   // round 977 (5b.5): the device a REVOKE names stands at its bytes 37..68
+        sh2.revoke_new = [this](double t, const std::string & w) { if (revoke_new) revoke_new(t, w); };
         sh2.item_ok = [this](uint8_t k, const std::string & b) { return item_ok && item_ok(k, b); };   // v9.5p (4d)   // 03.3 (3a.4): the host's check (mt-card's twice_check in mt-node)
         sh2.records = [this](double t, const std::string & to, const std::set<std::string> * only) {   // v9.5t (directory-spec 5a.6, d2): our DEAD and LEAVE records with a SYNC, as EVENTS (a v9.5s node counts them as the events they are)
             if (!c_.member || !sw_.started()) return; const std::vector<std::string> r = sw_.records(t, to, only, REC_MAX);
@@ -269,6 +276,7 @@ public:
         oh.step = [this](const std::string & k) { return step_of(k); };   // round 438 (10.14, DIR-I71): the head's own block layer's measure
         oh.room = [this](const std::string & k) { auto it = view_.find(k); return it != view_.end() && it->second.room > 0; };   // v9.5o (5c.2, DIR-I41): the held card's room
         oh.last = [this](const std::string & k) { auto lu = last_until_.find(k); return lu != last_until_.end() && lu->second > t_last_; };   // v9.5o (5c.2): DEAD twice in an hour here (12.5)
+        oh.held_gone = [this](const std::string & k) { const int st = sw_.state_of(k); return st == swarm::M_SUSPECT || st == swarm::M_DEAD || st == swarm::M_LEFT; };   // round 922 (5c.19 B3): its member table (its sources' UPDATEs)
         ob_.setup(c_.vw, oh, c_.key, &rng_);
         swarm::Hostile sh; sh.mute = c_.h.mute; sh.liar_suspect = c_.h.liar_suspect; sw_.set_hostile(sh); sw_.set_unix0(unix0_);
         dialback::Hooks dh;   // 03.10 (directory-spec 13): the dial-back's hooks (the host's: the observed address, the 'B' from another socket, the door's port)
@@ -300,6 +308,8 @@ public:
     std::function<void(uint32_t)> inc_raised;                  // the host keeps the incarnation (<dir>\inc)
     std::function<bool(const std::string &, std::string &, uint64_t &)> card_kseq;   // 03.7: a card's key and sequence, read only (the GOSSIP's id is checked against them)
     std::function<void(double, uint8_t, const std::string &)> item_new;            // 03.7: a new item from the swarm (mt-node writes it to --dir-evidence)
+    std::function<int(const std::string &, const std::string &, std::string &, uint64_t &)> revoke_ok;   // round 977 (directory-spec 5b.5, DIR-I131): kind 6's check by the host: (the REVOKE's 141 bytes, the bytes of the card this core holds of the device it names or "", the device's 32 bytes out, its `from` out): 1 this swarm's, 0 well signed and not this swarm's, -1 refused; unset: none taken (the emulator's)
+    std::function<void(double, const std::string &)> revoke_new;                                           // round 977 (5b.5): a REVOKE kept new from the swarm
     std::function<bool(uint8_t, const std::string &)> item_ok;                     // v9.5p (update-trust-spec 4d): kind 9's check by the host (the release's signature); unset: no head taken (the emulator's)
     std::function<bool(const std::string &)> observer_ok = [](const std::string &) { return true; };   // 03.8: the host's cap (mt-node: 24 observers a device)
     // 03.3 (directory-spec 3a): the TWICE's check and making (the emulator's stand-in: two stand-in cards of one key, one block,
@@ -322,6 +332,16 @@ public:
     dialback::DialBack & dialback() { return db_; }
     void set_dialback_asker(bool on) { db_.set_asker(on && c_.dialback); }
     bool dial_reachable(double t) const { return db_.reachable(t); }
+    // round 977 (directory-spec 13.6b): the host's second DialBack (the IPv6 door's) hears this swarm's dial-back frames after
+    // the core's own took them (unset: nothing), and sends its own with this swarm's header
+    std::function<void(double, const std::string &, uint8_t, const std::string &)> dialback_tap;
+    void dialback_out(const std::string & to, uint8_t ty, const std::string & body) { send(to, hdr(ty, c_.block) + body); }
+    // round 977 (5.1e): the host's word on the IPv6 door (DIR-I118), and on a node with no IPv4 DHT at all
+    void set_reach6(bool r) { reach6_ = r; }
+    void set_meet6_only(bool o) { meet6_only_ = o; }
+    int entries6() const { int n = 0; for (auto & e : entries_) if (e.v6) n++; return n; }
+    uint64_t q6_sent() const { return n_q6_; }
+    uint64_t a6_sent() const { return n_p6_sent_; }
     // the relay candidates of its store (`dir relays`): cards with field 14, by its own measured trip (unmeasured last), at most 2
     // a network and 1 young key a network (DIR-I30); (key, trip in s or -1)
     std::vector<std::pair<std::string, double>> relays(size_t n) const {
@@ -343,11 +363,13 @@ public:
     std::vector<std::string> ranked() const { return ob_.ranked(); }             // P: the keys of its TOP lists whose cards it holds (DIR-I1's "ranked")
     std::vector<std::string> sources() const { return ob_.sources(); }
     view::Observer & observer() { return ob_; }
+    void turn_slot(double t, int i) { t_last_ = t; ob_.turn_slot(t, i); }   // round 922: a NAMED TEST SWITCH (5c.19's RB1): the head's slot i turned now
     view::Serve & server() { return sv_; }
     size_t observers_n() const { return sv_.n(); }
     void set_view_cap(int n) { view_cap_ = std::max(1, std::min(c_.vw.view_n, n)); }   // (mt-node: 512 / the blocks it wants)
     void set_sources(double t, const std::vector<std::string> & keys) { t_last_ = t; for (auto & k : keys) contact(k); ob_.set_sources(t, keys); }   // a test switch (named): the head's three sources given (D-04, D-05)
     void unwant(double t) { (void) t; wants_.clear(); ob_.stop(); }   // (mt-node's `dir drop`)
+    int offer_revoke(double t, const std::string & w) { t_last_ = t; return sp_.offer_revoke(t, w); }   // round 977 (directory-spec 5b.5): a REVOKE the host holds: 1 kept new, 2 held, 0 not this swarm's, -1 refused, -2 the cap, -3 the option off (SpreadConf::revoke_swarm)
     bool offer_item(double t, uint8_t kind, const std::string & b) { t_last_ = t; const bool ok = sp_.offer(t, kind, b); return ok; }   // 03.7: an item of our own evidence folder (or the emulator's)
     void set_inc(uint32_t n) { sw_.set_inc(n); }
     void restart(double t) {   // the emulator: its device back online (its sessions are gone; 03.7: its store starts empty, refilled by SYNC at its new links, 9a.4)
@@ -489,7 +511,7 @@ public:
     }
     void on_message(const DirIn & m) {
         const std::string & b = m.bytes; if (b.empty()) return;
-        if (!m.raw && m.from_key != DHT_KEY) t_heard_ = m.t;   // 03.9: the head's own line (no frame heard 15 s: UNKNOWN, never NOT AVAILABLE)
+        if (!m.raw && m.from_key != DHT_KEY) { t_heard_ = m.t; if (!c_.member) ob_.heard(m.t, m.from_key); }   // 03.9: the head's own line (no frame heard 15 s: UNKNOWN, never NOT AVAILABLE); round 922 (5c.19 B2 point 2): every datagram a head takes, heard (the Observer leaves out its slots' own)
         if (m.from_key == DHT_KEY && !m.raw) { dht_in(m.t, b); return; }
         if (m.raw) { raw_in(m.t, m.from_key, b); return; }
         if (b.size() < HDR) return;
@@ -509,7 +531,7 @@ public:
         }
         if (dialback::is_frame(ty)) {   // 03.10 (directory-spec 13): the dial-back's frames, of its own block's swarm only
             if (b.compare(1, 8, sid(c_.block)) != 0 || !c_.dialback) { n_drop_++; return; }
-            t_last_ = m.t; db_.frame(m.t, m.from_key, ty, b.substr(HDR)); return;
+            t_last_ = m.t; db_.frame(m.t, m.from_key, ty, b.substr(HDR)); if (dialback_tap) dialback_tap(m.t, m.from_key, ty, b.substr(HDR));   /* round 977 (13.6b) */ return;
         }
         switch (ty) {
         case T_WHO: who_in(m.t, m.from_key, b); break;
@@ -546,7 +568,7 @@ public:
 private:
     enum { S_IDLE = 0, S_ASKING = 1, S_LOOKING = 2, S_ENTERED = 3, S_BACKOFF = 4 };
     struct Pt { std::string key; int region = 0; uint32_t day = 0; };
-    struct Entry { std::string key, net; Card c; double t = 0; bool tried = false; double t_tried = -1; };
+    struct Entry { std::string key, net; Card c; double t = 0; bool tried = false; double t_tried = -1; bool v6 = false; /* round 977 (5.1e): it came by an IPv6 answer alone */ };
     struct QOut { std::string point, ip; uint8_t e_sk[32]; double t = 0; };
     struct Pend { std::string bytes, from, net, ip; double t = 0; bool entry = false; };
 
@@ -792,6 +814,7 @@ private:
         const std::string f = hdr(swarm::F_EVENTS, c_.block) + std::string(1, '\1') + e;
         for (auto & k : to) { if (k.empty() || !done.insert(k).second || !up_of(k)) continue; send(k, f); n_bye_heard_++; } }
     dialback::DialBack db_; bool db_was_ = false;   // 03.10 (directory-spec 13)
+    bool reach6_ = false, meet6_only_ = false, ann4_ = true, ann6_ = false; int q6_ = 0; uint64_t n_q6_ = 0, n_p6_sent_ = 0;   // round 977 (5.1e): the IPv6 door's word; which DHTs an announce goes to; the search's Qs to IPv6
     bool force_search_ = false, fresh_ = false; double zero_since_ = -1, last_none_t_ = -1e18, t_heard_ = -1e18;   // 03.9: a fresh search when a head reaches no holder; the last search that found none; the last frame heard
     // 03.6: the membership (mt-swarm.h); the cards of members DEAD or LEFT (kept: the passive view dials them, an ALIVE brings them back)
     swarm::Swarm sw_; std::map<std::string, Card> stale_; std::map<std::string, uint64_t> dead_seq_; size_t ci_ = 0; double t_last_ = 0, t_lapse_ = 0;
@@ -970,7 +993,7 @@ private:
     }
     void search_start(double t) {
         fresh_ = force_search_; force_search_ = false;   // 03.9 (v9.5r, 12.10: a fresh search runs every point and says when it found none, joined or not)
-        st_ = known_.empty() ? S_LOOKING : S_ASKING; budget_.reset(); entries_.clear(); inflight_.clear(); who_nonce_.clear();
+        st_ = known_.empty() ? S_LOOKING : S_ASKING; budget_.reset(); entries_.clear(); inflight_.clear(); who_nonce_.clear(); q6_ = 0;   // (round 977: the IPv6 half of the budget)
         for (auto & kv : q_out_) for (auto & q : kv.second) crypto_wipe(q.e_sk, 32); q_out_.clear();
         pts_ = point_order(t); next_pt_ = 0; pt_day_.clear(); for (auto & p : pts_) pt_day_[p.key] = p.day;
         t_next_lookup_ = st_ == S_ASKING ? t + 2.0 : t;   // the DHT 2 s after the WHOs (at once when it knows no device)
@@ -991,7 +1014,8 @@ private:
         for (auto it = inflight_.begin(); it != inflight_.end();) { if (t - it->second > 30) it = inflight_.erase(it); else ++it; }
         if (silent_.size() > 4096) for (auto it = silent_.begin(); it != silent_.end();) { if (it->second <= t) it = silent_.erase(it); else ++it; }
         join_step(t);
-        const bool two = entries_.size() >= 2 && entry_nets() >= 2;
+        const bool two = entries_.size() >= 2 && entry_nets() >= 2
+            && dirmeet::stop6_ok(c_.meet6 && !meet6_only_, entries6(), (int) entries_.size(), next_pt_ >= n_main_ && inflight_.empty());   // round 977 (5.1e, DIR-I120): never on IPv6 entries alone while the IPv4 DHT answers
         if (st_ == S_ASKING || st_ == S_LOOKING) {
             if (two || (!fresh_ && joined_ && next_pt_ >= n_main_ && inflight_.empty())) { st_ = S_ENTERED; return; }   // (v9.5r: a fresh search does not stop at the main points because it joined before)
             if (st_ == S_ASKING && t >= t_next_lookup_) st_ = S_LOOKING;
@@ -1021,8 +1045,8 @@ private:
         if (st_ == S_ENTERED) { st_ = S_BACKOFF; t_backoff_ = t + 30; }   // every entry silent: the search again
     }
     void dht_in(double t, const std::string & b) {   // 'g' point (20) | n (u16) | n x (length (u8) | address)
-        if (b.size() < 23 || b[0] != 'g') return;
-        const std::string point = b.substr(1, 20); inflight_.erase(point); auto pd = pt_day_.find(point); if (pd == pt_day_.end()) return;
+        if (b.size() < 23 || (b[0] != 'g' && !(c_.meet6 && b[0] == 'h'))) return;   // round 977 (5.1e): 'h', the IPv6 DHT's answer
+        const std::string point = b.substr(1, 20); if (b[0] == 'g') inflight_.erase(point); auto pd = pt_day_.find(point); if (pd == pt_day_.end()) return;
         const size_t n = (size_t) get_u(b, 21, 2); size_t at = 23; std::vector<std::string> addrs;
         for (size_t i = 0; i < n && at < b.size(); i++) { const size_t l = (uint8_t) b[at]; if (at + 1 + l > b.size()) break; addrs.push_back(b.substr(at + 1, l)); at += 1 + l; }
         if (st_ != S_ASKING && st_ != S_LOOKING) return;
@@ -1030,7 +1054,9 @@ private:
         for (auto & a : addrs) {
             std::string ip, net; if (!addr_info(a, ip, net) || ip == c_.key) continue;
             auto s = silent_.find(ip); if (s != silent_.end() && s->second > t) continue;
+            const bool a6 = c_.meet6 && dirmeet::net_is6(net); if (a6 && !dirmeet::q6_room(meet6_only_, q6_)) continue;   // round 977 (5.1e, DIR-I120): at most 32 of the 64 to IPv6
             if (!budget_.take(ip, net)) continue;
+            if (a6) { q6_++; n_q6_++; }
             QOut q; uint8_t E[32]; dirmeet::one_time(rng_, q.e_sk, E); q.point = point; q.ip = ip; q.t = t;
             const std::string bl = blk_of(c_.block);
             const std::string body = dirmeet::q_body(bl.substr(0, 16), (uint16_t) get_u(bl, 16, 2), (uint16_t) get_u(bl, 18, 2), pd->second);
@@ -1058,10 +1084,12 @@ private:
         if (!mine(c) || c.gone || c.issued + c.life < t) { if (!ip.empty()) silent_[ip] = t + dirmeet::SILENT_S; return; }   // another block, or old: the address silent 10 minutes
         if (c.key == c_.key) return;
         const std::string net = net0.empty() ? c.net : net0;
-        for (auto & e : entries_) if (e.key == c.key) { if (c.seq > e.c.seq) e.c = c; return; }
+        const bool e6 = c_.meet6 && !ip.empty() && dirmeet::net_is6(net0);   // round 977 (5.1e): the entry came by an IPv6 answer
+        for (auto & e : entries_) if (e.key == c.key) { if (c.seq > e.c.seq) e.c = c; if (!e6) e.v6 = false; return; }   // (found by the other family or by WHO as well: no longer "by IPv6 alone")
         if (entries_.size() >= 8) return;
+        if (e6 && entries6() >= dirmeet::ENT6_MAX) return;   // round 977 (DIR-I120): at most 4 of the 8 by IPv6
         int same = 0; for (auto & e : entries_) if (e.net == net) same++; if (same >= 2) return;   // at most 2 a network
-        Entry e; e.key = c.key; e.net = net; e.c = c; e.t = t; entries_.push_back(e); ev(t, EV_ENTRY, c.key, net);
+        Entry e; e.key = c.key; e.net = net; e.c = c; e.t = t; e.v6 = e6; entries_.push_back(e); ev(t, EV_ENTRY, c.key, net);
         if (c_.member && !ip.empty() && entries_.size() < 2 && (st_ == S_ASKING || st_ == S_LOOKING)) {   // v9.5q (5.1c): a lone entry a Q gave is asked WHO at once (its session is the JOIN's): up to 4 more
             std::string nonce = rng_.bytes(8); who_nonce_[nonce] = t; send(c.key, hdr(T_WHO, c_.block) + blk_of(c_.block) + nonce); n_who_sent_++; }
         if (!c_.member) take(t, c, std::string());   // 03.8: a head holds its entries' checked cards (a known device's is the cache's source: 5c)
@@ -1074,19 +1102,22 @@ private:
         const std::string bl = blk_of(b); std::vector<int> regions = { c_.region }; if (c_.region != 0) regions.push_back(0);   // its region's 8 and region 0's 8
         for (int region : regions) for (int i = 1; i <= dirmeet::POINTS; i++) {
             const std::string p = key_of(bl, region, day, i); if (sample && !dirmeet::sampled(dirmeet::key32(c_.key), p, R)) continue;
-            std::string m = "P"; m += p; send(DHT_KEY, m); n_p_sent_++;
+            if (ann4_) { std::string m = "P"; m += p; send(DHT_KEY, m); n_p_sent_++; }
+            if (ann6_) { std::string m6 = "A"; m6 += p; send(DHT_KEY, m6); n_p6_sent_++; }   // round 977 (5.1e, DIR-I118): the same point on the IPv6 DHT
         }
     }
     void meet_tick(double t) {   // only a holder whose door is reachable announces (M1): 8d's PROVED, or 03.10's last dial-back
         if (c_.no_announce) return;   // round 974 (13.8, DQ-I3): v9.8w and v9.8x held a quiet member back by `reachable_` alone, and its dial-back's verdict still announced it
-        if (!reachable_ && !(c_.dialback && db_.reachable(t))) return;
+        const bool r4 = reachable_ || (c_.dialback && db_.reachable(t)), r6 = c_.meet6 && reach6_;   // round 977 (5.1e): each family by its own door's proof; without meet6 r6 is false and every line below is as it was
+        if (!r4 && !r6) return;
+        ann4_ = r4; ann6_ = r6;
         const double u = unix_s(t); const uint32_t day = (uint32_t) (u / 86400.0); const bool late = std::fmod(u, 86400.0) >= 86400.0 - 600.0;   // from 23:50 UTC also the next day's
         if (c_.member && have_own_ && t >= t_ann_) {
             t_ann_ = t + dirmeet::ANNOUNCE_S; const int R = 1 + reach_count(c_.block, t);
             announce_block(c_.block, day, R, true); if (late) announce_block(c_.block, day + 1, R, true);
         }
-        if (c_.thin_helper && t >= t_thin_) {   // a thin swarm's points (all 16, not sampled), while it observes cards of it (v9.5q, 5.1c: the helper is the block's observer core: its own block)
-            bool any = false;
+        if (c_.thin_helper && r4 && t >= t_thin_) {   // a thin swarm's points (all 16, not sampled), while it observes cards of it (v9.5q, 5.1c: the helper is the block's observer core: its own block)
+            bool any = false; ann6_ = false;   // (round 977: the helper's announces stay on IPv4: 5.1d's named line)
             for (uint16_t b : wants_) if ((b != c_.block || !c_.member) && reach_count(b, t) < dirmeet::THIN_R && cards_of(b) > 0) { announce_block(b, day, 0, false); if (late) announce_block(b, day + 1, 0, false); n_thin_ann_++; any = true; }
             if (any) t_thin_ = t + dirmeet::ANNOUNCE_S;
         }

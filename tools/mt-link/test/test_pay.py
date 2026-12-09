@@ -33,6 +33,22 @@
 # recnew  PY12 a signed RECNEW put to the intake by this test: BACK; the next epoch takes a SUCCEED signed by the new
 #              recovery key and refuses one by the old. (The home's own sending of it after `dir owner recnew` is owed:
 #              it needs test_recnew_node.py's keys.)
+# ---- round 977 (mt-node v9.8z; directory-spec 3b.13b), each outside the default list and with a ledger of round L9 or later:
+# answers9   PY24 a home with none of the new options beside a ledger that sends the parameters: its lines, files and folders are
+#                 v9.8y's (no `answers9=`, `dir pay evidence` not on, no denied.txt, no params, active.txt's lines, an evidence
+#                 file never touched)
+#            PY25 the same ledger, a home with --pay-answers9: params=EPOCH, rules.txt's active lines and the limit the ledger's,
+#                 denied=0 and a denied.txt of its comment line; the same after a restart before any question
+#            PY26 a ledger that sends neither, a home with --pay-answers9: params=-, active.txt's lines, the option's limit
+# evidence   PY27 --pay-evidence: a record the ledger's own check refuses is answered with the refusal 1, its file renamed
+#                 .ev.done, its line in EPOCH.evdone; a file whose hash fails is never sent
+# fwdlarge   PY28 --pay-fwd-large on a home and on its forwarder: three kept counts in fewer than three bundles; PY28b with a
+#                 forwarder that lacks the option: the home falls back and the three are accepted one a bundle
+# recnewhome PY12h (PY12's home half) a signed RECNEW on the main chain's home by `dir owner recnew`: the home sends it to the
+#                 ledger by itself after its next answer, once
+# NOT WRITTEN, and why: PY8's second half (a recorded answer handed to a node twice) has no way in from a test: an answer reaches
+# a node only as the reply to its own question in flight, under that question's reply key; a switch that hands one in would be a
+# new test door into the pay path, which this round does not add.
 import argparse, hashlib, json, os, re, shutil, socket, subprocess, sys, threading, time
 ap = argparse.ArgumentParser(); ap.add_argument('bin')
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -41,7 +57,7 @@ ap.add_argument('--ledger-exe', default=os.path.join(HERE, '..', '..', 'ledger',
 ap.add_argument('--only', default='main,stale,lie,down,replay,direct,held,fwd,recnew,check'); ap.add_argument('--out', default=''); ap.add_argument('--json', default='')
 AR = ap.parse_args()
 ONLY = set(w for w in AR.only.split(',') if w)
-WORDS = ['main', 'stale', 'lie', 'down', 'replay', 'direct', 'held', 'fwd', 'recnew', 'check', 'revoke', 'removed', 'rows', 'workoff', 'earn', 'tsq']   # (round 965: revoke, PY-R1, outside the default list; round 969: removed PY14, rows PY15, outside it too; round 971: workoff PY16, earn PY17 PY18 PY20 PY21 PY22, tsq PY19, outside it too)
+WORDS = ['main', 'stale', 'lie', 'down', 'replay', 'direct', 'held', 'fwd', 'recnew', 'check', 'revoke', 'removed', 'rows', 'workoff', 'earn', 'tsq', 'answers9', 'evidence', 'fwdlarge', 'recnewhome']   # (round 965: revoke, PY-R1, outside the default list; round 969: removed PY14, rows PY15, outside it too; round 971: workoff PY16, earn PY17 PY18 PY20 PY21 PY22, tsq PY19, outside it too)
 if ONLY - set(WORDS): sys.exit('--only takes %s: not %s' % (', '.join(WORDS), AR.only))
 BIN = os.path.abspath(AR.bin); CARD = os.path.abspath(AR.card_exe); LED = os.path.abspath(AR.ledger_exe)
 OUT = os.path.abspath(os.path.join(AR.out or HERE, 'pay-' + time.strftime('%H%M%S'))); os.makedirs(OUT, exist_ok=True)
@@ -120,6 +136,10 @@ class Ledger:
                    'signers': {'threshold': 1, 'list': [{'key': s.key, 'intake': s.intake, 'addresses': ''}]}, 'parameters_version': 0,
                    'economy': {'stake': None, 'welcome_allowance': None, 'vesting': None, 'penalties': None, 'company_share': None, 'company_start_balance': None, 'transfer': None}}, open(s.rules, 'w'), indent=1)
         s.addr = '127.0.0.1:%d' % port; s.states = {}   # epoch -> its state file, kept
+    def rules_set(s, **kv):   # (round 977) keys of the rules file set before the intake starts: SECTION__NAME=value (TEST values: none is the economy's)
+        j = json.load(open(s.rules))
+        for k, v in kv.items(): a, b = k.split('__'); j.setdefault(a, {})[b] = v
+        json.dump(j, open(s.rules, 'w'), indent=1); return s
     def signers(s, with_addr):   # a node's signers file: with the intake's address for one that forwards, without for one that only asks
         f = Fp('%s-signers-%d.txt' % (s.tag, 1 if with_addr else 0))
         if not os.path.exists(f): open(f, 'w', newline='\n').write(led('signers', s.rules, *(['%s=%s' % (s.intake, s.addr)] if with_addr else [])).stdout)
@@ -497,6 +517,95 @@ def tsq_chain(L5):   # PY19 (round 971, mt-node v9.8x; directory-spec 3b.13 "On 
     p2 = pair(G, Q, 'tsq%20two', 'Linux'); wait(lambda: len(L5.lines('PAYREG')) >= 2, 150); L5.next_day([H, P, G, Q]); G.ask(); Q.ask(); tq, _ = wait(lambda: word(wline(Q), 'treq') == 'refused', 200, 1.0); wq = wline(Q); evq = Q.evs('pay', what='tickets')
     check('PY19b', p2.get('ok') and tq is not None and num(wq, 'code') == 23 and not tix(qw) and len(evq) >= 1 and G.on() and Q.on(), 'a home with no --pay-tickets: its paired computer says `%s` after %s s; tickets %d; the event tickets %d' % (wq[-150:], tq, len(tix(qw)), len(evq)))
     for n in (H, P, G, Q): n.stop()
+# ---- round 977 (mt-node v9.8z; directory-spec 3b.13b). WRITTEN, NOT RUN
+def l9_or_skip(names):
+    if re.search(r'-l[1-8]\b', os.path.basename(LED)): print('SKIP %s  the ledger %s is before round L9 (--ledger-exe)' % (names, os.path.basename(LED)), flush=True); return False
+    return True
+def ev_file(folder, epoch, rec, flip=False):   # an evidence file as the block layer would write one (3b.13b): its name; flip: a byte changed after the hash
+    b = b'DNXV1' + epoch.to_bytes(4, 'little') + b'\x00' + len(rec).to_bytes(2, 'little') + rec; b += hashlib.blake2b(b, digest_size=32).digest(); nm = hashlib.sha256(rec).digest()[:16].hex()
+    if flip: b = b[:40] + bytes([b[40] ^ 1]) + b[41:]
+    d = os.path.join(folder, 'evidence', str(epoch)); os.makedirs(d, exist_ok=True); f = os.path.join(d, nm + '.ev'); open(f + '.tmp', 'wb').write(b); os.replace(f + '.tmp', f); return nm, f
+def kc_file(wd, L, e, dev_hex, i):   # a kept count's file as PY20 makes one (this test as a head: its own seed, a ticket signed by a TEST key); its channel
+    head = hashlib.blake2b(b'test_pay head 977 %d' % i, digest_size=32).digest(); chan = os.urandom(16); tid = os.urandom(16)
+    pt = R.pticket(hashlib.blake2b(b'test_pay ticket', digest_size=32).digest(), L.net, e, tid, R.head_hash(R.ed_pub(head)), 1000000)
+    wc = R.wcount(head, L.net, 1, e, chan, 3, bytes.fromhex(dev_hex), tid, b'm' * 16, 0, 2, 3000000, 500, 1, 3, L.clock())
+    sealed = R.seal(bytes.fromhex(L.intake), R.centry(wc, pt, 500), os.urandom(32))
+    kc = b'DNKC1' + e.to_bytes(4, 'little') + chan + bytes([1]) + (3).to_bytes(4, 'little') + (500).to_bytes(8, 'little') + (3000000).to_bytes(8, 'little') + (0).to_bytes(8, 'little') + bytes([0]) + len(sealed).to_bytes(2, 'little') + sealed
+    kc += hashlib.blake2b(kc, digest_size=32).digest(); cd = os.path.join(wd, 'counts', str(e)); os.makedirs(cd, exist_ok=True); f = os.path.join(cd, chan.hex() + '.wc'); open(f + '.tmp', 'wb').write(kc); os.replace(f + '.tmp', f); return chan, len(sealed)
+def answers9_chain(L6, L7):   # PY24, PY25, PY26
+    # L6: a ledger whose rules turn the parameters and the denied list on, with an active table of its own; L7: one that turns neither on.
+    # Three homes that dial their intake themselves (THE LAB'S SHORTCUT): V with no new option and U with --pay-answers9 on L6, U2 with
+    # --pay-answers9 on L7. Each has an active.txt of ANOTHER model in its work folder. NOT KNOWN BEFORE A RUN: whether the tool takes
+    # the three rules' keys in this spelling; whether its intake answers a question with round L9's parts.
+    if not l9_or_skip('PY24-PY26'): return
+    MF, ML = '1f' * 16, '2e' * 16; vd, ud, u2d = Fp('v-work'), Fp('u-work'), Fp('u2-work')
+    for d in (vd, ud, u2d): os.makedirs(d, exist_ok=True); open(os.path.join(d, 'active.txt'), 'w', newline='\n').write('active %s 1 2 3\n' % MF)
+    def home(tag, i, L, wd, more): return Node(tag, i, owner=owner_key(i), pay=['--pay-signers', L.signers(False), '--pay-intake-direct', '%s,%s' % (L.addr, L.intake), '--pay-work', wd, '--pay-tickets', '1000000,2'] + more)
+    V = home('V', 15, L6, vd, []); U = home('U', 16, L6, ud, ['--pay-answers9']); U2 = home('U2', 17, L7, u2d, ['--pay-answers9'])
+    t6, _ = wait(lambda: len(L6.lines('PAYREG')) >= 2, 90); t7, _ = wait(lambda: len(L7.lines('PAYREG')) >= 1, 60)
+    evn, evf = ev_file(vd, L6.epoch(), b'DNEX4' + os.urandom(200)); e6, _ = L6.next_day([V, U]); e7, _ = L7.next_day([U2]); V.ask(); U.ask(); U2.ask(); time.sleep(35.0)
+    rules = lambda d: [l for l in rd(os.path.join(d, 'rules.txt')).split('\n') if l.startswith('active ')]; par = lambda n: rd(os.path.join(n.d, 'pay', 'work', 'params'))
+    wv, wu, w2 = wline(V), wline(U), wline(U2); rv = V.pay('evidence').strip()
+    check('PY24', t6 is not None and wv.startswith('WORK ') and 'answers9=' not in wv and 'fwd-large=' not in wv and wv.split()[-1].startswith('old-kept=') and word(wv, 'limit') == '1000000' and rv == 'err pay evidence: not on' and rules(vd) == ['active %s 1 2 3' % MF]
+          and not os.path.exists(os.path.join(vd, 'denied.txt')) and not os.path.exists(os.path.join(V.d, 'pay', 'work', 'params')) and os.path.exists(evf) and not os.path.exists(evf + '.done') and not os.path.exists(os.path.join(V.d, 'pay', 'work', '%d.evdone' % (e6,)))
+          and not V.evs('pay', what='params') and not V.evs('pay', what='denied') and num(V.counts(), 'stale') == 0,
+          'no new option, beside a ledger that sends its parameters: the WORK line ends `%s`, limit=%s; `dir pay evidence` "%s"; rules.txt\'s active lines %s; denied.txt there %s, params there %s; the evidence file untouched %s; the events params %d, denied %d; stale %d' % (
+              ' '.join(wv.split()[-3:]), word(wv, 'limit'), rv, rules(vd), os.path.exists(os.path.join(vd, 'denied.txt')), os.path.exists(os.path.join(V.d, 'pay', 'work', 'params')), os.path.exists(evf), len(V.evs('pay', what='params')), len(V.evs('pay', what='denied')), num(V.counts(), 'stale')))
+    dn = rd(os.path.join(ud, 'denied.txt')).split('\n'); pu = par(U).split(); ru = rules(ud)
+    U.stop(); time.sleep(1.0); U.start(); ctl(U.ctl, 'dir pay test-clock %d' % L6.add); wub = wline(U); rub = rules(ud)   # (read before the first question of this start: MTL_TEST_PAY_START_S is 3)
+    check('PY25', word(wu, 'answers9') == '1' and num(wu, 'params') == e6 and word(wu, 'limit') == '2000000' and word(wu, 'denied') == '0' and num(wu, 'denied-own') == 0 and ru == ['active %s 5 6 7 8' % ML] and len(dn) == 2 and dn[0].startswith('#') and dn[1] == ''
+          and len(pu) == 2 and pu[0] == str(e6) and len(U.evs('pay', what='params')) >= 1 and len(U.evs('pay', what='denied')) >= 1 and num(wub, 'params') == e6 and word(wub, 'limit') == '2000000' and rub == ru and U.on(),
+          '--pay-answers9 beside that ledger (its root of epoch %d): `%s`; rules.txt\'s active lines %s (active.txt names another model); denied.txt %d line(s), its first a comment %s; D/pay/work/params names epoch %s; the events params %d, denied %d; started again, before any question: params=%s limit=%s, the same active lines %s' % (
+              e6, ' '.join(wu.split()[-5:]), ru, len(dn) - 1, dn[0].startswith('#'), (pu + ['-'])[0], len(U.evs('pay', what='params')), len(U.evs('pay', what='denied')), word(wub, 'params'), word(wub, 'limit'), rub == ru))
+    d2 = rd(os.path.join(u2d, 'denied.txt')).split('\n')
+    check('PY26', t7 is not None and word(w2, 'answers9') == '1' and word(w2, 'params') == '-' and word(w2, 'limit') == '1000000' and word(w2, 'denied') == '0' and rules(u2d) == ['active %s 1 2 3' % MF] and par(U2).strip() == '' and len(d2) == 2 and d2[0].startswith('#') and not U2.evs('pay', what='params') and num(U2.counts(), 'stale') == 0,
+          '--pay-answers9 beside a ledger that sends neither part: `%s`; rules.txt\'s active lines %s (active.txt\'s); the option\'s limit %s; params held "%s"; denied.txt %d line(s) (META names none: the comment line alone); stale %d' % (' '.join(w2.split()[-5:]), rules(u2d), word(w2, 'limit'), par(U2).strip()[:20], len(d2) - 1, num(U2.counts(), 'stale')))
+    for n in (V, U, U2): n.stop()
+def evidence_chain(L8):   # PY27
+    # A ledger whose rules take evidence; a home with --pay-work and --pay-evidence that dials its intake itself. The record is NOT a real
+    # DNEX4 (mt-block writes none yet): the ledger's own check refuses it, which is the refusal 1 and a final answer. NOT KNOWN BEFORE A
+    # RUN: whether the tool's intake takes the rules' key `exams.take_evidence` alone and answers a DNEX4 by round L9's decision.
+    if not l9_or_skip('PY27'): return
+    wd = Fp('y-work'); Y9 = Node('Y9', 18, owner=owner_key(18), pay=['--pay-signers', L8.signers(False), '--pay-intake-direct', '%s,%s' % (L8.addr, L8.intake), '--pay-work', wd, '--pay-evidence'])
+    t0, _ = wait(lambda: len(L8.lines('PAYREG')) >= 1, 60); e = L8.epoch(); nm, f = ev_file(wd, e, b'DNEX4' + os.urandom(200)); nm2, f2 = ev_file(wd, e, b'DNEX4' + os.urandom(200), flip=True)
+    el = lambda: Y9.line('EVID ', 'dir pay evidence'); tr, _ = wait(lambda: num(el(), 'refused') == 1, 120, 1.0); time.sleep(3.0); l = el(); done = [x for x in rd(os.path.join(Y9.d, 'pay', 'work', '%d.evdone' % e)).split('\n') if x]
+    check('PY27', t0 is not None and tr is not None and num(l, 'files') == 1 and num(l, 'waiting') == 0 and num(l, 'answered') == 0 and num(l, 'sent') == 1 and done == ['vr %s 1' % nm] and os.path.exists(f + '.done') and not os.path.exists(f)
+          and os.path.exists(f2) and not os.path.exists(f2 + '.done') and not L8.lines('EXEV') and 'answers9=' not in wline(Y9) and Y9.on(),
+          'a record the ledger\'s check refuses: refused after %s s, `%s`; EPOCH.evdone %d line(s), the refusal 1 named %s; the file renamed .ev.done %s; a file whose hash fails still .ev %s; EXEV lines at the ledger %d' % (
+              tr, l[:120], len(done), done == ['vr %s 1' % nm], os.path.exists(f + '.done') and not os.path.exists(f), os.path.exists(f2) and not os.path.exists(f2 + '.done'), len(L8.lines('EXEV'))))
+    Y9.stop()
+def fwdlarge_chain(L9):   # PY28, PY28b
+    # Two pairs of friends on one ledger with work on (TEST values). K forwards with --pay-fwd-large and its friend M has the option too;
+    # K2 forwards WITHOUT it and its friend M2 has it. Each of M and M2 holds three kept counts of one epoch. NOT KNOWN BEFORE A RUN: the
+    # size of one sealed entry (the case says it): if three fit a bundle of 976 bytes, `large-out` stays 0 and PY28 says so.
+    if not l9_or_skip('PY28'): return
+    fw = ['--pay-signers', L9.signers(True), '--pay-forward']; ask = ['--pay-signers', L9.signers(False)]; kd, md, k2d, m2d = Fp('k-work'), Fp('m-work'), Fp('k2-work'), Fp('m2-work')
+    K = Node('K', 19, owner=owner_key(19), pay=fw + ['--pay-work', kd, '--pay-fwd-large']); M = Node('M', 20, owner=owner_key(20), pay=ask + ['--pay-work', md, '--pay-fwd-large'])
+    K2 = Node('K2', 21, owner=owner_key(21), pay=fw + ['--pay-work', k2d]); M2 = Node('M2', 22, owner=owner_key(22), pay=ask + ['--pay-work', m2d, '--pay-fwd-large']); ALL = [K, M, K2, M2]; ENG.extend(ALL)
+    f1 = fpair(K, M); f2 = fpair(K2, M2); t0, _ = wait(lambda: len(L9.lines('PAYREG')) >= 4, 200); L9.next_day(ALL)
+    for n in ALL: n.ask()
+    e = L9.epoch(); szs = [kc_file(md, L9, e, M.dev, i)[1] for i in range(3)] + [kc_file(m2d, L9, e, M2.dev, 10 + i)[1] for i in range(3)]
+    cl = lambda n: next((l for l in n.pay('counts').splitlines() if l.startswith('COUNTS epoch=%d ' % e)), ''); tk, _ = wait(lambda: num(cl(M), 'channels') == 3 and num(cl(M2), 'channels') == 3, 90, 1.0); nb0 = len(L9.lines('BUNDLE'))
+    L9.next_day(ALL)
+    for n in (M, M2): ctl(n.ctl, 'dir pay test-clock %d' % (L9.add + 22300))
+    ta, _ = wait(lambda: num(cl(M), 'accepted') == 3, 150, 1.0); wm, wk = wline(M), wline(K); tb, _ = wait(lambda: num(cl(M2), 'accepted') == 3, 300, 1.0); wm2, wk2 = wline(M2), wline(K2)
+    check('PY28', f1.get('ok') and t0 is not None and tk is not None and ta is not None and word(wm, 'fwd-large') == '1' and num(wm, 'large-out') >= 1 and word(wm, 'large-back') == '0' and num(wm, 'bundles') < 3 and num(wk, 'large-in') >= 2 and num(wk, 'large-whole') >= 1 and word(M.ps(), 'path') == 'forwarder',
+          'the friendship %s; three kept counts (sealed entries of %s bytes) read after %s s; accepted after %s s; the home `%s`, bundles=%s; its forwarder `%s`' % (f1, szs[:3], tk, ta, ' '.join(wm.split()[-5:]), word(wm, 'bundles'), ' '.join(wk.split()[-5:])))
+    check('PY28b', f2.get('ok') and tb is not None and num(wm2, 'large-out') >= 1 and word(wm2, 'large-back') == '1' and num(wm2, 'bundles') >= 4 and 'fwd-large=' not in wk2 and 'by the smaller form for an hour' in M2.log() and len(L9.lines('BUNDLE')) >= nb0 + 4 and K2.on() and M2.on(),
+          'the friendship %s; a forwarder without --pay-fwd-large: the three accepted after %s s; the home `%s`, bundles=%s (one large try, then one a bundle); it said the smaller form %s; its forwarder\'s WORK line has no new word %s; BUNDLE lines at the ledger %d -> %d' % (
+              f2, tb, ' '.join(wm2.split()[-5:]), word(wm2, 'bundles'), 'by the smaller form for an hour' in M2.log(), 'fwd-large=' not in wk2, nb0, len(L9.lines('BUNDLE'))))
+    for n in ALL: n.stop()
+def recnewhome_chain(L, A):   # PY12h (PY12's home half; mt-node v9.8s' rule of economy-protocol-spec 15.8, never tried from a node)
+    # The main chain's home A, registered under owner 1. A new OWNREC by its owner key naming a new recovery key, signed as a RECNEW by
+    # the recovery key the ledger's leaf still names; `dir owner recnew` on A applies it; at A's next answer the leaf names the key
+    # before, so A sends the RECNEW to the ledger by itself; a day on the leaf names the new key and nothing more is sent. The seeds are
+    # read from this test's own throwaway key files and never printed.
+    seed = lambda f: bytes.fromhex(open(f).read().strip()); oseed, rseed = seed(owner_key(1)), seed(Fp('owner1-recovery.key')); new_rec = hashlib.blake2b(b'test_pay home recovery ' + os.urandom(8), digest_size=32).digest()
+    orec = R.ownrec(oseed, R.ed_pub(new_rec), int(time.time())); signed = R.recnew(rseed, orec); n0 = len(L.lines('RECNEW'))
+    r = ctl(A.ctl, 'dir owner recnew %s %s %s' % (orec.hex(), R.ed_pub(rseed).hex(), signed[-64:].hex())).strip(); ra, ta, _ = A.ask(); ts, _ = wait(lambda: len(L.lines('RECNEW')) == n0 + 1, 90, 1.0)
+    e, summ = L.next_day([A]); A.ask(); time.sleep(30.0); n2 = len(L.lines('RECNEW')); s = A.ps()
+    check('PY12h', r == 'ok applied' and ta is not None and ts is not None and 'RECNEW' in summ and n2 == 0 and word(s, 'registered') == '1' and num(A.counts(), 'stale') == 0 and A.on(),
+          '`dir owner recnew` on the home "%s"; its next answer after %s s; a RECNEW line at the ledger after %s s (%d before); the epoch took it %s; a day on and an answer later, RECNEW lines of the new day %d (none: the leaf names the new key); `%s`' % (r, ta, ts, n0, 'RECNEW' in summ, n2, s[:90]))
 def recnew_chain(L, Z):   # PY12 (its ledger half)
     new_rec = hashlib.blake2b(b'test_pay new recovery', digest_size=32).digest(); t = L.clock(); orec = R.ownrec(Z.seed, R.ed_pub(new_rec), t)
     signed = R.recnew(Z.rec, orec); rn = signed[:178]
@@ -516,7 +625,7 @@ try:
         try: return fn(*a)
         except Exception as e: check(name, False, 'the test itself failed: %r' % (e,)); return None
     L = Ledger('ledger', LEDP).start(); M = None; Z = Y = None
-    if ONLY & {'main', 'stale', 'lie', 'down', 'held', 'fwd', 'check', 'revoke', 'removed', 'workoff'}: M = guard(main_chain, 'PY main', L)   # (the chains below stand on the main one's two homes)
+    if ONLY & {'main', 'stale', 'lie', 'down', 'held', 'fwd', 'check', 'revoke', 'removed', 'workoff', 'recnewhome'}: M = guard(main_chain, 'PY main', L)   # (the chains below stand on the main one's two homes)
     if M:
         A, B, A2, e0, e1, e2, ad_a, ad_b = M
         if 'workoff' in ONLY: guard(workoff_chain, 'PY16', L, A)   # (round 971)
@@ -536,6 +645,10 @@ try:
     if 'earn' in ONLY: guard(earn_chain, 'PY17-PY22', Ledger('ledger4', LEDP + 3, fmt=5, earn=True).start())   # (round 971)
     if 'tsq' in ONLY: guard(tsq_chain, 'PY19', Ledger('ledger5', LEDP + 4, fmt=5, earn=True).start())   # (round 971)
     if 'direct' in ONLY: guard(direct_chain, 'PY9', Ledger('ledger2', LEDP + 1).start())
+    if 'recnewhome' in ONLY and M: guard(recnewhome_chain, 'PY12h', L, M[0])   # (round 977; last on the main chain's home: its recovery key changes)
+    if 'answers9' in ONLY: guard(answers9_chain, 'PY24-PY26', Ledger('ledger6', LEDP + 5, fmt=5, earn=True).rules_set(ledger__answer_params=True, tickets__denied_list=True, work__active={'2e' * 16: [5, 6, 7, 8]}).start(), Ledger('ledger7', LEDP + 6, fmt=5, earn=True).start())   # (round 977)
+    if 'evidence' in ONLY: guard(evidence_chain, 'PY27', Ledger('ledger8', LEDP + 7, fmt=5, earn=True).rules_set(exams__take_evidence=True).start())   # (round 977)
+    if 'fwdlarge' in ONLY: guard(fwdlarge_chain, 'PY28', Ledger('ledger9', LEDP + 8, fmt=5, earn=True).start())   # (round 977)
 except SystemExit: pass
 finally:
     ENG_STOP = True

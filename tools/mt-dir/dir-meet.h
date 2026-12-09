@@ -157,5 +157,24 @@ inline std::vector<int> daytime_regions(int own, double unix_s, int max_n) {
         for (int s = -1; s <= 1 && (int) v.size() < max_n; s += 2) { const int r = own + s * d; if (r >= 1 && r <= 27 && local_hour(r, unix_s) >= 8) v.push_back(r); }
     return v;
 }
+// ---- round 977 (directory-spec 5.1e: the meeting points on the IPv6 DHT, 5.1d's design as built; DIR-I118 to DIR-I121). Pure.
+static const int Q6_MAX = 32;             // of a search's 64 Qs, at most 32 to IPv6 addresses (a node whose IPv4 DHT answers)
+static const int ENT6_MAX = 4;            // of a search's 8 entries, at most 4 by IPv6 answers
+inline bool net_is6(const std::string & net) { return net.size() >= 2 && net[0] == '6' && net[1] == ':'; }   // mt-node's network text of an IPv6 address ("6:" + its /48)
+inline bool v6_global(const uint8_t ip[16]) { return (ip[0] & 0xE0) == 0x20; }                                 // 2000::/3
+inline bool v6_hw(const uint8_t ip[16]) { return ip[11] == 0xff && ip[12] == 0xfe; }   // an interface id formed from a hardware number (EUI-64): the 12th and 13th bytes are ff fe
+inline std::string v6_net64(const uint8_t ip[16]) { return std::string((const char *) ip, 8); }               // an address's /64: the Q budget's "one an address" on IPv6
+inline std::string v6_net48(const uint8_t ip[16]) { return std::string((const char *) ip, 6); }               // its /48: the budget's network
+// the stop rule (DIR-I120): on: the node has both families and its IPv4 DHT answers. n6 of the n entries came by IPv6
+// answers; v4_done: every own and region-0 point was tried on IPv4 and none is in flight. Off: 5.1's rule alone.
+inline bool stop6_ok(bool on, int n6, int n, bool v4_done) { return !on || n6 < n || v4_done; }
+// may this address still take a Q (the budget's IPv6 half)? only6: a node with no IPv4 DHT at all (its search may spend all 64 there)
+inline bool q6_room(bool only6, int q6_sent) { return only6 || q6_sent < Q6_MAX; }
+// the receive rule's new case (DIR-I121): a stranger's packet on the IPv6 socket is a Q's trial only at exactly 1,200 bytes
+// with a first byte neither 'd' nor 'M', and only on a node that announces on the IPv6 DHT now
+inline bool q6_trial(bool announcing6, size_t n, uint8_t first) { return announcing6 && n == Q_SIZE && !bad_first(first); }
+// who announces (DIR-I118): the IPv6 DHT ready, a global address not formed from a hardware number, the dial-back over IPv6
+// REACHABLE within its 30 minutes for the address the node sends from now
+inline bool announce6_ok(bool dht6_ready, const uint8_t ip[16], bool door6_proved, bool same_addr) { return dht6_ready && v6_global(ip) && !v6_hw(ip) && door6_proved && same_addr; }
 
 }  // namespace dirmeet

@@ -12,6 +12,9 @@
 #       second over 20 s, the whole never over 800 in any second (RM3), both transfers whole
 #   RO6 full: offer 128 (two pairs' floor): a third pair's registration is not answered, the first two go on (RM4)
 #   RO7 the public address changes (the router's box started again: its mappings are new): TRIAL again
+#   RO12 (round 977, lane L; link-path-spec 8d; v9.8z on; written, not run): RO5 with the member started with
+#       --relay-window-mend (a pair's bucket Q/2 of its share deep): RO5's own checks (their lines still say RO5), the
+#       status line's `bucket=half-q`, and `q_late` reported, to set beside RO5's of the same binary (--runs repeats it)
 # The times are shortened by test switches, named: MTL_TEST_RELAY_TRIAL_S, MTL_TEST_RELAY_PROOF_S,
 # MTL_TEST_RELAY_RETRY_S, MTL_TEST_RELAY_ANN_S (seconds). What RO5 measures is the member's own count of what it
 # carried (its status), sampled by this test's clock: 10% is left for that clock in "any second"; the member's own
@@ -279,12 +282,13 @@ def ro4():
         c.keep('m', m); c.keep('a', p['ca']); c.keep('b', p['cb'])
     finally: c.close()
 
-def ro5(run=1):   # round 965 (B.37): --runs repeats it, as RO9: the sinks' counts and hashes begin anew at each run
-    c = Case('ro5' if run == 1 else 'ro5-%d' % run, 5)
+def ro5(run=1, mend=False):   # round 965 (B.37): --runs repeats it, as RO9: the sinks' counts and hashes begin anew at each run; round 977, lane L: mend = RO12
+    nm = 'ro12' if mend else 'ro5'
+    c = Case(nm if run == 1 else '%s-%d' % (nm, run), 8 if mend else 5)
     for k in SINKS:
         with k.lock: k.n = 0; k.h = hashlib.sha256()
     try:
-        m, mudp = c.member(extra=['--relay-offer', '800'])
+        m, mudp = c.member(extra=['--relay-offer', '800'] + (['--relay-window-mend'] if mend else []))
         ok, _ = c.announced(m, M_IP); via = 'relay:%s:%d' % (M_IP, mudp)
         ps = [c.pair(1, 65, 66, SINK + 1), c.pair(3, 67, 68, SINK + 2)]
         ts = [wait(lambda p=p: sess(p['ca']), lambda l: up(l) and via in l, A.cap)[0] for p in ps]
@@ -326,7 +330,9 @@ def ro5(run=1):   # round 965 (B.37): --runs repeats it, as RO9: the sinks' coun
             check('RO5 both transfers whole and in order', all(whole), '(%s; %s of %d bytes; %.0f s after the 20)' % (whole, [k.n for k in SINKS], TOTAL, time.time() - t_end))
             check('RO5 neither pair cut meanwhile', all(up(sess(p['ca'])) and via in sess(p['ca']) for p in ps), '')
             for u in pu: u.close()
-            R['ro5' if run == 1 else 'ro5-%d' % run] = dict(rate=rate, seconds=secs, peak=rnum(l, 'peak_kbit'), drops=rhead(l)[2], got=[k.n for k in SINKS])
+            R[nm if run == 1 else '%s-%d' % (nm, run)] = dict(rate=rate, seconds=secs, peak=rnum(l, 'peak_kbit'), drops=rhead(l)[2], got=[k.n for k in SINKS], q_late=rnum(l, 'q_late'), q_full=rnum(l, 'q_full'))
+            if mend: check('RO12 the member says its bucket is Q/2 of a share (8d, RM9); its late drops are reported, not judged', 'bucket=half-q' in l, '(q_late %.0f, q_full %.0f) %s' % (rnum(l, 'q_late'), rnum(l, 'q_full'), l[-70:].strip()))
+            else: check('RO5 the default bucket: the status line names no mend', 'bucket=' not in l, l[-70:].strip())
         c.keep('m', m)
         for i, p in enumerate(ps): c.keep('a%d' % i, p['ca'])
     finally: c.close()
@@ -444,9 +450,9 @@ start([sys.executable, 'stun_fake.py', str(STUNP), '127.0.0.2'], os.path.join(OU
 time.sleep(0.5)
 try:
     v93f = BIN_VL >= (9, 3, 'f')   # RO9-RO11: v9.3f on (B.35)
-    for name, fn in (('RO1', ro1), ('RO2', ro2), ('RO3', ro3), ('RO4', ro4), ('RO5', ro5), ('RO6', ro6), ('RO7', ro7)) + ((('RO9', ro9), ('RO10', ro10), ('RO11', ro11)) if v93f else ()):
+    for name, fn in (('RO1', ro1), ('RO2', ro2), ('RO3', ro3), ('RO4', ro4), ('RO5', ro5), ('RO6', ro6), ('RO7', ro7)) + ((('RO9', ro9), ('RO10', ro10), ('RO11', ro11)) if v93f else ()) + ((('RO12', lambda run=1: ro5(run, True)),) if BIN_VL >= (9, 8, 'z') else ()):   # round 977, lane L
         if ONLY and name not in ONLY: continue
-        if name in ('RO9', 'RO5'):   # (round 965: RO5 too)
+        if name in ('RO9', 'RO5', 'RO12'):   # (round 965: RO5 too; round 977: RO12)
             for k in range(A.runs):
                 try: fn(k + 1)
                 except Exception as e: check('%s ran to its end' % name, False, '(%s: %s)' % (type(e).__name__, e))

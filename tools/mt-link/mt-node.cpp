@@ -569,6 +569,28 @@
 //       of the ledger carries the list). `m LO HI` is not written (no load counter, no number). (6) An invite for one owner
 //       key (3b.12a; r974-node-invite.py): `dir friend invite-new NAME for OWNERKEY`. The selftest's NEW line M974. No byte
 //       on a wire differs without `store-port`, --dir-quiet, --pay-work or a bound invite. Built, the self check alone ran.
+// v9.8z (round 977): the code of items that waited for a machine, an IPv6 address, a run or a later stage. EVERY PIECE IS OFF
+//       BY DEFAULT: with none of the options below and no new define, what this node sends, writes and decides is v9.8y's
+//       (each new path starts at a test of its own option; the selftest's M977 checks the defaults). Not one was run.
+//       --pay-answers9       a ledger's answer checked with its parts 14 to 16 and a BACK by the newer check; denied.txt and
+//                            rules.txt's active lines from the answer (directory-spec 3b.13b; with --pay-signers, --pay-work)
+//       --pay-evidence       evidence records of the block layer's folder carried to the ledger (3b.13b; the folder is idle
+//                            until the block layer writes one)
+//       --pay-fwd-large      a sealed entry of 1,025 to 2,048 bytes through a forwarder in two parts (PAY_FWDL 0x77; 3b.13b)
+//       --dir-dialback6      this computer's IPv6 door proved by a dial-back over IPv6, and a vote in others' (13.6b)
+//       --dir-meet6          the directory's meeting points on the IPv6 DHT as well (5.1e; announced only with a proved
+//                            IPv6 door), the region step's with them
+//       --relay-window-mend  a relayed pair's bucket at half its share's Q (link-path-spec 8d; off: a relay's burst as it was)
+//       --opener-ttl N       the opener's hops, 2 to 8 (link-path-spec 8a; 2)
+//       --loop-qos           macOS: the loop's thread asks the user-interactive class (link-path-spec 21c; NEVER COMPILED)
+//       --dir-revoke-swarm   kind 6: the owner's REVOKEs told in the swarms, each link acknowledged (5b.5)
+//       --dir-layout-strict  a published range off its model's units gets no swarm (5a.31, DIR-I31)
+//       --dir-recover LIST   5c.19's parts for every head core: 1,2,3,4 with commas, or all, or off (the default)
+//       The build's define MTL_GATE_TEST_SWITCHES (link-spec 14a; given by no build script): every test switch behind
+//       MTL_TEST. Without it the 24 older ones are read as before. The selftest's NEW line M977. Built, the self check alone ran.
+// v9.8za (round 977, its second build): v9.8z's source with mt-view.h's mend of 5c.19's B4 (a slot silent exactly miss_s is
+//       missed, never fresh: the first binary's selftest said WRONG at RB's (M)). Nothing else differs; mt-node-v98z.exe is
+//       superseded. Where a comment of this round says v9.8z, the code is this version's too.
 //
 // The environment names this file reads, in one list (round 965; open item E.8 (a); tools\mt-link\test\lint_switches.py
 // checks it: a name of the two families read anywhere below and not here, or here and read nowhere, is a finding).
@@ -584,6 +606,7 @@
 //   MTD_TEST_DIALBACK_PORT: a dial-back request naming another port (DB4); read without MTL_TEST
 //   MTD_TEST_DIALBACK_S: the dial-back's period, its validity and the voters' limits in proportion; read without MTL_TEST
 //   MTD_TEST_NOT_YOUNG: no key counts as young (a lab of a few new keys); read without MTL_TEST
+//   MTD_TEST_REACH6: the IPv6 door taken as proved where no third device can dial back over IPv6 (5.1e's MP6 frame)
 //   MTD_TEST_REACHABLE: REACHABLE with a held core where no third device can dial back (10.13's frame)
 //   MTD_TEST_REGION: the node's region, 1 to 27 (5.1b: the tests' regions on one PC); read without MTL_TEST
 //   MTD_TEST_SHORT_ONE_S: 5a.27's short_one_s (2.5 by default; 0: off)
@@ -869,6 +892,45 @@ static bool would_block(int e) { return e == EAGAIN || e == EWOULDBLOCK || e == 
 #include <mmsystem.h>   // v4.10: timeBeginPeriod
 #include <io.h>         // v9.5a: _commit (directory-spec 10: D\seq flushed before the card it numbers leaves)
 #endif
+// ======== v9.8z (round 977, lane L): what waited for a run, a machine or the owner's word, each OFF by default ========
+// (1) Open item E.8 (a), link-spec 14a: the gate of EVERY test switch (the families MTL_TEST_* and MTD_TEST_*), behind the
+//     compile-time define MTL_GATE_TEST_SWITCHES, which no build script gives: without it this block adds two pure
+//     functions and a constant and every read in the file is the C library's getenv, as before. With it, getenv is
+//     routed through tg_getenv for the whole file from here on (every read of the two families stands below this line; the
+//     headers above read none): a name of the two families is read only while MTL_TEST is set. MTL_TEST itself and every
+//     other name are read as before. (The two family names are spelled in pieces here so that the names' check,
+//     test\lint_switches.py, does not take them for switches.)
+static bool tg_is_test(const char * n) { return n && n[0] == 'M' && n[1] == 'T' && (n[2] == 'L' || n[2] == 'D') && strncmp(n + 3, "_TEST_", 6) == 0 && n[9] != '\0'; }   // (pure)
+static const char * tg_rule(const char * n, bool master, const char * v) { return tg_is_test(n) && !master ? nullptr : v; }   // (pure) what a read gives under the gate
+#ifdef MTL_GATE_TEST_SWITCHES
+static const char * tg_getenv(const char * n) { return tg_rule(n, (getenv)("MTL_TEST") != nullptr, (getenv)(n)); }
+#define getenv(n) tg_getenv(n)
+static const bool TG_ON = true;
+#else
+static const bool TG_ON = false;
+#endif
+// (2) Open item B.37, link-path-spec 8d "The pair's bucket at half its share's Q": --relay-window-mend. Off: a pair's
+//     bucket is one second of its share deep, v9.8y's to the instruction.
+static bool rm_mend = false;
+// (3) Open item B.5, link-path-spec 8a "The opener's hops": --opener-ttl N (2 to 8; 2, v6's, by default): the hops an
+//     opener lives, for a device that sits behind two routers of its own. Nothing measures the hops: the owner's (or the
+//     program's) word.
+static int opener_ttl = 2;
+static bool opener_ttl_ok(long v) { return v >= 2 && v <= 8; }   // (pure)
+// (4) Open item B.47 (b), link-path-spec 21c: --loop-qos (macOS alone): the loop's thread asks the system's
+//     user-interactive class at the first timer above 0, so its short waits are not put off with a background
+//     process's. NEVER COMPILED (no Mac build of this source yet); elsewhere the option is taken and does nothing.
+static bool loop_qos_arg = false;
+static void tlog(const char * fmt, ...);
+#if defined(__APPLE__)
+static void loop_qos_mac() {   // NEVER COMPILED (round 977)
+    static bool done = false; if (done) return; done = true;
+    const int e = pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
+    if (e == 0) tlog("TIMER: the loop's thread asks the system's user-interactive class (--loop-qos; link-path-spec 21c)\n");
+    else tlog("TIMER: the user-interactive class was refused (error %d): the loop's waits may be put off while the system saves power\n", e);
+    fflush(stdout);
+}
+#endif
 // v4.10: the timer's resolution (Windows) and how long the loop's idle waits really last
 static int timer_ms = 0; static uint64_t wait_n = 0; static double wait_sum = 0, wait_asked = 0, wait_max = 0;
 static double loop_t_prev = 0, loop_turn_max = 0; static uint64_t loop_stalls = 0;   // round 440 (link-path-spec 8d, B.37): the longest time between two turns, the turns over 50 ms
@@ -898,6 +960,9 @@ static void set_timer(int ms) {
 #ifdef _WIN32
     if (timer_ms > 0) timeEndPeriod((UINT) timer_ms);
     if (ms > 0) { pt_optout(); timeBeginPeriod((UINT) ms); }   // v9.5n: the opt-out first, once (link-path-spec 21)
+#endif
+#if defined(__APPLE__)
+    if (ms > 0 && loop_qos_arg) loop_qos_mac();   // v9.8z (round 977, lane L; link-path-spec 21c): NEVER COMPILED
 #endif
     timer_ms = ms > 0 ? ms : 0; wait_n = 0; wait_sum = wait_asked = wait_max = 0;
 }
@@ -1064,9 +1129,12 @@ static bool v6_bad_ep(const uint8_t ip[16]) {   // ::, multicast (ff00::/8), IPv
 }
 static uint64_t v6_unasked = 0;
 static bool ms6_rx(const uint8_t ip[16], uint16_t port_n, const char * b, int n);   // v9.6k (link-path-spec 22b): STUN on the IPv6 socket (defined with STUN)
+static bool r977v_db6_on = false, r977v_meet6_on = false;   // round 977: --dir-dialback6 (directory-spec 13.6b), --dir-meet6 (5.1e); both off: v9.8y's paths
+static bool r977v_class6(const uint8_t ip[16], uint16_t port_n, const char * b, int n, sockaddr_in & out);
 static sockaddr_in v6_class(const uint8_t ip[16], uint16_t port_n, const char * b, int n) {   // v9.4a (18a): the IPv6 socket's receive rule
     if (n >= 4 && memcmp(b, "MTL3", 4) == 0) return v6_standin(ip, port_n, false);   // the sealed protocol: the pairs' table, even for an address that is also a DHT6 node (V6-I7); v9.5o: a fresh entry until a session takes it
     if (ms6_rx(ip, port_n, b, n)) { auto ix = v6_by_ep.find(v6_epkey(ip, port_n)); if (ix != v6_by_ep.end() && v6eps.count(ix->second)) return v6_mk(ix->second); }   // v9.6k (22b): a STUN request is answered inside ms6_rx (no stand-in made) and dropped at the door; an answer from a pair's endpoint passes as its stand-in (its id: stun6_take)
+    if (r977v_db6_on || r977v_meet6_on) { sockaddr_in o{}; if (r977v_class6(ip, port_n, b, n, o)) return o; }   // round 977 (13.6b, 5.1e): a dial-back's 'B', a Q's answer, a Q's trial
     sockaddr_in a{}; if (d6_find(ip, port_n, a)) return a;                     // a DHT6 node we asked, or our STUN6 server
     v6_unasked++; return d6_mk(D6_UNASKED);                                     // never asked: counted, dropped at the door
 }
@@ -1273,7 +1341,7 @@ static bool os_random(uint8_t * p, size_t n) { while (n > 0) { const size_t k = 
 // secret; signed cards come with the directory)
 static bool v7 = false; static uint8_t my_sk[32], my_pk[32]; static std::map<std::string, std::string> peer_pk;   // role -> 32 bytes
 static const char V7_PROLOGUE[] = "MTL3 lab";
-static const char * const MT_NODE_VERSION = "mt-node v9.8y" " (round 974; mt-id.h E.9 (e))";   // v9.0: the one version string (the start line and the selftest)
+static const char * const MT_NODE_VERSION = "mt-node v9.8za" " (round 977; mt-id.h E.9 (e))";   // v9.0: the one version string (the start line and the selftest)
 static uint64_t own_echo = 0;   // v9.3l (link-security-spec 8b, SEC-I1): our own broadcast come back, dropped before any check
 static uint64_t v7_hs_ok = 0, v7_hs_bad = 0, v7_drops = 0, v7_plain_refused = 0, v7_replays = 0, v7_stale = 0, v7_glare = 0;   // v8.0: sealed packets of an old session number, dropped; v8.1: crossing first messages left unanswered
 // v8.8 (docs\link-security-spec.md 9a): WireGuard's cookie under load. First messages 'J' carry mac1 (keyed with the
@@ -1652,13 +1720,13 @@ static void r_opener(const sockaddr_in & a) {
     // opener that arrives first spoils that pair for good. So none there (with keys or without)
     // (Not in the in-node router model of the tests, MTL_ROUTER: it puts every node on 127.0.0.1 and has no hairpin; round
     // 203 put this rule before it and suppressed every opener there)
-    if (rt_on) { n_openers++; rt_out(1, a, 2); return; }
+    if (rt_on) { n_openers++; rt_out(1, a, opener_ttl); return; }
     if (mapped_ok && a.sin_addr.s_addr == mapped_a.sin_addr.s_addr) { w_hairpin(a); return; }   // v8.4: no TTL opener here (it would arrive): who sends first (section 8a)
     n_openers++;
-    if (nb_on) { static const char o2[8] = { 'M', 'T', 'O', '1', 0, 0, 0, 0 }; nb_send(R, o2, (int) sizeof o2, a, 2); meter_add(a, o2, 8, true); return; }   // v8 tests (v9.3l: counted)
+    if (nb_on) { static const char o2[8] = { 'M', 'T', 'O', '1', 0, 0, 0, 0 }; nb_send(R, o2, (int) sizeof o2, a, opener_ttl); meter_add(a, o2, 8, true); return; }   // v8 tests (v9.3l: counted)
     if (getenv("MTL_TEST_PUBLIC")) return;   // v6.4, tests on one machine: nothing would kill the opener on its way; a node with no router model sends none
     static const char o[8] = { 'M', 'T', 'O', '1', 0, 0, 0, 0 };
-    ttl_set(R, 2); if (sendto(R, o, sizeof o, 0, (const sockaddr *) &a, sizeof a) > 0) meter_add(a, o, 8, true); ttl_set(R, ttl_default);   // (v9.3l: counted)
+    ttl_set(R, opener_ttl); if (sendto(R, o, sizeof o, 0, (const sockaddr *) &a, sizeof a) > 0) meter_add(a, o, 8, true); ttl_set(R, ttl_default);   // (v9.3l: counted)
 }
 static bool stun_now = false;   // v4.3: ask STUN at once (a session went quiet)
 // v4.3, tests only (MTL_STRICT_PORT=1): behave like a strict router, drop packets from an address we did not send to
@@ -3391,6 +3459,14 @@ static bool ws_selftest(std::string & why) {
     if (ws_rule(true, false, false, 10.0, 9.9, 0, -1e18, false, 0, 0, false, 0.6, 0) != 3 || ws_rule(true, false, false, 10.0, 9.9, 0, -1e18, false, 0, 0, false, 0.3, 0) != 0) return bad("the learning probe not once 0.5 s after UP");
     return true;
 }
+// v9.8z (round 977, lane L; link-path-spec 8d "The pair's bucket at half its share's Q"; open item B.37) (pure): how deep a
+// pair's own bucket is. Without the mend, or without a queue (Q 0: v9.2's drops), one second of its share: v9.8y's value
+// to the bit. With it, Q/2 of its share, two full packets on the line (2 x 1,428 bytes) at least, and never less than the
+// packet asked for (a packet larger than the bucket could never leave)
+static double rm_depth(double share, double q_s, bool mend, size_t bytes) {
+    if (!mend || q_s <= 0) return share;
+    return std::min(share, std::max(share * q_s * 0.5, std::max(2.0 * 1428.0, (double) bytes)));
+}
 static double rm_late_slack(double gap) { return std::min(0.020, std::max(0.010, gap)); }   // round 532 (8d, RM8 restated): one turn of the drain, 10 ms at least, 20 at most (pure)
 static double rm_stall_sum = 0, rm_drain_t = 0;
 // v9.3c (8d, RM5, RM6): a pair over its share may use what no other pair waits for, within C. MTL_RELAY_BORROW=0: a test
@@ -3426,7 +3502,8 @@ static bool rm_pass(const std::string & a, const std::string & b, size_t bytes, 
     }
     RmPair & p = it->second; p.t_last = t;   // (a packet over the ceiling still says the pair is sending)
     const double share = std::max(C / (double) rm_act.size(), RELAY_FLOOR_KBIT * 125.0);
-    p.tokens = p.tokens < 0 ? share : std::min(share, p.tokens + (t - p.t_fill) * share); p.t_fill = t;
+    const double depth = rm_depth(share, RM_Q_S, rm_mend, bytes);   // v9.8z (round 977, lane L; 8d): `share` itself unless --relay-window-mend
+    p.tokens = p.tokens < 0 ? depth : std::min(depth, p.tokens + (t - p.t_fill) * share); p.t_fill = t;
     const int64_t slot = (int64_t) std::floor(t * 100.0);
     bool borrow = false;
     if (p.tokens < (double) bytes) {   // v9.3c (RM5): over its share: what no other pair waits for, a packet's room under C
@@ -3494,6 +3571,7 @@ static std::string rs_status(double t) {   // the status line: "relay: STATE (of
              [&]() { size_t qb = 0; for (auto & kv : rm_act) qb += kv.second.qb; return qb; }(), (unsigned long long) rm_borrowed,
              (unsigned long long) rd_mac1_bad, (unsigned long long) rd_c_sent, (unsigned long long) rd_c_got, (unsigned long long) rd_c_bad, (unsigned long long) rd_dh, (unsigned long long) rd_old_dropped, (unsigned long long) rd_k_limited, rs_addr.sin_port ? addr_str(rs_addr).c_str() : "-");
     std::string s = b; int n = 0;
+    if (rm_mend && !s.empty() && s.back() == '\n') s.insert(s.size() - 1, " bucket=half-q");   // v9.8z (round 977, lane L; 8d): said only when the mend is on (the default line is v9.8y's)
     for (auto & kv : rm_act) {   // the pairs that send (the first 8): the two device ids' first bytes, what each was carried
         if (n++ >= 8) break;
         snprintf(b, sizeof b, "relay-pair %s-%s bytes=%llu drops=%llu idle_s=%.1f\n", hex_of((const uint8_t *) kv.first.data(), 4).c_str(), hex_of((const uint8_t *) kv.first.data() + 16, 4).c_str(),
@@ -3501,6 +3579,55 @@ static std::string rs_status(double t) {   // the status line: "relay: STATE (of
         s += b;
     }
     return s;
+}
+// ======== v9.8z (round 977, lane L): the options' reader and the selftest's part, in memory: no socket, no file, no wait
+// r977l_arg: true when the option was this lane's (main's loop calls it once an argument). A value out of range ends the
+// program with 2, as main's own options do.
+static bool r977l_arg(const std::string & a, const std::function<std::string()> & next) {
+    if (a == "--relay-window-mend") { rm_mend = true; return true; }   // link-path-spec 8d (B.37): off by default
+    if (a == "--loop-qos") { loop_qos_arg = true; return true; }       // link-path-spec 21c (B.47 (b)): macOS alone
+    if (a == "--opener-ttl") {                                         // link-path-spec 8a (B.5): 2 by default
+        const std::string v = next(); char * end = nullptr; const long n = strtol(v.c_str(), &end, 10);
+        if (v.empty() || *end != '\0' || !opener_ttl_ok(n)) { fprintf(stderr, "--opener-ttl N (N: 2 to 8 hops; 2 by default: the opener dies at the first router after this device's own)\n"); exit(2); }
+        opener_ttl = (int) n; return true;
+    }
+    return false;
+}
+static const char * r977l_gate_word() { return TG_ON ? "gate=on" : "gate=off"; }   // the build's word: every test switch behind MTL_TEST, or v9.8y's 24 without it
+static bool r977l_selftest(std::string & why) {
+    auto bad = [&](const char * w) { why = w; return false; };
+    auto eq6 = [](double x, double y) { return std::fabs(x - y) < 1e-6; };
+    // the defaults are v9.8y's
+    if (rm_mend || opener_ttl != 2 || loop_qos_arg) return bad("a lane L option is on with no argument given");
+    // link-spec 14a: the gate's rule (pure)
+    if (!tg_is_test("MTL_TEST_PUBLIC") || !tg_is_test("MTD_TEST_REGION") || tg_is_test("MTL_TEST") || tg_is_test("MTL_RELAY_BORROW") || tg_is_test("TEMP") || tg_is_test(nullptr) || tg_is_test("")) return bad("14a: which names are test switches");
+    { const char * v = "1";
+      if (tg_rule("MTL_TEST_PUBLIC", false, v) != nullptr || tg_rule("MTL_TEST_PUBLIC", true, v) != v || tg_rule("MTD_TEST_REGION", false, v) != nullptr) return bad("14a: a test switch read without MTL_TEST, or lost with it");
+      if (tg_rule("MTL_RELAY_BORROW", false, v) != v || tg_rule("MTL_TEST", false, v) != v || tg_rule("TEMP", false, nullptr) != nullptr) return bad("14a: another name changed by the gate"); }
+    // link-path-spec 8a: the opener's hops
+    if (opener_ttl_ok(1) || !opener_ttl_ok(2) || !opener_ttl_ok(8) || opener_ttl_ok(9) || opener_ttl_ok(0) || opener_ttl_ok(-3)) return bad("8a: the opener's hops are 2 to 8");
+    // link-path-spec 8d: the bucket's depth (pure)
+    if (rm_depth(50000.0, 0.2, false, 1228) != 50000.0 || rm_depth(8000.0, 0.2, false, 1228) != 8000.0 || rm_depth(8000.0, 0.0, false, 9000) != 8000.0) return bad("8d: with the mend off a bucket is not one second of its share (v9.8y's)");
+    if (!eq6(rm_depth(50000.0, 0.2, true, 1228), 5000.0)) return bad("8d: the mend at a 400-kbit share is not 5 kB (Q/2 of the share)");
+    if (!eq6(rm_depth(8000.0, 0.2, true, 1228), 2856.0)) return bad("8d: the mend at the floor is not two packets");
+    if (!eq6(rm_depth(8000.0, 0.2, true, 4000), 4000.0)) return bad("8d: a packet larger than the bucket could never pass");
+    if (rm_depth(50000.0, 0.0, true, 1228) != 50000.0) return bad("8d: the mend without a queue (Q 0) is not v9.2's second");
+    if (RM_Q_S > 0) {   // the same through rm_pass on a clock of its own: two pairs under an offer of 800, quiet 5 s, then one offered 200 packets in one instant
+        struct Back { int kbit; ~Back() { relay_offer_kbit = kbit; rm_mend = false; rm_act.clear(); rm_t_sweep = -1e18; rm_g_t = -1e18; for (int i = 0; i < RM_SLOTS; i++) { rm_slot_id[i] = 0; rm_slot_b[i] = 0; } } } back{ relay_offer_kbit };
+        auto id = [](int i) { return std::string(16, (char) ('a' + i)); };
+        auto burst = [&](bool mend) {
+            rm_act.clear(); rm_t_sweep = -1e18; rm_g_t = -1e18; for (int i = 0; i < RM_SLOTS; i++) { rm_slot_id[i] = 0; rm_slot_b[i] = 0; }
+            relay_offer_kbit = 800; rm_mend = mend; const size_t pkt = 1228; double t = 5000.0;
+            if (!rm_pass(id(0), id(1), pkt, t, false) || !rm_pass(id(2), id(3), pkt, t, false)) return -1;
+            t += 5.0; int n = 0; for (int i = 0; i < 200; i++) if (rm_pass(id(0), id(1), pkt, t, false)) n++;
+            return n;
+        };
+        const double share = 800 * 125.0 / 2; const int off = burst(false), on = burst(true);
+        if (off != (int) (share / 1228)) return bad("8d: with the mend off a quiet pair's burst is not one second of its share (v9.8y's 40 packets)");
+        if (on != (int) (rm_depth(share, RM_Q_S, true, 1228) / 1228)) return bad("8d: with the mend on a quiet pair's burst is not its bucket (Q/2 of its share)");
+        if (on >= off && RM_Q_S < 2.0) return bad("8d: the mend does not shorten the burst");
+    }
+    return true;
 }
 // The selftest's part (no socket, no wait: a clock of its own): RM3 with two pairs at ten times the offer, full and
 // RM4, the strangers' table and its bounds, every move of the states
@@ -4215,6 +4342,7 @@ struct DhtNode { std::string id; sockaddr_in a{}; int state = 0; double t = 0; s
 struct Lookup { int id = 0; std::string target, why; bool announce = false, done = false; std::map<std::string, DhtNode> nodes; std::vector<sockaddr_in> found, weak; double started = 0; int asked = 0, answered = 0, announced = 0, answered42 = 0;   // v4.6: weak, answered42
                 int item = 0, fam = 4 /* v9.4a: 6, the IPv6 DHT (18a) */; std::string i_k, i_salt, i_v, i_sig; int64_t i_seq = 0; std::string got_v; int64_t got_seq = -1; uint64_t got_bad = 0;   // v8.6: BEP 44 (1 a get, 2 a get then a put)
                 int paths = 1; double nest = 0; bool nest_lookup = false; int suspects = 0; bool gb = false, gb_free = false; int put_ok = 0; std::string got_sig; /* round 392 (directory-spec 10.13): a go-between's lookup for a client, freed once answered; its puts taken; its record's signature */ };   // v9.5b: paths > 1 a disjoint lookup (directory-spec 5.1), nest its N (0: no density check), nest_lookup a lookup of a target drawn for the N estimate
+static double r977v_n6 = 0; static std::vector<double> r977v_n6_v;   // round 977 (5.1e, DIR-I119): N6, the IPv6 DHT's size, the median of the last 8 estimates there
 static double dir_n_est = 0; static std::vector<double> dir_nest_v;   // v9.5b: the DHT's size N, the median of the last 8 estimates from targets this node drew itself (never a point it looks up)
 struct DhtTx { int lookup = 0; std::string key; bool announce = false; double t = 0; };
 static bool dht_on = false; static std::string dht_id; static std::string dht_boot_spec = "router.bittorrent.com:6881,dht.transmissionbt.com:6881,router.utorrent.com:6881,dht.libtorrent.org:25401";
@@ -4343,8 +4471,8 @@ static int dht_start(const std::string & target, bool announce, const std::strin
     int c = 0; for (auto & b : dht_boot) { std::string key(20, '\xff'); key[18] = (char) (c >> 8); key[19] = (char) (c & 0xff); c++; DhtNode n; n.a = b; L.nodes[key] = n; }
     int id = L.id; lookups[id] = std::move(L); return id;
 }
-static int dht_start_disjoint(const std::string & target, bool announce, const std::string & why, double nest) {   // v9.5b (directory-spec 5.1): 3 disjoint paths, the start nodes dealt in turn by distance
-    const int id = dht_start(target, announce, why, 4); Lookup & L = lookups[id]; L.paths = dirmeet::PATHS; L.nest = nest;
+static int dht_start_disjoint(const std::string & target, bool announce, const std::string & why, double nest, int fam = 4) {   // v9.5b (directory-spec 5.1): 3 disjoint paths, the start nodes dealt in turn by distance; round 977 (5.1e): fam 6, the same on the IPv6 DHT
+    const int id = dht_start(target, announce, why, fam); Lookup & L = lookups[id]; L.paths = dirmeet::PATHS; L.nest = nest;
     int i = 0; for (auto & kv : L.nodes) kv.second.path = (i++) % L.paths;
     return id;
 }
@@ -4369,7 +4497,8 @@ static void dht_finish_d(Lookup & L) {   // each path's 8 closest unsuspected th
     if (L.nest_lookup) {   // an N estimate: the median over ranks 4..16 of i / f_i of the nodes that answered (dir-meet.h)
         std::vector<double> fs; for (auto & kv : L.nodes) if (kv.second.state == 2 && !kv.second.id.empty()) fs.push_back(dht_frac(kv.first));
         std::sort(fs.begin(), fs.end()); const double v = dirmeet::n_estimate(fs);
-        if (v > 0) { dir_nest_v.push_back(v); if (dir_nest_v.size() > 8) dir_nest_v.erase(dir_nest_v.begin()); dir_n_est = dirmeet::median(dir_nest_v); }
+        if (v > 0 && L.fam == 6) { r977v_n6_v.push_back(v); if (r977v_n6_v.size() > 8) r977v_n6_v.erase(r977v_n6_v.begin()); r977v_n6 = dirmeet::median(r977v_n6_v); }   // round 977 (DIR-I119): N6 is the IPv6 DHT's own, never N
+        else if (v > 0) { dir_nest_v.push_back(v); if (dir_nest_v.size() > 8) dir_nest_v.erase(dir_nest_v.begin()); dir_n_est = dirmeet::median(dir_nest_v); }
     }
     if (L.announce) { int k = 0; for (int pass = 0; pass < 2; pass++) for (auto & key : ends) { DhtNode & n = L.nodes[key]; if (k < dirmeet::PATH_K && n.ok42 == (pass == 0) && !n.token.empty()) { dht_announce(L, n, key); k++; } } }
     else for (auto & key : ends) for (auto & a : L.nodes[key].vals) { bool dup = false; for (auto & f : L.found) if (ep_eq(f, a)) dup = true; if (!dup && L.found.size() < 64) L.found.push_back(a); }
@@ -4488,7 +4617,7 @@ static void dht_packet(const sockaddr_in & from, const char * p, size_t len) {
         uint16_t pn; memcpy(&pn, n6->s.data() + o + 36, 2); const uint8_t * ip6 = (const uint8_t *) n6->s.data() + o + 20;
         if (pn == 0 || v6_bad_ep(ip6)) continue;
         const std::string nid = n6->s.substr(o, 20), key = xor_key(nid, L.target);
-        if (!L.nodes.count(key) && L.nodes.size() < 400) { DhtNode m; m.id = nid; m.a = d6_standin(ip6, pn); m.ok42 = bep42_ok6(nid, ip6); L.nodes[key] = m; }   // (round 442: BEP 42 for IPv6)
+        if (!L.nodes.count(key) && L.nodes.size() < (L.paths > 1 ? 1200u : 400u)) { DhtNode m; m.id = nid; m.a = d6_standin(ip6, pn); m.ok42 = bep42_ok6(nid, ip6); m.path = node.path;   /* round 977 (5.1e): a disjoint lookup's node belongs to the path that taught it (one path: 0, as before) */ L.nodes[key] = m; }   // (round 442: BEP 42 for IPv6)
     }
 }
 static std::string bep44_signed(const std::string & salt, int64_t seq, const std::string & v) {   // BEP 44: what the signature covers
@@ -6990,6 +7119,27 @@ public:
     int step() const { return step_; }
     bool searching() const { return st_ == SEARCHING; }
     bool waits_on(const std::string & addr) const { return q_.count(addr) > 0; }   // a Q of this step outstanding to that address
+    // round 977 (directory-spec 5.1e; open item B.44 (b)): a point's lookup on the IPv6 DHT (the host calls these only with --dir-meet6).
+    // It counts among the step's lookups in flight; its addresses get the step's Qs inside the same budget, at most 32 of the 64
+    void fly6(const std::string & point, double t) { fly_["6" + point] = t; n6_look_++; }
+    void set_only6(bool o) { only6_ = o; }
+    uint64_t lookups6() const { return n6_look_; }
+    uint64_t qs6() const { return n6_qs_; }
+    void dht_in6(double t, const std::string & point, const std::vector<std::string> & addrs) {
+        fly_.erase("6" + point); if (st_ != SEARCHING) return;
+        const Pt * pp = nullptr; for (auto & x : pts_) if (x.key == point) { pp = &x; break; } if (!pp) return;
+        if (q6_step_ != step_) { q6_step_ = step_; q6_ = 0; }
+        std::vector<std::string> v = addrs; rng_.shuffle(v);
+        for (auto & a : v) {
+            Wait w; w.addr = a; w.point = pp->key; w.day = pp->day; w.t = t; if (!addr_info || !addr_info(a, w.ip, w.net)) continue;
+            auto si = silent_.find(w.ip); if (si != silent_.end() && si->second > t) continue;
+            if (!dirmeet::q6_room(only6_, q6_)) continue;
+            if (!budget_.take(w.ip, w.net)) continue;   // one a /64, two a /48 (the host's addr_info)
+            q6_++; n6_qs_++;
+            if (busy && busy(a)) { defer_.push_back(w); continue; }
+            send_q(t, w);
+        }
+    }
     const std::vector<int> & regions() const { return regs_; }
     const std::map<std::string, Card> & cards() const { return cards_; }
     const Counts & counts() const { return n_; }
@@ -7065,6 +7215,7 @@ private:
     std::map<std::string, double> fly_, silent_; std::map<std::string, std::vector<QOut>> q_; std::vector<Wait> defer_; std::vector<Pend> pend_;
     dirmeet::QBudget budget_; std::map<std::string, int> nets_; std::map<std::string, Card> cards_; std::vector<Out> out_; std::vector<std::string> notes_;
     Counts n_; uint64_t evicted_ = 0, lapsed_ = 0; double t0_ = -1, t_end_ = -1, t_gap_ = 0, t_pend_ = 0; bool ended_ = false;
+    int q6_ = 0, q6_step_ = -1; bool only6_ = false; uint64_t n6_look_ = 0, n6_qs_ = 0;   // round 977 (5.1e)
     void wipe() { for (auto & kv : q_) for (auto & q : kv.second) crypto_wipe(q.e, 32); q_.clear(); }
     void send_q(double t, const Wait & w) {   // 5.1's sealed Q, its own one-time key (made again until its first byte is neither 'd' nor 'M')
         QOut q; uint8_t E[32]; dirmeet::one_time(rng_, q.e, E); q.point = w.point; q.ip = w.ip; q.net = w.net; q.t = t;
@@ -7396,9 +7547,12 @@ static bool dir_day_load(uint32_t today) {   // D\day.key and D\day.utc: today's
     return true;
 }
 static void dir_core_drain(DirBlk & b);
+static void r977v_core_wire(DirBlk & b); static void r977v_meet6_req(const std::string & blk20, const std::string & req, bool rg);   // round 977, lane V (the block before dir_meet_tick)
+static bool r977v_addr_info6(const sockaddr_in & x, std::string & ip, std::string & net); static bool r977v_send_b6(const std::string & ip, uint16_t port, const std::string & nonce); static bool r977v_contacted6(const uint8_t ip[16]);
 static void dir_node_make(DirBlk & b, const std::string & key);
 static uint64_t dir_n_b_out = 0, dir_n_b_in = 0, dir_n_b_fail = 0;   // v9.5i (13)
 static bool dir_send_b(const std::string & ip, uint16_t port, const std::string & nonce) {   // M's 'B' from a fresh socket (never the door): 21 bytes to the asker's observed IP (DIR-I24)
+    if (r977v_db6_on && ip.size() == 17 && ip[0] == 6) return r977v_send_b6(ip, port, nonce);   // round 977 (13.6b): family 6, only with --dir-dialback6 (without it: refused below, as v9.8y)
     if (ip.size() != 5 || ip[0] != 4 || port == 0 || nonce.size() != dialback::NONCE_B) return false;
     SOCKET x = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP); if (x == INVALID_SOCKET) { dir_n_b_fail++; return false; }
     sockaddr_in a{}; a.sin_family = AF_INET; memcpy(&a.sin_addr, ip.data() + 1, 4); a.sin_port = htons(port); const std::string b = dialback::b_packet(nonce);
@@ -7838,6 +7992,115 @@ static bool dir_revoke_take(const std::string & r) {   // a REVOKE of our owner 
     tlog("DIR: a REVOKE of device %s.. by our owner (from %llu)%s\n", hex_of((const uint8_t *) d2.data(), 8).c_str(), (unsigned long long) f, dir_key_ok && d2 == std::string((const char *) dir_key.pk, 32) ? ": this device is revoked: it answers no OWNQ as own" : ""); fflush(stdout);
     return true;
 }
+// ======== v9.8z (round 977, lane S; directory-spec 5b.5 and 5a's "The layout's check"): two options, both OFF by default.
+// --dir-revoke-swarm: kind 6, a REVOKE in the swarm as an acknowledged record (open item B.46 (b)). The node's own owner's
+//   REVOKEs (D\owner\revokes, 3b.2) are offered to every core every 60 s and at once when one is new; a core keeps one only
+//   when a card it holds of the named device shows field 13 by the REVOKE's owner (DIR-I131); a REVOKE of this node's own owner
+//   that arrives by a swarm is kept exactly as a pushed one (dir_revoke_take); another owner's is kept for the swarm, passed on
+//   and said once, and nothing else follows from it here (DIR-I136). The push to link partners every 10 minutes is untouched.
+// --dir-layout-strict: DIR-I31's check from the one layout the node holds, D\units.txt (14.1): a published card of a model
+//   that has a template, whose layers are off the template's edges, is handed to no swarm (today: one core, the range's own).
+//   A model without a template cannot be checked and stays as it is (named).
+// Without the two options no statement below changes anything: dir_rev_swarm leaves SpreadConf::revoke_swarm false (mt-spread.h
+// then runs its old statements alone) and r977s_cores_in is units::cores_of.
+static bool dir_rev_swarm = false, dir_layout_strict = false;
+static uint64_t dir_n_rev_sw_new = 0, dir_n_rev_sw_own = 0, dir_n_off_layout = 0; static double dir_rev_sw_t = -1e18; static size_t dir_rev_sw_n = (size_t) -1;
+static bool r977s_arg(const std::string & a, const std::function<std::string()> & next) {
+    (void) next;
+    if (a == "--dir-revoke-swarm") { dir_rev_swarm = true; return true; }
+    if (a == "--dir-layout-strict") { dir_layout_strict = true; return true; }
+    return false;
+}
+// (pure) DIR-I131's second half: that card is the device's and shows field 13 by that owner
+static bool dir_rev_swarm_card(const mtcard::Card & c, const std::string & owner, const std::string & dev) {
+    std::string ow; return dev.size() == 32 && owner.size() == 32 && mtcard::fld(c, mtcard::F_KEY) == dev && mtcard::has(c, mtcard::F_OWNER) && mtcard::owner_field_check(mtcard::fld(c, mtcard::F_OWNER), dev, ow).empty() && ow == owner;
+}
+// (pure) the core's question: 1 this swarm's, 0 well signed and not this swarm's to keep, -1 not a REVOKE or wrongly signed
+static int dir_rev_swarm_ok(const std::string & w, const std::string & card, std::string & dev, uint64_t & fr) {
+    std::string o; if (!mtcard::revoke_check(w, o, dev, fr).empty()) return -1;
+    mtcard::Card c; if (card.empty() || !mtcard::parse(card, c).empty()) return 0;
+    return dir_rev_swarm_card(c, o, dev) ? 1 : 0;
+}
+static void dir_rev_swarm_new(const std::string & w) {   // a REVOKE a core kept new from its swarm (checked there)
+    std::string o, d; uint64_t f = 0; if (!mtcard::revoke_check(w, o, d, f).empty()) return;
+    dir_n_rev_sw_new++;
+    if (!o.empty() && o == dir_my_owner()) { if (dir_revoke_take(w)) dir_n_rev_sw_own++; return; }   // our own owner's: kept as a pushed one is (3b.2: its file, its event, its line)
+    tlog("DIR: a REVOKE heard in a swarm: device %s.. is no longer of owner %s.. (from %llu): kept for the swarm and passed on, nothing else follows from it here (directory-spec 5b.5)\n",
+         hex_of((const uint8_t *) d.data(), 8).c_str(), hex_of((const uint8_t *) o.data(), 8).c_str(), (unsigned long long) f); fflush(stdout);
+}
+static void r977s_tick(double t) {   // the owner's REVOKEs offered to the cores: every 60 s, and at once when their number changed
+    if (!dir_rev_swarm || dir_revokes.empty()) return;
+    if (t - dir_rev_sw_t < 60 && dir_rev_sw_n == dir_revokes.size()) return;
+    dir_rev_sw_t = t; dir_rev_sw_n = dir_revokes.size();
+    for (auto & kv : dir_blks) { if (!kv.second.n) continue; for (auto & r : dir_revokes) kv.second.n->offer_revoke(t, r); dir_core_drain(kv.second); }
+}
+// `dir revoke-swarm`: a line a held REVOKE a core, then the counts; `off` without the option
+static std::string r977s_ctl_revoke() {
+    if (!dir_rev_swarm) return "off\n";
+    std::string o; size_t n = 0; uint64_t ih = 0, ask = 0, ack = 0, left = 0, bad = 0, seen = 0, full = 0, dropped = 0;
+    for (auto & kv : dir_blks) { if (!kv.second.n) continue; spread::Spread & sp = kv.second.n->spreader();
+        ih += sp.n_rev_ihave; ask += sp.n_rev_ask; ack += sp.n_rev_ack_in; left += sp.n_rev_giveup; bad += sp.n_rev_bad; seen += sp.n_rev_seen; full += sp.n_rev_full; dropped += sp.n_rev_dropped;
+        for (auto & rv : sp.revokes()) { const std::string & w = rv.second.bytes; if (w.size() != mtcard::REVOKE_B || kv.first.size() < 20) continue; size_t acked = 0; for (auto & x : rv.second.to) if (x.second.acked) acked++;
+            char b[260]; snprintf(b, sizeof b, "revoke %s owner %s from %llu block %u-%u told=%zu acked=%zu\n", hex_of((const uint8_t *) w.data() + 37, 32).c_str(), hex_of((const uint8_t *) w.data() + 5, 32).c_str(), (unsigned long long) rv.second.from,
+                                    (unsigned) mtcard::get(kv.first, 16, 2), (unsigned) mtcard::get(kv.first, 18, 2), rv.second.to.size(), acked); o += b; n++; } }
+    char b[300]; snprintf(b, sizeof b, "ok %zu ihave=%llu asks=%llu acks=%llu left=%llu bad=%llu seen=%llu full=%llu dropped=%llu new=%llu own=%llu\n", n, (unsigned long long) ih, (unsigned long long) ask, (unsigned long long) ack, (unsigned long long) left,
+                           (unsigned long long) bad, (unsigned long long) seen, (unsigned long long) full, (unsigned long long) dropped, (unsigned long long) dir_n_rev_sw_new, (unsigned long long) dir_n_rev_sw_own);
+    return o + b;
+}
+// ---- DIR-I31's check (pure): a model with a template and a range off its edges; the cores a member's range gives
+static bool r977s_off_layout_in(const std::map<std::string, units::Tmpl> & tm, const std::string & f6) {
+    if (f6.size() < 20) return false; auto it = tm.find(f6.substr(0, 16)); if (it == tm.end()) return false;
+    int a = 0, b = 0; return !units::run_of(it->second, (uint32_t) mtcard::get(f6, 16, 2), (uint32_t) mtcard::get(f6, 18, 2), a, b);
+}
+static std::vector<std::string> r977s_cores_in(const std::map<std::string, units::Tmpl> & tm, bool strict, const std::string & f6, std::string & why) {
+    if (strict && r977s_off_layout_in(tm, f6)) { why = "its layers are not on the edges of the model's units (units.txt), and --dir-layout-strict gives a swarm only to a block of the model's layout (DIR-I31)"; return std::vector<std::string>(); }
+    return units::cores_of(tm, f6, true, why);
+}
+static std::string r977s_ctl_layout() { char b[120]; snprintf(b, sizeof b, "ok strict=%d off_layout=%llu models=%zu\n", dir_layout_strict ? 1 : 0, (unsigned long long) dir_n_off_layout, dir_units.size()); return b; }
+// ---- the selftest's part (pure: no socket, no file, no wait)
+static bool r977s_selftest(std::string & why) {
+    auto bad = [&](const char * w) { why = w; return false; };
+    if (spread::SpreadConf().revoke_swarm || dir::NodeConf().sp.revoke_swarm) return bad("5b.5: kind 6 is on by default");
+    if (!spread::selftest_revoke(why)) return false;
+    // a core with the option on and no REVOKE held sends, for the same input, the bytes a core with it off sends (and the off core is the old statements)
+    {   std::vector<std::string> out[2]; spread::Spread sp[2]; dirmeet::Drbg rg[2];
+        for (int i = 0; i < 2; i++) { rg[i].seed("r977s");   /* one seed for both */ spread::Hooks h;
+            h.out = [&out, i](const std::string & to, uint8_t ty, const std::string & b) { out[i].push_back(to + "|" + std::string(1, (char) ty) + b); };
+            h.peers = []() { return std::vector<std::string>{ "p1", "p2" }; }; h.heads = []() { return std::vector<std::string>(); }; h.ups = []() { return std::vector<std::string>(); };
+            h.kw = [](const std::string & k) { std::string w = k; w.resize(32, '\0'); return w; }; h.ku = [](const std::string & w) { std::string k = w; while (!k.empty() && k.back() == '\0') k.pop_back(); return k; };
+            h.wants = [](const std::string &, uint64_t) { return true; }; h.bytes_of = [](const std::string &, uint64_t) { return std::string(); };
+            h.fresh = []() { return std::vector<std::pair<std::string, uint64_t>>(); }; h.card_id = [](const std::string &, std::string &, uint64_t &) { return false; };
+            h.take = [](double, const std::string &, const std::string &, int, bool) { return -1; }; h.verify = [](const std::string &, const std::string &, const std::string &) { return false; };
+            h.unix_now = []() { return 1794960000.0; }; h.item_new = [](double, uint8_t, const std::string &) {};
+            spread::SpreadConf c; c.revoke_swarm = i == 1; sp[i].setup(c, h, "me", &rg[i]);
+            std::string ih(1, '\1'); ih += sp[i].id_of("kx", 7); ih.push_back('\1'); ih.push_back((char) spread::K_CARD);
+            sp[i].frame(1.0, "p1", spread::F_IHAVE, ih); sp[i].link(1.1, "p2", false); for (int k = 0; k < 40; k++) sp[i].tick(1.2 + 0.1 * k); }
+        if (out[0].empty() || out[0] != out[1]) return bad("5b.5: a core with the option on and no REVOKE held does not send what a core with it off sends"); }
+    // DIR-I131 on real signatures: the REVOKE's owner is the one the device's card shows in field 13
+    {   mtid::DevKey ow, ow2, dv, dv2; mtid::load_key(nullptr, ow); mtid::load_key(nullptr, ow2); mtid::load_key(nullptr, dv); mtid::load_key(nullptr, dv2);
+        const std::string d32((const char *) dv.pk, 32), d2((const char *) dv2.pk, 32), o32((const char *) ow.pk, 32), o2((const char *) ow2.pk, 32);
+        mtcard::Card c; c.f[mtcard::F_KEY] = d32; c.f[mtcard::F_OWNER] = o32 + mtcard::own_sig(ow, "DNILE-OWN1", d32);
+        if (!dir_rev_swarm_card(c, o32, d32)) return bad("5b.5: a card that shows field 13 by the REVOKE's owner not taken");
+        if (dir_rev_swarm_card(c, o2, d32) || dir_rev_swarm_card(c, o32, d2)) return bad("5b.5 (DIR-I131): another owner's REVOKE, or another device's, fits the card");
+        { mtcard::Card n = c; n.f.erase(mtcard::F_OWNER); if (dir_rev_swarm_card(n, o32, d32)) return bad("5b.5: a card without field 13 fits a REVOKE"); }
+        { mtcard::Card n = c; n.f[mtcard::F_OWNER] = o2 + mtcard::own_sig(ow, "DNILE-OWN1", d32); if (dir_rev_swarm_card(n, o2, d32)) return bad("5b.5: a field 13 whose signature is not its owner's fits a REVOKE"); }
+        std::string dev; uint64_t fr = 0; const std::string r = mtcard::revoke_make(ow, d32, 1000);
+        if (r.size() != spread::REVOKE_ITEM_B || r.substr(37, 32) != d32) return bad("5b.5: a REVOKE is not 141 bytes with its device at 37");
+        if (dir_rev_swarm_ok(r, std::string(), dev, fr) != 0 || dev != d32 || fr != 1000) return bad("5b.5: a good REVOKE with no card held is not `seen`");
+        { std::string x = r; x[100] ^= 1; if (dir_rev_swarm_ok(x, std::string(), dev, fr) != -1) return bad("5b.5: a REVOKE with a wrong signature not refused"); }
+        if (dir_rev_swarm_ok(r.substr(0, 140), std::string(), dev, fr) != -1) return bad("5b.5: 140 bytes read as a REVOKE"); }
+    // DIR-I31's check
+    {   std::map<std::string, units::Tmpl> tm; const std::string m1(16, '\x31'), m2(16, '\x32'); units::Tmpl T; T.u = 4; T.s0 = 0; T.L = 12; tm[m1] = T;
+        auto blk = [](const std::string & m, unsigned f, unsigned t) { return m + mtcard::f_u(f, 2) + mtcard::f_u(t, 2); }; std::string y;
+        const std::string on = blk(m1, 0, 7), off = blk(m1, 0, 5), other = blk(m2, 0, 5);
+        if (r977s_off_layout_in(tm, on) || !r977s_off_layout_in(tm, off) || r977s_off_layout_in(tm, other)) return bad("DIR-I31: a range on or off the template's edges not told");
+        if (r977s_cores_in(tm, false, off, y) != units::cores_of(tm, off, true, y) || r977s_cores_in(tm, false, off, y).size() != 1) return bad("DIR-I31: without the option a range off the edges is not today's one core");
+        if (!r977s_cores_in(tm, true, off, y).empty() || y.empty()) return bad("DIR-I31: with the option a range off the edges got a core");
+        if (r977s_cores_in(tm, true, on, y).size() != 2 || r977s_cores_in(tm, true, on, y) != units::cores_of(tm, on, true, y)) return bad("DIR-I31: with the option a range on the edges is not its units' cores");
+        if (r977s_cores_in(tm, true, other, y).size() != 1) return bad("DIR-I31: a model with no template lost its core under the option"); }
+    return true;
+}
+
 static Session * dir_sess_of(const std::string & key);   // (v9.5c's)
 static std::string dir_own_hdr(uint8_t ty) { return std::string(1, (char) ty) + std::string(8, '\0'); }
 static void dir_own_send(Session & s, uint8_t ty, const std::string & body) { const std::string b = dir_own_hdr(ty) + body; if (b.size() <= 1200 && s.up && dc_dgram_ok(s, 1)) s.send_dgram(1, b.data(), b.size()); }
@@ -8308,6 +8571,23 @@ static std::string wk_dir, wk_tk_arg; static bool wk_on = false;
 static void wk_tick(double t); static bool wk_op_answer(const PayOp & op, const std::string & bytes, double t); static void wk_op_failed(const PayOp & op, double t);
 static void wk_answer(const dnecon::PayA & a, const PaySt & st); static void wk_dgram_in(Session & s, const std::string & b); static std::string wk_control(const std::vector<std::string> & w);
 static void wk_load(); static bool wk_selftest(std::string & why); static bool wk_removed_sends();
+// ---- v9.8z (round 977, lane P; directory-spec 3b.13b; economy-protocol-spec 20): the ledger's answers of its round L9 at the node
+// (--pay-answers9), a failed exam's evidence carried (--pay-evidence), the larger carriage's step (A) (--pay-fwd-large, PAY_FWDL 0x77).
+// EACH OFF BY DEFAULT: with none given every byte, file and line of this node is v9.8y's (WK-I11). The code stands after the earning
+// half below; here: the three switches and what the path above calls.
+enum : uint8_t { PAY_FWDL = 0x77 };   // the directory's datagram (user 1): type | 8 zero bytes | request id (8) | the intake's key (32) | part (u8) | parts (u8: 1 or 2) | bytes (1 to 1,024)
+static const size_t R977P_LARGE_MAX = 2048;   // a sealed input's bound at the intake (the header's IK_REQ_MAX), which two parts carry
+static bool r977p_a9 = false, r977p_ev = false, r977p_fl = false;   // --pay-answers9, --pay-evidence, --pay-fwd-large
+static std::string r977p_paya9(const std::string & m, const std::string & nonce, dnecon::PayA & a, const dnecon::HistAnchor * anp);   // paya_check9 with the signers file's set; what parts 14 to 16 said is held for r977p_answer
+static void r977p_answer(const dnecon::PayA & a, const PaySt & st);   // after an answer was TAKEN (ECO-I55's rules passed): the parameters, the denied list
+static size_t r977p_sealed_max(double t);   // PAY_SEALED_MAX without --pay-fwd-large
+static size_t r977p_plain_cap(double t);    // PAY_SEALED_MAX - 48 without it
+static std::vector<std::string> r977p_fwdl_parts(const std::string & rid8, const std::string & intake32, const std::string & sealed);
+static void r977p_x_failed(bool direct, bool tried, size_t sealed_b, double t);
+static void r977p_dgram_in(Session & s, const std::string & b);
+static bool r977p_ev_answer(const PayOp & op, const std::string & bytes, double t); static void r977p_ev_failed(const PayOp & op, double t);
+static std::string r977p_ev_control(); static std::string r977p_active(const std::string & file_lines); static std::string r977p_work_words();
+static void r977p_tick(double t, uint64_t un, uint32_t today); static void r977p_start(); static void r977p_load();
 // the penalties' view: PAYA's part 13 as it checked against the proven leaf (D\pay\pens); read: the records are the leaf's
 static std::vector<dnecon::Pen> pay_pens; static bool pay_pens_read = false; static uint32_t pay_floor_kept = 0;
 static void pay_pens_take(const PaySt & old, const PaySt & st, const dnecon::PayA & a) {
@@ -8371,6 +8651,45 @@ static void pay_fw_done(const PayJob & j) {   // the intake's whole answer back 
     if (v.empty()) { dir_own_send(s, PAY_FWDA, pay_fwda_make(f.rid, 2, 0, 1, std::string())); return; }
     for (auto & b : v) dir_own_send(s, PAY_FWDA, b);
 }
+// ---- v9.8z (round 977, lane P; directory-spec 3b.13b, WK-I16): PAY_FWDL 0x77, a sealed input of 1,025 to 2,048 bytes in two parts
+// through a forwarder. Read only with --pay-fwd-large (without it the type is unknown, as v9.8y); forwarded only with --pay-forward too.
+static const double R977P_GATHER_S = 5; static const size_t R977P_GATHER_MAX = 8, R977P_GATHER_ONE = 2;
+static std::string r977p_fwdl_make(const std::string & rid8, const std::string & intake32, uint8_t part, uint8_t parts, const std::string & bytes) { std::string b = rid8 + intake32; b.push_back((char) part); b.push_back((char) parts); return b + bytes; }   // (pure)
+static bool r977p_fwdl_read(const std::string & body, std::string & rid8, std::string & intake32, uint8_t & part, uint8_t & parts, std::string & bytes) {   // (pure)
+    if (body.size() < 43 || body.size() > 42 + PAY_SEALED_MAX) return false; rid8 = body.substr(0, 8); intake32 = body.substr(8, 32); part = (uint8_t) body[40]; parts = (uint8_t) body[41]; bytes = body.substr(42);
+    return parts >= 1 && parts <= 2 && part < parts;
+}
+// (pure) the asking side: the two bodies of a large input; none for an input 0x71 carries, or one above the intake's bound
+static std::vector<std::string> r977p_fwdl_parts(const std::string & rid8, const std::string & intake32, const std::string & sealed) {
+    std::vector<std::string> v; if (rid8.size() != 8 || intake32.size() != 32 || sealed.size() <= PAY_SEALED_MAX || sealed.size() > R977P_LARGE_MAX) return v;
+    v.push_back(r977p_fwdl_make(rid8, intake32, 0, 2, sealed.substr(0, PAY_SEALED_MAX))); v.push_back(r977p_fwdl_make(rid8, intake32, 1, 2, sealed.substr(PAY_SEALED_MAX))); return v;
+}
+struct R977Gather { const void * sess = nullptr; std::string who, rid, intake; uint8_t parts = 0; std::map<uint8_t, std::string> got; double t0 = 0; };
+// (pure) a part into the gatherings. 0: kept, more is waited for; 1: whole (out: the joined bytes; its gathering leaves); 2: dropped with
+// its gathering (a part twice, another intake or another count of parts than its gathering's, a first part that is not 1,024 bytes);
+// 3: no room (2 gatherings a partner, 8 in all). A gathering older than 5 s leaves first
+static int r977p_gather_put(std::vector<R977Gather> & g, const void * sess, const std::string & who, const std::string & rid, const std::string & intake, uint8_t part, uint8_t parts, const std::string & bytes, double t, std::string & out) {
+    out.clear(); for (size_t i = 0; i < g.size();) { if (t - g[i].t0 > R977P_GATHER_S) g.erase(g.begin() + (long) i); else i++; }
+    size_t mine = 0, at = g.size(); for (size_t i = 0; i < g.size(); i++) { if (g[i].sess == sess && g[i].rid == rid) at = i; if (g[i].who == who) mine++; }
+    if (at == g.size()) { if (parts == 1) { out = bytes; return 1; } if (part == 0 && bytes.size() != PAY_SEALED_MAX) return 2; if (mine >= R977P_GATHER_ONE || g.size() >= R977P_GATHER_MAX) return 3;
+        R977Gather n; n.sess = sess; n.who = who; n.rid = rid; n.intake = intake; n.parts = parts; n.got[part] = bytes; n.t0 = t; g.push_back(n); return 0; }
+    R977Gather & x = g[at]; if (x.parts != parts || x.intake != intake || x.got.count(part) || (part == 0 && bytes.size() != PAY_SEALED_MAX)) { g.erase(g.begin() + (long) at); return 2; }
+    x.got[part] = bytes; if (x.got.size() < x.parts) return 0; for (auto & kv : x.got) out += kv.second; g.erase(g.begin() + (long) at); return 1;
+}
+static std::vector<R977Gather> r977p_gath; static uint64_t r977p_n_fl_in = 0, r977p_n_fl_whole = 0, r977p_n_fl_drop = 0, r977p_n_fl_out = 0;
+static void r977p_fwdl_in(Session & s, const std::string & body) {   // the forwarding side: as pay_fwd_in once the input is whole (0x71's pace, its answers, ECO-I57)
+    std::string rid, intake, bytes, sealed; uint8_t part = 0, parts = 0; if (!r977p_fwdl_read(body, rid, intake, part, parts, bytes)) return; r977p_n_fl_in++;
+    auto say = [&](uint8_t st) { dir_own_send(s, PAY_FWDA, pay_fwda_make(rid, st, 0, 1, std::string())); if (st) pay_n_fwd_no++; };
+    auto a = pay_addr.find(intake); if (!pay_on || !pay_fwd_on || a == pay_addr.end()) { say(1); return; }   // not a forwarder, or not for that intake: nothing a partner names is ever dialled
+    const std::string who = s.dk && s.dc_dev.size() == 32 ? s.dc_dev : dc_link_of(s); const double t = now();
+    const int g = r977p_gather_put(r977p_gath, &s, who, rid, intake, part, parts, bytes, t, sealed);
+    if (g == 3) { say(3); return; } if (g == 2) { r977p_n_fl_drop++; return; } if (g == 0) return;
+    if (sealed.size() < dnecon::IK_REQ_MIN || sealed.size() > R977P_LARGE_MAX) { r977p_n_fl_drop++; return; }
+    if (!pay_fw_token(who, t) || pay_fw.size() >= PAY_FW_MAX) { say(3); return; }
+    const uint64_t id = ++pay_job_seq; if (!pay_job_put(id, a->second, dnecon::ik_request(sealed))) { say(3); return; }
+    PayFw f; f.s = &s; f.rid = rid; pay_fw[id] = f; pay_n_fwd++; r977p_n_fl_whole++;
+}
+static void r977p_dgram_in(Session & s, const std::string & b) { if (b.size() < 9 || s.keys_only) return; r977p_fwdl_in(s, b.substr(9)); }
 
 // ---- the exchange: to an intake through a partner that forwards, or (THE LAB SHORTCUT) by this node itself
 static void pay_x_fail(double t);
@@ -8379,12 +8698,13 @@ static bool pay_x_try(double t) {   // the next partner not tried yet: the one t
     for (auto & sp : sessions) { Session * s = sp.get(); if (!s->up || s->keys_only || s->dc_closing || !dc_dgram_ok(*s, 1) || x.tried.count(s)) continue; if (s == pay_last_fwd) { pick = s; break; } if (!pick) pick = s; }
     if (!pick) return false;
     x.tried.insert(pick); x.sess = pick; x.rid = pay_rand(8); x.parts.clear(); x.nparts = 0; x.t0 = t; if (x.rid.size() != 8) return false;
+    if (r977p_fl && x.sealed.size() > PAY_SEALED_MAX) { for (auto & b : r977p_fwdl_parts(x.rid, x.intake, x.sealed)) dir_own_send(*pick, PAY_FWDL, b); r977p_n_fl_out++; return true; }   // v9.8z (round 977; 3b.13b)
     dir_own_send(*pick, PAY_FWD, pay_fwd_make(x.rid, x.intake, x.sealed)); return true;
 }
 static bool pay_x_start(double t, int what, const std::string & intake, const std::string & sealed) {
     PayX x; x.on = true; x.what = what; x.intake = intake; x.sealed = sealed; x.t0 = t; x.direct = pay_direct; pay_x = x;
     if (pay_direct) { pay_x.job = ++pay_job_seq; if (!pay_job_put(pay_x.job, pay_direct_addr, dnecon::ik_request(sealed))) { pay_x_fail(t); return false; } return true; }
-    if (sealed.size() > PAY_SEALED_MAX || !pay_x_try(t)) { pay_x_fail(t); return false; } return true;
+    if (sealed.size() > r977p_sealed_max(t) || !pay_x_try(t)) { pay_x_fail(t); return false; } return true;   // v9.8z (round 977; 3b.13b): PAY_SEALED_MAX without --pay-fwd-large
 }
 static bool pay_answer_in(const std::string & bytes, double t);   // (below) an answer's bytes for the question in flight: false: they open nothing
 static bool pay_back_in(PayOp & op, const std::string & bytes, double t);
@@ -8406,9 +8726,9 @@ static void pay_fwda_in(Session & s, const std::string & body, double t) {
     std::string all; for (auto & kv : x.parts) all += kv.second; pay_x_done(t, true, all);
 }
 static void pay_x_fail(double t) {   // no partner forwarded, or the intake gave nothing of use: the question and the statement come again by their own clocks
-    const int what = pay_x.what; pay_x = PayX(); pay_path = "none";
+    const int what = pay_x.what; r977p_x_failed(pay_x.direct, !pay_x.tried.empty(), pay_x.sealed.size(), t);   /* v9.8z (round 977; 3b.13b): nothing without --pay-fwd-large */ pay_x = PayX(); pay_path = "none";
     if (what == 0) { pay_q_on = false; pay_q_nonce.clear(); crypto_wipe(pay_q_reply_sk.empty() ? nullptr : &pay_q_reply_sk[0], pay_q_reply_sk.size()); pay_q_reply_sk.clear(); pay_t_next = t + pay_t_retry; pay_t_retry = std::min(PAY_RETRY_MAX_S, pay_t_retry * 2); pay_sig_ix++; }
-    else if (!pay_ops.empty()) { PayOp op = pay_ops.front(); pay_ops.pop_front(); op.next = t + op.gap; op.gap = std::min(PAY_SEND_GAP_MAX_S, op.gap * 2); if (op.kind == 3) pay_ops.push_back(op); else if (op.kind >= 7) wk_op_failed(op, t); }   /* v9.8x (round 971): a TREQ and a BUNDLE come again by their own clocks */   // (only a transfer is carried again by itself: the others come again from the next answer)
+    else if (!pay_ops.empty()) { PayOp op = pay_ops.front(); pay_ops.pop_front(); op.next = t + op.gap; op.gap = std::min(PAY_SEND_GAP_MAX_S, op.gap * 2); if (op.kind == 3) pay_ops.push_back(op); else if (op.kind == 9) r977p_ev_failed(op, t);   /* v9.8z (round 977; 3b.13b): a record of evidence, only with --pay-evidence */ else if (op.kind >= 7) wk_op_failed(op, t); }   /* v9.8x (round 971): a TREQ and a BUNDLE come again by their own clocks */   // (only a transfer is carried again by itself: the others come again from the next answer)
 }
 
 // ---- the question (15.5): at the start, every 6 hours, on demand; one in flight; a new nonce and a new reply key each
@@ -8457,7 +8777,7 @@ static bool pay_answer_in(const std::string & bytes, double t) {
     pay_q_on = false; pay_q_nonce.clear(); crypto_wipe(&pay_q_reply_sk[0], 32); pay_q_reply_sk.clear();   // the nonce and the reply key are forgotten: a second answer opens nothing
     pay_t_next = t + pay_watch_s() + (double) (rand_index() % 600); pay_t_retry = PAY_RETRY_S; pay_n_a++;
     dnecon::HistAnchor an; const dnecon::HistAnchor * anp = nullptr; if (hl && hb > 1) { auto it = pay_anchors.find(hb - 1); if (it != pay_anchors.end()) { an.index = hb - 1; an.hash = it->second; anp = &an; } }
-    dnecon::PayA a; const std::string e = dnecon::paya_check5(m, nonce, pay_rules.net, dnecon::signer_keys(pay_rules), pay_rules.threshold, a, anp);   /* v9.8w (round 969): status 3 is read */
+    dnecon::PayA a; const std::string e = r977p_a9 ? r977p_paya9(m, nonce, a, anp) /* v9.8z (round 977; 3b.13b): paya_check9, parts 14 to 16 */ : dnecon::paya_check5(m, nonce, pay_rules.net, dnecon::signer_keys(pay_rules), pay_rules.threshold, a, anp);   /* v9.8w (round 969): status 3 is read */
     if (!e.empty()) { pay_stale(e.c_str()); return true; }
     const std::string owner = odv_owner(), rh = pay_root_hash(a.root); const int j = pay_judge(pay_st, owner, a, rh);
     if (j) { pay_stale(j == 1 ? "an older root than the newest held" : j == 2 ? "another root of the epoch held" : "another payee than the one held"); return true; }
@@ -8467,7 +8787,7 @@ static bool pay_answer_in(const std::string & bytes, double t) {
     if (st.have) { st.s = a.s; st.c = a.c; st.ownrec = a.ownrec; st.ownrec_now = a.ownrec_now; }
     else if (a.status == dnecon::PAYA_REMOVED) { st.removed = true; st.revoke = a.revoke; }   // v9.8w (round 969)
     pay_st = st; if (a.has_floor) pay_floor_first = a.floor_first; else if (!st.have) pay_floor_first = 0;
-    pay_pens_take(old, st, a); wk_answer(a, st);   // v9.8x (round 971; 3b.13): part 13; the ticket keys the META names, the payee for the bundles   // v9.8w (16.5): the ledger's word until a page reaches it
+    pay_pens_take(old, st, a); wk_answer(a, st); r977p_answer(a, st);   /* v9.8z (round 977; 3b.13b): the parameters and the denied list of an answer that was taken; nothing without --pay-answers9 */   // v9.8x (round 971; 3b.13): part 13; the ticket keys the META names, the payee for the bundles   // v9.8w (16.5): the ledger's word until a page reaches it
     if (st.have && dir_owner_ok && pay_payee != st.s.payee) { pay_payee = st.s.payee; if (!dir_d.empty()) { dir_mkdir(dir_d + "/pay"); dir_write(dir_d + "/pay/payee", dir_hexs(pay_payee) + "\n", true); } }   // (the ledger's payee for this owner key stands: a second home with a copied key file adopts it)
     const bool changed = !old.any || old.owner != owner || old.have != st.have || (st.have && (dnecon::state_leaf(old.s) != dnecon::state_leaf(st.s) || dnecon::credits_leaf(old.c, old.f_credits) != dnecon::credits_leaf(st.c, st.f_credits) || old.ownrec_now != st.ownrec_now)) || old.removed != st.removed;   /* v9.8w: the leaf in its own format (a row or a reservation that moved is a change); part 11; a removal */
     if (a.has_hist) {
@@ -8492,9 +8812,10 @@ static bool pay_answer_in(const std::string & bytes, double t) {
     return true;
 }
 static bool pay_back_in(PayOp & op, const std::string & bytes, double t) {
+    if (op.kind == 9) { const PayOp mine = op; if (!r977p_ev_answer(mine, bytes, t)) return false; pay_ops.pop_front(); return true; }   // v9.8z (round 977; 3b.13b): a record of evidence's BACK or refusal
     if (op.kind >= 7) { const PayOp mine = op; if (!wk_op_answer(mine, bytes, t)) return false; pay_ops.pop_front(); return true; }   // v9.8x (round 971; 3b.13): a TREQ's tickets or refusal, a BUNDLE's BACK
     std::string m; dnecon::Back k; const std::string signer = pay_signer_of(op.intake);
-    if (signer.empty() || op.eph_sk.size() != 32 || !dnecon::seal_open(op.eph_sk, bytes, m).empty() || !(op.kind >= 5 ? dnecon::back_check5(m, pay_rules.net, signer, op.sealed, k) : dnecon::back_check(m, pay_rules.net, signer, op.sealed, k)).empty()) return false;   /* v9.8v: a REVOKE's refusal is of kind 6, which back_check5 reads */
+    if (signer.empty() || op.eph_sk.size() != 32 || !dnecon::seal_open(op.eph_sk, bytes, m).empty() || !(r977p_a9 ? dnecon::back_check9(m, pay_rules.net, signer, op.sealed, k) /* v9.8z (round 977; 3b.13b) */ : op.kind >= 5 ? dnecon::back_check5(m, pay_rules.net, signer, op.sealed, k) : dnecon::back_check(m, pay_rules.net, signer, op.sealed, k)).empty()) return false;   /* v9.8v: a REVOKE's refusal is of kind 6, which back_check5 reads */
     const PayOp done = op; pay_ops.pop_front();
     if (done.kind == 3) { for (auto & x : pay_sends) if (x.bytes == done.stmt && (x.state == 0 || x.state == 5)) {
             if (k.taken || k.code == 8) { x.back_epoch = k.taken ? k.epoch : (uint32_t) (pay_now() / 86400); pay_send_set(x, 1, 0); }   // (8: an earlier try of the same bytes was registered: read as registered)
@@ -8623,6 +8944,7 @@ static std::string pay_control(const std::vector<std::string> & w) {   // `dir p
         pay_q_want = true; pay_want_hb = (uint32_t) hb; pay_want_hl = (uint8_t) hl; return "ok asked\n";
     }
     if (w.size() == 3 && w[2] == "penalties") { if (st.have && st.c.pen_n && !pay_pens_read) return "err pay penalties: not read yet\n"; return (st.have ? pay_pen_lines(pay_pens, pay_own_keys()) : std::string()) + "ok\n"; }   // v9.8x (round 971; 3b.13)
+    if (w.size() == 3 && w[2] == "evidence") return r977p_ev_control();   // v9.8z (round 977; 3b.13b): `err pay evidence: not on` without --pay-evidence
     if ((w.size() == 3 && (w[2] == "work" || w[2] == "counts")) || (w.size() == 4 && w[2] == "counts")) return wk_control(w);   // v9.8x (round 971; 3b.13); v9.8y (round 974; 3b.13a): counts EPOCH
     return "err dir pay status | ask | address | send ADDRESS AMOUNT | sends | history BEFORE LIMIT | confirming | penalties | work | counts\n";
 }
@@ -8739,6 +9061,8 @@ static void dir_owner_tick(double t) {   // (v9.5a's dir_own_tick is the hand-ov
     if (dir_ownq.size() > 4096) for (auto it = dir_ownq.begin(); it != dir_ownq.end();) { if (t - it->second.t > 3600) it = dir_ownq.erase(it); else ++it; }
 }
 static std::string dir_own_control(const std::vector<std::string> & w) {
+    if (w.size() == 2 && w[1] == "revoke-swarm") return r977s_ctl_revoke();   // v9.8z (round 977; directory-spec 5b.5)
+    if (w.size() == 2 && w[1] == "layout") return r977s_ctl_layout();   // v9.8z (round 977; 5a, DIR-I31)
     if (w.size() == 3 && w[1] == "own") {   // the economy's hook (decision 88): "own" only on two signatures bound to this session (DIR-I26)
         std::string k(32, '\0'); if (!mtid::unhex(w[2], (uint8_t *) &k[0], 32)) return "bad: a key is 64 lower-case hex characters\n";
         auto q = dir_ownq.find(k); char b[120]; snprintf(b, sizeof b, " ms=%.1f len=%zu tries=%d\n", q != dir_ownq.end() && q->second.delay >= 0 ? q->second.delay * 1000.0 : -1.0, q != dir_ownq.end() ? q->second.len : (size_t) 0, q != dir_ownq.end() ? q->second.tries : 0);   // (round 437: tries=)
@@ -9048,11 +9372,50 @@ static std::string dir_speeds_status() {   // `dir status`'s DIRSPEEDS line (and
     char b[200]; snprintf(b, sizeof b, "DIRSPEEDS file=%s lines=%zu used=%zu bad=%d old=%zu%s\n", dir_speeds_file ? "yes" : "no", dir_speeds.size(), used, dir_speeds_bad, old, ad.c_str()); return b;
 }
 static double dir_short_one_s() { static const char * e = getenv("MTL_TEST") ? getenv("MTD_TEST_SHORT_ONE_S") : nullptr; return e ? std::max(0.0, std::min(30.0, atof(e))) : 2.5; }   // v9.8u (directory-spec 5a.27, open item G.53): 2.5 s, dir-emu v50's measured value; a test switch (named) gives another, 0 for off
+// ======== round 977, lane D (directory-spec 5c.19, DIR-I109 to DIR-I111 and DIR-I113; open items G.27 (cb), (ce) and G.52): a head recovers
+// its sources faster, each part OFF by default behind --dir-recover. With the option absent every head core is made as before
+static bool r977d_rb[4] = { false, false, false, false };   // rb1, rb2, rb3, rb4
+static bool r977d_parse(const std::string & v, bool out[4]) {   // (pure) `all`, `off`, or digits 1-4 with commas; false: not a list
+    bool r[4] = { false, false, false, false };
+    if (v == "all") { for (bool & x : r) x = true; }
+    else if (v != "off") { if (v.empty()) return false; bool digit = false;
+        for (char ch : v) { if (ch == ',') { if (!digit) return false; digit = false; continue; } if (ch < '1' || ch > '4' || digit) return false; r[ch - '1'] = true; digit = true; }
+        if (!digit) return false; }
+    for (int i = 0; i < 4; i++) out[i] = r[i]; return true;
+}
+static void r977d_conf(view::ViewConf & c, const bool rb[4]) { if (rb[0]) c.rb1 = true; if (rb[1]) c.rb2 = true; if (rb[2]) c.rb3 = true; if (rb[3]) c.rb4 = true; }   // (pure) it only turns on
+static bool r977d_any() { return r977d_rb[0] || r977d_rb[1] || r977d_rb[2] || r977d_rb[3]; }
+static bool r977d_arg(const std::string & a, const std::function<std::string()> & next) {   // true: the option was this lane's and is taken
+    if (a != "--dir-recover") return false;
+    const std::string v = next();
+    if (!r977d_parse(v, r977d_rb)) { fprintf(stderr, "--dir-recover LIST (the parts of directory-spec 5c.19 turned on: 1,2,3,4 with commas, or all, or off)\n"); exit(2); }
+    return true;
+}
+static bool r977d_selftest(std::string & why) {   // pure: no socket, no file, no wait
+    auto bad = [&](const char * w) { why = w; return false; };
+    bool r[4] = { true, true, true, true };
+    if (!r977d_parse("off", r) || r[0] || r[1] || r[2] || r[3]) return bad("--dir-recover off does not turn every part off");
+    if (!r977d_parse("1,3", r) || !r[0] || r[1] || !r[2] || r[3]) return bad("--dir-recover 1,3 not read as parts 1 and 3");
+    if (!r977d_parse("all", r) || !r[0] || !r[1] || !r[2] || !r[3]) return bad("--dir-recover all not read as parts 1 to 4");
+    if (!r977d_parse("4", r) || r[0] || r[1] || r[2] || !r[3]) return bad("--dir-recover 4 not read as part 4 alone");
+    for (const char * x : { "", "5", "1,", ",1", "12", "1,,2", "on", "0" }) { bool q[4] = { false, false, false, false }; if (r977d_parse(x, q)) return bad("--dir-recover took a list it must refuse"); }
+    { view::ViewConf d, c; const bool none[4] = { false, false, false, false }; r977d_conf(c, none);
+      if (d.rb1 || d.rb2 || d.rb3 || d.rb4 || !d.hear_run) return bad("5c.19: a part is on by default in mt-view.h");
+      if (c.rb1 || c.rb2 || c.rb3 || c.rb4 || c.hear_run != d.hear_run || c.keep_s != d.keep_s || c.miss_s != d.miss_s || c.silent_s != d.silent_s) return bad("5c.19: with the option absent a head's ViewConf is not the header's own");
+      const bool two[4] = { false, true, false, true }; r977d_conf(c, two); if (c.rb1 || !c.rb2 || c.rb3 || !c.rb4) return bad("5c.19: the parts named are not the parts set"); }
+    std::string w;
+    if (!view::recover_selftest(w)) { static std::string keep; keep = "RB (5c.19 B1-B3): " + w; why = keep; return false; }   // (J): with the parts off the Observer's record is the one without 5c.19
+    if (!view::rb4_selftest(w)) { static std::string keep; keep = "RB (5c.19 B4): " + w; why = keep; return false; }
+    return true;
+}
 static void dir_node_make(DirBlk & b, const std::string & key) {   // v9.5g: a block's core under a key (made again when the block becomes held, or at a new day)
     const std::string & blk20 = b.blk20;
     dir::NodeConf c; c.key = key; c.block = b.label; c.member = false;
+    if (r977d_any()) { r977d_conf(c.vw, r977d_rb); static bool said = false; if (!said) { said = true; printf("DIR: a head's sources recovered by directory-spec 5c.19's parts%s%s%s%s (--dir-recover; off by default)\n", r977d_rb[0] ? " 1" : "", r977d_rb[1] ? " 2" : "", r977d_rb[2] ? " 3" : "", r977d_rb[3] ? " 4" : ""); } }   // round 977, lane D
+    c.sp.revoke_swarm = dir_rev_swarm;   // v9.8z (round 977; directory-spec 5b.5): kind 6 only with --dir-revoke-swarm (false: mt-spread.h's old statements alone)
     c.sw.short_one_s = dir_short_one_s();   // v9.8u (5a.27): one ticket holder short: DEAD at 2.5 s (v9.8t and older: 0, off)
     { static const char * ac = getenv("MTL_TEST") ? getenv("MTD_TEST_ANSWER_CAP_S") : nullptr; if (ac) c.sw.answer_cap_s = std::max(0.0, std::min(3.0, atof(ac))); }   // round 438: a test switch (named, 5a.17's real-process measure)
+    c.meet6 = r977v_meet6_on;   // round 977 (5.1e): false without --dir-meet6
     c.dialback = true; c.relay_offer = relay_offer_kbit > 0; { static const double v = getenv("MTD_TEST_DIALBACK_S") ? atof(getenv("MTD_TEST_DIALBACK_S")) : 0.0; if (v > 0) c.db.test_period(v); }   // v9.5i (13); a test switch (named): the dial-back's period (its validity and the voters' limits in proportion)
     if (dir_quiet) { swarm::quiet_conf(c.sw); view::quiet_conf(c.vw); c.no_announce = true;   /* v9.8y (round 974; DQ-I3): not through its dial-back's verdict either */ }   // v9.8w (round 969; directory-spec 13.8, DQ-I1 to DQ-I3): a view of 2, its own periods ten times longer, no observer served
     c.reachable = rs_state == RS_PROVED && !dir_quiet; c.region = dir_region(); c.net = mapped_ok ? dc_net_of(mapped_a) : std::string("?");
@@ -9064,7 +9427,7 @@ static void dir_node_make(DirBlk & b, const std::string & key) {   // v9.5g: a b
     b.n->run_of = [](const dir::Card & x) { mtcard::Card c; if (!x.wire.empty() && mtcard::parse(x.wire, c).empty() && mtcard::fld(c, mtcard::F_BLOCK).size() >= 20) return mtcard::fld(c, mtcard::F_BLOCK).substr(0, 20);
         return "b" + std::to_string(x.block) + "+" + std::to_string(x.span); };   // v9.7w (3a.5b): a card's run by its field 6 (a run seen by several unit cores is one entry)
     b.n->set_key_cap(&dir_kcap, (int) lab);   // v9.7w (3a.5b): counted under its label
-    b.n->addr_info = [](const std::string & a, std::string & ip, std::string & net) { sockaddr_in x{}; if (!parse_numeric(a, x)) return false; char s[32]; inet_ntop(AF_INET, (const void *) &x.sin_addr, s, sizeof s); ip = s; net = dc_net_of(x); return true; };
+    b.n->addr_info = [](const std::string & a, std::string & ip, std::string & net) { sockaddr_in x{}; if (!parse_numeric(a, x)) return false; if (r977v_meet6_on && r977v_addr_info6(x, ip, net)) return true;   /* round 977 (5.1e): an IPv6 address counts by its /64 */ char s[32]; inet_ntop(AF_INET, (const void *) &x.sin_addr, s, sizeof s); ip = s; net = dc_net_of(x); return true; };
     // v9.5c (directory-spec 5a): the membership's hooks: the device key's signatures, keys as they are, the link's networks, paths and round trips
     b.n->sign = [](const std::string & m) { return dir_sign(m); }; b.n->verify = [](const std::string & k, const std::string & m, const std::string & s) { return dir_verify(k, m, s); };
     b.n->kw = [](const std::string & k) { std::string w = k; w.resize(32, '\0'); return w; }; b.n->ku = [](const std::string & w) { return w; };
@@ -9083,7 +9446,8 @@ static void dir_node_make(DirBlk & b, const std::string & key) {   // v9.5g: a b
     b.n->door_port = []() { static const int tp = getenv("MTD_TEST_DIALBACK_PORT") ? atoi(getenv("MTD_TEST_DIALBACK_PORT")) : 0; if (tp > 0 && tp < 65536) return (uint16_t) tp;   // a test switch (named): DB4's request naming another port
         return (uint16_t) (mapped_ok ? ntohs(mapped_a.sin_port) : 0); };
     b.n->addr_stranger = [](const std::string & a) { sockaddr_in x{}; return parse_numeric(a, x) && rm_stranger(x, now()); };
-    b.n->contacted_ip = [](const std::string & ip) { if (ip.size() != 5 || ip[0] != 4) return false; sockaddr_in x{}; x.sin_family = AF_INET; memcpy(&x.sin_addr, ip.data() + 1, 4); return !rm_stranger(x, now()); };
+    r977v_core_wire(b);   // round 977 (13.6b): the tap of the IPv6 door's DialBack (nothing without --dir-dialback6)
+    b.n->contacted_ip = [](const std::string & ip) { if (r977v_db6_on && ip.size() == 17 && ip[0] == 6) return r977v_contacted6((const uint8_t *) ip.data() + 1);   /* round 977 (13.6b) */ if (ip.size() != 5 || ip[0] != 4) return false; sockaddr_in x{}; x.sin_family = AF_INET; memcpy(&x.sin_addr, ip.data() + 1, 4); return !rm_stranger(x, now()); };
     b.n->path_of = [](const std::string & k) { return dir_path_val(dir_sess_of(k), now()); };   // v9.6b (link-path-spec 24, LP-R1)
     b.n->rtt_of = [](const std::string & k) { Session * s = dir_sess_of(k); return s ? s->srtt : 0.0; };
     b.n->up_of = [](const std::string & k) { Session * s = dir_sess_of(k); return s && s->up && dc_dgram_ok(*s, 1); };   // v9.5s (directory-spec 5a.5): a goodbye goes only where a session is up
@@ -9091,6 +9455,8 @@ static void dir_node_make(DirBlk & b, const std::string & key) {   // v9.5g: a b
     // v9.5d (directory-spec 5b): the spread's: a card's key and sequence (read only: a GOSSIP's id is checked against them), a new item to the evidence folder
     b.n->card_kseq = [](const std::string & w, std::string & k, uint64_t & s) { mtcard::Card c; if (!mtcard::parse(w, c).empty()) return false; k = mtcard::fld(c, mtcard::F_KEY); s = mtcard::get(mtcard::fld(c, mtcard::F_SEQ), 0, 8); return true; };
     b.n->item_new = [](double, uint8_t kind, const std::string & r) { dir_ev_write(kind, r); };
+    if (dir_rev_swarm) { b.n->revoke_ok = [](const std::string & w, const std::string & card, std::string & dev, uint64_t & fr) { return dir_rev_swarm_ok(w, card, dev, fr); };   // v9.8z (round 977; 5b.5, DIR-I131)
+        b.n->revoke_new = [](double, const std::string & w) { dir_rev_swarm_new(w); }; }
     b.n->item_ok = [](uint8_t k, const std::string & w) { return k == spread::K_HEAD && dir_head_item_ok(w); };   // v9.5p (4d, UT-I11): a head only with the release's signature
     b.n->observer_ok = [](const std::string &) { size_t n = 0; for (auto & kv : dir_blks) n += kv.second.n->observers_n(); return n < 24; };   // v9.5e (5c, G.5 (e)): 24 observers a device (6 a swarm: the core's)
     tlog("DIR: the directory's core for %s.. %u-%u (frames' swarm id %s, region %d)\n", hex_of((const uint8_t *) blk20.data(), 4).c_str(), (unsigned) mtcard::get(blk20, 16, 2), (unsigned) mtcard::get(blk20, 18, 2), hex_of((const uint8_t *) b.sid.data(), 8).c_str(), c.region); fflush(stdout);
@@ -9265,7 +9631,8 @@ static void dir_raw_send(DirBlk & b, const std::string & addr, const std::string
 static void dir_core_drain(DirBlk & b) {
     for (auto & m : b.n->outbox()) {
         if (m.raw) { dir_raw_send(b, m.to_key, m.bytes); continue; }
-        if (m.to_key == dir::DHT_KEY) { if (dir_meet_q.size() < 256) { DirMeetReq q; q.blk20 = b.blk20; q.req = m.bytes; q.t = now(); dir_meet_q.push_back(q); } else dir_n_meet_drop++; continue; }
+        if (m.to_key == dir::DHT_KEY) { r977v_meet6_req(b.blk20, m.bytes, false); if (!m.bytes.empty() && m.bytes[0] == 'A') continue;   /* round 977 (5.1e): 'G' also on the IPv6 DHT; 'A' there alone (a core sends none without --dir-meet6) */
+            if (dir_meet_q.size() < 256) { DirMeetReq q; q.blk20 = b.blk20; q.req = m.bytes; q.t = now(); dir_meet_q.push_back(q); } else dir_n_meet_drop++; continue; }
         dir_dg_send(b, m.to_key, m.bytes);
     }
     for (auto & e : b.n->events()) {
@@ -9286,15 +9653,15 @@ static void dir_core_own(const std::string & pub, std::vector<std::string> & cor
         return;
     }
     mtcard::Card c; if (!mtcard::parse(pub, c).empty() || !mtcard::has(c, mtcard::F_BLOCK) || mtcard::fld(c, mtcard::F_BLOCK).size() < 20) return;
-    const std::string f6 = mtcard::fld(c, mtcard::F_BLOCK).substr(0, 20); std::string why; const std::vector<std::string> want = units::cores_of(dir_units, f6, true, why);
-    const char * what = want.empty() ? "run_big" : nullptr;
+    const std::string f6 = mtcard::fld(c, mtcard::F_BLOCK).substr(0, 20); std::string why; const std::vector<std::string> want = r977s_cores_in(dir_units, dir_layout_strict, f6, why);   // v9.8z (round 977; DIR-I31): units::cores_of without --dir-layout-strict
+    const char * what = want.empty() ? (dir_layout_strict && r977s_off_layout_in(dir_units, f6) ? "off_layout" : "run_big") : nullptr;
     if (!what && dir_units.count(f6.substr(0, 16))) {   // (a model with a template only: without one, v9.5o's way)
         size_t held = 0; for (auto & kv : dir_blks) if (kv.second.held && std::find(cores.begin(), cores.end(), kv.first) == cores.end()) held++;
         for (auto & k : want) { auto bt = dir_blks.find(k); if (bt != dir_blks.end() && bt->second.held && std::find(cores.begin(), cores.end(), k) == cores.end()) { what = "overlap"; why = "a unit of it is held by another run (never one unit twice)"; break; } }
         if (!what && held + want.size() > 64) { what = "cores_full"; why = "64 held cores in all (8 runs of 8)"; } }
     if (!what && cores.empty() && dir_runs_other(dir_owns, cores) >= dir::K_MAX) { what = "key_cap"; why = "this device holds 8 blocks (runs) already, at most 8 a key at once (directory-spec 3a.5b)"; }   // v9.7w (DIR-I87): a 9th run to no swarm
     if (what) {
-        if (said != what) { said = what; if (!strcmp(what, "run_big")) dir_n_run_big++; else if (!strcmp(what, "overlap")) dir_n_overlap++; else if (!strcmp(what, "key_cap")) dir_n_key_cap++; else dir_n_cores_full++;
+        if (said != what) { said = what; if (!strcmp(what, "run_big")) dir_n_run_big++; else if (!strcmp(what, "overlap")) dir_n_overlap++; else if (!strcmp(what, "key_cap")) dir_n_key_cap++; else if (!strcmp(what, "off_layout")) dir_n_off_layout++; /* v9.8z (round 977) */ else dir_n_cores_full++;
             tlog("DIR: the published card of %u-%u is handed to no swarm (%s): %s (directory-spec 14.3)\n", (unsigned) mtcard::get(f6, 16, 2), (unsigned) mtcard::get(f6, 18, 2), what, why.c_str()); fflush(stdout); }
         for (auto & k : cores) dir_core_gone(k); cores.clear(); return; }
     for (auto & k : cores) if (std::find(want.begin(), want.end(), k) == want.end()) dir_core_gone(k);   // the units it holds no more (units-spec 5)
@@ -9375,7 +9742,7 @@ static uint64_t pv_old_n = 0, pv_who_friends = 0, pv_who_others = 0;
 static std::string pv_card_for(const std::string & blk20) {   // the published card whose run's cores hold that block (14.3), "" none
     for (auto & kv : dir_owns) { const DirOwn & o = kv.second; if (o.pub.empty()) continue;
         mtcard::Card c; if (!mtcard::parse(o.pub, c).empty() || mtcard::fld(c, mtcard::F_BLOCK).size() < 20) continue;
-        std::string why; const std::vector<std::string> cs = units::cores_of(dir_units, mtcard::fld(c, mtcard::F_BLOCK).substr(0, 20), true, why);
+        std::string why; const std::vector<std::string> cs = r977s_cores_in(dir_units, dir_layout_strict, mtcard::fld(c, mtcard::F_BLOCK).substr(0, 20), why);   // v9.8z (round 977; DIR-I31)
         if (std::find(cs.begin(), cs.end(), blk20) != cs.end()) return o.pub; }
     return std::string();
 }
@@ -9661,7 +10028,7 @@ static bool wk_own_sess(Session & s, std::string & key) { auto m = fr_marks.find
 static void wk_rules_write() {
     int an = -1; const std::string raw = dc_read(wk_dir + "/active.txt", WK_ACTIVE_MAX + 1); const std::string act = wk_active_lines(raw, an); wk_active_n = raw.empty() ? 0 : an;
     if (!raw.empty() && an < 0 && !wk_active_said) { wk_active_said = true; tlog("PAY: active.txt in the work folder is not of the form `active MODEL A0 A1 ...`: no active line is written, and the block layer counts no slice (directory-spec 3b.13)\n"); fflush(stdout); }
-    const std::string text = wk_rules_text(pay_rules.net, wk_tkeys, wk_intake(), dir_key_ok ? wk_xkey_pub(dir_key.sk) : std::string(), act); if (text == wk_rules_last && wk_folder_ok) return;
+    const std::string text = wk_rules_text(pay_rules.net, wk_tkeys, wk_intake(), dir_key_ok ? wk_xkey_pub(dir_key.sk) : std::string(), r977p_active(act) /* v9.8z (round 977; 3b.13b): active.txt's lines without --pay-answers9 or a held record */); if (text == wk_rules_last && wk_folder_ok) return;
     dir_mkdir(wk_dir); wk_folder_ok = dir_write(wk_dir + "/rules.txt", text, false);
     if (wk_folder_ok) wk_rules_last = text; else if (!wk_folder_said) { wk_folder_said = true; tlog("PAY: the work folder cannot be written: nothing is counted there, the node goes on (directory-spec 3b.13, WK-I2)\n"); fflush(stdout); }
 }
@@ -9794,7 +10161,7 @@ static void wk_ep_finish(uint32_t e, WkEp & p) {
 }
 static void wk_bundle_tick(double t, uint64_t un, uint32_t today) {
     if (wk_busy || pay_ops.size() >= 16 || wk_payee.size() != 32 || !dir_key_ok) return; const std::string f13 = wk_f13(); if (f13.size() != dnecon::F13_B) return;
-    const size_t cap = pay_direct ? (size_t) dnecon::BUNDLE_MAX_B : PAY_SEALED_MAX - WK_SEAL_B;   // a forwarder carries 1,024 sealed bytes: 976 plain
+    const size_t cap = pay_direct ? (size_t) dnecon::BUNDLE_MAX_B : r977p_plain_cap(t);   /* v9.8z (round 977; 3b.13b): PAY_SEALED_MAX - WK_SEAL_B without --pay-fwd-large */   // a forwarder carries 1,024 sealed bytes: 976 plain
     for (auto & kv : wk_eps) { const uint32_t e = kv.first; WkEp & p = kv.second;
         if (e >= today || today - e > dnecon::LATE_EPOCHS || p.late || t < p.next || un < wk_from(dir_key.sk, e)) continue;
         if (p.intake.size() != 32 || (pay_direct ? p.intake != pay_direct_key : pay_signer_of(p.intake).empty())) continue;   // sealed to an intake this node no longer knows: kept, not sent
@@ -9833,7 +10200,7 @@ static bool wk_op_answer(const PayOp & op, const std::string & bytes, double t) 
         WkTreq & q = wk_treq; if (q.st != 2 || q.full != op.stmt) { wk_busy = 0; return true; }   // dropped since: nothing to take
         const uint16_t n = (uint16_t) dnecon::get(q.full, 197, 2); const uint64_t limit = dnecon::get(q.full, 199, 8);
         std::string rsk = wk_reply_sk(dir_key.sk, q.time, n, limit); const bool opened = dnecon::seal_open(rsk, bytes, m).empty(); crypto_wipe(&rsk[0], 32); if (!opened) return false;
-        if (m.compare(0, 5, "DNNK1") == 0) { int code = 0; if (dnecon::back_check7(m, pay_rules.net, signer, op.sealed, k).empty() && !k.taken && k.kind == dnecon::NK_TREQ) code = k.code; else code = wk_nack_code(m, pay_rules.net, signer, op.sealed, dnecon::NK_TREQ);
+        if (m.compare(0, 5, "DNNK1") == 0) { int code = 0; if ((r977p_a9 ? dnecon::back_check9(m, pay_rules.net, signer, op.sealed, k) : dnecon::back_check7(m, pay_rules.net, signer, op.sealed, k)).empty() && !k.taken && k.kind == dnecon::NK_TREQ) code = k.code; else code = wk_nack_code(m, pay_rules.net, signer, op.sealed, dnecon::NK_TREQ);
             if (!code) return false; wk_busy = 0; wk_treq_refused(code, t); return true; }
         std::vector<std::string> v; bool checked = false; if (!wk_tickets_take(m, pay_rules.net, wk_tkeys, odv_self(), n, limit, v, checked)) return false;
         for (auto & x : v) { if (wk_tickets.size() >= WK_TICKETS_MAX) break; WkTk tk; tk.b = x; tk.checked = checked; if (!dnecon::pticket_read(x, tk.t).empty()) continue; bool dup = false; for (auto & y : wk_tickets) if (y.t.id == tk.t.id) dup = true; if (!dup) wk_tickets.push_back(tk); }
@@ -9841,7 +10208,7 @@ static bool wk_op_answer(const PayOp & op, const std::string & bytes, double t) 
         tlog("PAY: %zu ticket(s) taken from the ledger%s (directory-spec 3b.13)\n", v.size(), checked ? "" : ", kept by their form until their epoch's key is held"); fflush(stdout); return true;
     }
     if (op.eph_sk.size() != 32 || !dnecon::seal_open(op.eph_sk, bytes, m).empty()) return false; int code = -1;
-    if (dnecon::back_check7(m, pay_rules.net, signer, op.sealed, k).empty()) { if (k.taken) code = 0; else if (k.kind == dnecon::NK_BUNDLE) code = k.code; } else { const int c = wk_nack_code(m, pay_rules.net, signer, op.sealed, dnecon::NK_BUNDLE); if (c) code = c; }
+    if ((r977p_a9 ? dnecon::back_check9(m, pay_rules.net, signer, op.sealed, k) /* v9.8z (round 977; 3b.13b) */ : dnecon::back_check7(m, pay_rules.net, signer, op.sealed, k)).empty()) { if (k.taken) code = 0; else if (k.kind == dnecon::NK_BUNDLE) code = k.code; } else { const int c = wk_nack_code(m, pay_rules.net, signer, op.sealed, dnecon::NK_BUNDLE); if (c) code = c; }
     if (code < 0) return false;   // WK-I6: only an answer that opens with this try's secret, names this try's bytes and is signed by that intake's signer
     const WkOut out = wk_out; wk_out = WkOut(); wk_busy = 0; wk_bundle_done(out, code, k.taken ? k.accepted : 0, m, t); return true;
 }
@@ -9867,8 +10234,8 @@ static void wk_old_move(uint32_t today) {
             if (std::filesystem::exists(to, e3)) { if (wk_old_said.size() < 4096 && wk_old_said.insert(to).second) wk_n_oldkept++; continue; }
             std::filesystem::rename(dir + "/" + nm, to, e3); if (!e3) { wk_n_moved++; moved++; } } }
 }
-// v9.8y (round 974; 3b.13a, WK-I10): denied.txt written whole beside itself and renamed, only when its text changed. NO CALLER YET: no
-// answer of the ledger carries the list (a META's root of it is zeros); the round that brings the list adds one call
+// v9.8y (round 974; 3b.13a, WK-I10): denied.txt written whole beside itself and renamed, only when its text changed. Its one caller
+// is round 977's r977p_answer (3b.13b), behind --pay-answers9: without that option nothing calls it, as v9.8y
 static bool wk_denied_write(const std::vector<std::string> & ids) {
     const std::string text = wk_denied_text(ids); if (text.empty()) return false; if (text == wk_denied_last) return true;
     if (!dir_write(wk_dir + "/denied.txt", text, false)) return false; wk_denied_last = text; return true;
@@ -9884,7 +10251,7 @@ static void wk_tick(double t) {
     if (!wk_on) return; static double t_last = -1e18; if (t - t_last < 1.0) return; t_last = t;
     const uint64_t un = pay_now(); const uint32_t today = (uint32_t) (un / 86400); wk_owner_watch();
     if (t - wk_t_look >= WK_LOOK_S) { wk_t_look = t; const bool old = t - wk_t_old >= WK_LOOK_OLD_S; if (old) wk_t_old = t; wk_look(today, old); if (old) wk_old_move(today);   /* v9.8y (round 974; 3b.13a) */ wk_rules_write(); wk_stock_look(today); }
-    wk_treq_tick(t, un); wk_bundle_tick(t, un, today);
+    wk_treq_tick(t, un); wk_bundle_tick(t, un, today); r977p_tick(t, un, today);   /* v9.8z (round 977; 3b.13b) */
 }
 static std::string wk_control(const std::vector<std::string> & w) {   // `dir pay work`, `dir pay counts` (the program's token)
     if (!wk_on) return "err pay work: not on\n"; const uint64_t un = pay_now(); const uint32_t today = (uint32_t) (un / 86400);
@@ -9901,10 +10268,11 @@ static std::string wk_control(const std::vector<std::string> & w) {   // `dir pa
         + " active=" + std::to_string(wk_active_n) + " tickets=" + pay_u(wk_tickets.size()) + " stock=" + std::to_string(wk_stock) + " shown=" + pay_u(wk_n_shown) + " unchecked=" + pay_u(unchecked) + " limit=" + (wk_limit ? pay_u(wk_limit) : std::string("-")) + " want=" + std::to_string(want)
         + " treq=" + (q.st == 1 ? "signing" : q.st == 2 ? "waiting" : q.st == 3 ? "refused" : "none") + " code=" + std::to_string(q.st == 3 ? q.code : 0) + " epochs=" + pay_u(wk_eps.size()) + " counts=" + pay_u(counts) + " waiting=" + pay_u(wait) + " sent=" + pay_u(wk_n_sent)
         + " accepted=" + pay_u(acc) + " refused=" + pay_u(ref) + " items=" + pay_u(items) + " items-large=" + pay_u(wk_n_large) + " bundles=" + pay_u(wk_n_bundles) + " signed=" + pay_u(wk_n_signed)
-        + " not-home=" + pay_u(wk_n_nothome) + " moved=" + pay_u(wk_n_moved) + " old-kept=" + pay_u(wk_n_oldkept) + "\nok\n";   /* v9.8y (round 974; 3b.13a) */
+        + " not-home=" + pay_u(wk_n_nothome) + " moved=" + pay_u(wk_n_moved) + " old-kept=" + pay_u(wk_n_oldkept) + r977p_work_words() /* v9.8z (round 977; 3b.13b): empty without its options */ + "\nok\n";   /* v9.8y (round 974; 3b.13a) */
 }
 // at the start: nothing here stops the node (WK-I2)
 static void wk_load() {
+    r977p_start();   // v9.8z (round 977; 3b.13b): its options' needs said; nothing without them
     if (wk_dir.empty() && wk_tk_arg.empty()) return;
     if (wk_dir.empty()) { tlog("PAY: --pay-tickets without --pay-work DIR: earning is off, the node goes on (directory-spec 3b.13)\n"); fflush(stdout); return; }
     if (!pay_on || dir_d.empty() || !dir_key_ok) { tlog("PAY: --pay-work needs --pay-signers FILE that checks, --dir and a device key: earning is off, the node goes on (directory-spec 3b.13, WK-I2)\n"); fflush(stdout); return; }
@@ -9919,6 +10287,7 @@ static void wk_load() {
     }
     { const std::string s = dc_read(wk_base() + "/signed", 1u << 20); size_t o = 0; const uint32_t ep = (uint32_t) (pay_now() / 86400); wk_signed_epoch = ep;
       while (o < s.size()) { size_t nl = s.find('\n', o); if (nl == std::string::npos) nl = s.size(); const std::vector<std::string> w = pay_words(s.substr(o, nl - o)); o = nl + 1; uint64_t e = 0; std::string d, h; if (w.size() == 3 && pay_num(w[0], e) && e == ep && dnecon::unhex(w[1], d) && d.size() == 32 && dnecon::unhex(w[2], h) && h.size() == 32) wk_signed[d].insert(h); } }
+    r977p_load();   // v9.8z (round 977; 3b.13b): the kept parameters, the limit
     wk_rules_write();
     tlog("PAY: earning is on: the work folder is %s; %zu ticket key(s) held, %zu ticket(s) in the stock%s (directory-spec 3b.13)\n", wk_folder_ok ? "written" : "NOT writable", wk_tkeys.size(), wk_tickets.size(), wk_limit ? "" : "; no --pay-tickets: this computer asks for none"); fflush(stdout);
 }
@@ -10018,7 +10387,273 @@ static bool wk_selftest(std::string & why) {
       const std::string ow = O.pub(); if (pay_floor_read(pay_floor_line(ow, 7), ow) != 7 || pay_floor_read(pay_floor_line(ow, 7), O2.pub()) != 0 || pay_floor_read(pay_floor_line(ow, 1), ow) != 0 || pay_floor_read("", ow) != 0 || pay_floor_read("zz 7\n", ow) != 0) return bad("the floor's line: read back for its owner alone, never below 2"); }
     return true;
 }
+
+// ======== v9.8z (round 977, lane P; directory-spec 3b.13b; economy-protocol-spec 20; block-layer-spec 8l.7, 8l.10, 8l.12): the node's use
+// of the ledger's answers of its round L9, a failed exam's evidence carried, the larger carriage's step (A). Each behind its own
+// option, OFF by default (WK-I11). No value of the economy is decided here (WK-I3, WK-I12); nothing here ends the node (WK-I2); the
+// node removes no file (WK-I7). `penalty_keeps_out` still changes nothing a node does (WK-I8).
+static const double R977P_LARGE_BACK_S = 3600, R977P_EV_ALL_S = 21600;
+static const size_t R977P_EV_FIXED = 12, R977P_EV_MAX = 256, R977P_EV_LEN_MAX = 65535;
+
+// ---- pure parts
+// the limit a request for tickets asks: the option's without a held record or without the option's own stock; the record's when one
+// is held (0: tickets are off at the ledger); a record above the node's bound is not believed for it
+static uint64_t r977p_limit_of(uint64_t opt, bool have, uint64_t rec) { if (!opt || !have || rec > WK_LIMIT_MAX) return opt; return rec; }
+// rules.txt's active lines: the held record's when it names a model and reads by the block layer's form; else active.txt's
+static std::string r977p_active_of(bool on, bool have, const dnecon::LParams & p, const std::string & file_lines) {
+    if (!on || !have || p.active.empty()) return file_lines; int n = -1; const std::string s = wk_active_lines(dnecon::lparams_lines(p), n); return n > 0 ? s : file_lines;
+}
+static size_t r977p_sealed_max_of(bool on, bool back) { return on && !back ? R977P_LARGE_MAX : PAY_SEALED_MAX; }
+static size_t r977p_plain_cap_of(bool on, bool back) { return on && !back ? std::min((size_t) dnecon::BUNDLE_MAX_B, R977P_LARGE_MAX - WK_SEAL_B) : PAY_SEALED_MAX - WK_SEAL_B; }
+// D\pay\work\params: one line, `EPOCH HEX` (the record's bytes); read: checked again against the set and its own epoch
+static std::string r977p_par_line(uint32_t epoch, const std::string & bytes) { return bytes.empty() ? std::string() : pay_u(epoch) + " " + dir_hexs(bytes) + "\n"; }
+static bool r977p_par_read(const std::string & text, const dnecon::Net & net, const dnecon::SignerSet & set, dnecon::LParams & out, std::string & bytes) {
+    const std::vector<std::string> w = pay_words(text); uint64_t e = 0; std::string b; if (w.size() != 2 || !pay_num(w[0], e) || e > 0xffffffffull || !dnecon::unhex(w[1], b)) return false;
+    if (!dnecon::lparams_check(b, net, set, (uint32_t) e, out).empty()) return false; bytes = b; return true;
+}
+static std::vector<std::string> r977p_denied_ids(const dnecon::DeniedList & l) { std::vector<std::string> v; for (auto & x : l) v.push_back(x.first); return v; }
+// the evidence file (3b.13b): "DNXV1" | epoch (u32) | form (u8: 0) | len (u16) | the record (a DNEX4) | BLAKE2b-256 of every byte before.
+// Its name: 32 hex, the first 16 bytes of SHA-256 of the record (the ledger names evidence by the record's SHA-256)
+static std::string r977p_ev_id(const std::string & rec) { return dir_hexs(sha256(rec).substr(0, 16)); }
+static std::string r977p_ev_make(uint32_t epoch, const std::string & rec) { std::string b = "DNXV1"; dnecon::put(b, epoch, 4); b.push_back('\0'); dnecon::put(b, rec.size(), 2); b += rec; return b + dnecon::blake(b); }
+static bool r977p_ev_read(const std::string & b, uint32_t epoch, const std::string & name_hex, std::string & rec) {   // WK-I14: the wrapper alone; the record is not judged
+    if (b.size() < R977P_EV_FIXED + 5 + 32 || b.size() > R977P_EV_FIXED + R977P_EV_LEN_MAX + 32 || b.compare(0, 5, "DNXV1") != 0 || dnecon::blake(b.substr(0, b.size() - 32)) != b.substr(b.size() - 32)) return false;
+    const size_t ln = (size_t) dnecon::get(b, 10, 2); if ((uint32_t) dnecon::get(b, 5, 4) != epoch || (uint8_t) b[9] != 0 || ln < 5 || b.size() != R977P_EV_FIXED + ln + 32) return false;
+    const std::string r = b.substr(R977P_EV_FIXED, ln); if (r.compare(0, 5, "DNEX4") != 0 || r977p_ev_id(r) != name_hex) return false; rec = r; return true;
+}
+// an answer that checked: 1 answered (taken, or seen already), 2 refused for good (1 not a record of this network, 4 its time is outside
+// what is kept), 3 the ledger takes no evidence (every record waits), 4 again later (3 the day is full, and a number this build does not know)
+static int r977p_ev_fate(bool taken, uint8_t kind, uint8_t code) { if (taken) return 1; if (kind != dnecon::NK_EXEV) return 4; return code == 1 || code == 4 ? 2 : code == 2 ? 3 : 4; }
+static std::string r977p_work_words_of(bool a9, bool fl, bool root2, bool par, uint32_t par_epoch, int denied, uint64_t denied_own, bool back, uint64_t fl_out, uint64_t fl_in, uint64_t fl_whole) {
+    std::string s; if (a9) s += " answers9=1 root2=" + std::string(root2 ? "1" : "0") + " params=" + (par ? pay_u(par_epoch) : std::string("-")) + " denied=" + (denied == -2 ? std::string("unknown") : denied < 0 ? std::string("-") : std::to_string(denied)) + " denied-own=" + pay_u(denied_own);
+    if (fl) s += " fwd-large=1 large-back=" + std::string(back ? "1" : "0") + " large-out=" + pay_u(fl_out) + " large-in=" + pay_u(fl_in) + " large-whole=" + pay_u(fl_whole);
+    return s;
+}
+
+// ---- the state
+static dnecon::PayA9 r977p_y; static std::string r977p_y_par; static bool r977p_y_set = false;   // the answer being judged: parts 14 to 16 as they checked, part 14's bytes
+static bool r977p_par_have = false, r977p_limit_read = false, r977p_limit_said = false, r977p_root2 = false, r977p_seven = false; static dnecon::LParams r977p_par; static std::string r977p_par_bytes, r977p_par_kept = "\x01";
+static uint64_t r977p_limit_opt = 0, r977p_n_denied_own = 0; static int r977p_denied_n = -1; static uint32_t r977p_denied_said = 0;
+static double r977p_large_until = -1e18; static bool r977p_large_said = false;
+struct R977Ev { std::string rec; int st = 0; };   // st: 0 waiting, 1 answered, 2 refused
+struct R977EvEp { std::map<std::string, R977Ev> items; std::map<std::string, int> fate; double next = 0, gap = 60, hold = 3600; bool said = false; };
+static std::map<uint32_t, R977EvEp> r977p_eps; static double r977p_ev_t_look = -1e18, r977p_ev_t_old = -1e18, r977p_ev_all = -1e18; static uint32_t r977p_out_e = 0; static std::string r977p_out_nm;
+static uint64_t r977p_n_ev_sent = 0, r977p_n_ev_moved = 0;
+
+// ---- --pay-answers9
+static std::string r977p_paya9(const std::string & m, const std::string & nonce, dnecon::PayA & a, const dnecon::HistAnchor * anp) {
+    r977p_y = dnecon::PayA9(); r977p_y_par.clear(); r977p_y_set = false;
+    const std::string e = dnecon::paya_check9(m, nonce, pay_rules.net, dnecon::set_of(pay_rules), a, r977p_y, anp); if (!e.empty()) return e;
+    if (r977p_y.has_params) { std::map<int, std::string> part; if (dnecon::paya_parts9(m, part).empty()) r977p_y_par = part[dnecon::PAYA_PART_LPARAMS]; }
+    r977p_y_set = true; return e;
+}
+static std::string r977p_active(const std::string & file_lines) { return r977p_active_of(r977p_a9, r977p_par_have, r977p_par, file_lines); }
+static void r977p_limit_apply() {
+    if (!r977p_limit_read) { r977p_limit_opt = wk_limit; r977p_limit_read = true; }
+    const uint64_t nl = r977p_limit_of(r977p_limit_opt, r977p_a9 && r977p_par_have, r977p_par.ticket_limit);
+    if (r977p_a9 && r977p_par_have && r977p_limit_opt && r977p_par.ticket_limit > WK_LIMIT_MAX && !r977p_limit_said) { r977p_limit_said = true; tlog("PAY: the ledger's parameters name a ticket limit above this node's bound: --pay-tickets' limit stands (directory-spec 3b.13b)\n"); fflush(stdout); }
+    if (nl == wk_limit) return; wk_limit = nl; r977p_seven = true;
+    if (wk_treq.st == 1 || wk_treq.st == 3) { wk_treq = WkTreq(); wk_treq_save(); }   // a request not yet on its way, or refused, was made with the limit before: made again
+}
+static void r977p_answer(const dnecon::PayA & a, const PaySt & st) {
+    if (!r977p_a9 || !r977p_y_set) return; const dnecon::PayA9 y = r977p_y; const std::string raw = r977p_y_par; r977p_y = dnecon::PayA9(); r977p_y_par.clear(); r977p_y_set = false;
+    r977p_root2 = y.has_root2; if (!wk_on) return;
+    // part 14 (WK-I13): the newest taken answer's record, or none
+    const std::string was = r977p_par_bytes;
+    if (y.has_params && !raw.empty()) { r977p_par = y.params; r977p_par_bytes = raw; r977p_par_have = true; } else { r977p_par = dnecon::LParams(); r977p_par_bytes.clear(); r977p_par_have = false; }
+    { const std::string line = r977p_par_line(r977p_par.epoch, r977p_par_bytes); if (line != r977p_par_kept && dir_write(wk_base() + "/params", line, false)) r977p_par_kept = line; }
+    r977p_limit_apply();
+    if (was != r977p_par_bytes) { pay_ev("params"); tlog("PAY: the ledger's parameters %s (directory-spec 3b.13b; one signer's word, economy-protocol-spec 20.1)\n", r977p_par_have ? "of this answer are held: the active lines and the ticket limit follow them" : "are in no part of this answer: active.txt and --pay-tickets serve"); fflush(stdout); }
+    // part 15 (WK-I10, WK-I12): the list whole, or the file left as it is
+    if (!y.denied_known) { r977p_denied_n = -2; if (r977p_denied_said != st.epoch) { r977p_denied_said = st.epoch; tlog("PAY: the ledger names a denied list this answer does not carry: denied.txt is left as it is (directory-spec 3b.13b)\n"); fflush(stdout); } }
+    else { const std::vector<std::string> ids = r977p_denied_ids(y.denied); const std::string before = wk_denied_last; r977p_denied_n = (int) ids.size();
+        if (wk_denied_write(ids) && wk_denied_last != before) pay_ev("denied", ",\"n\":" + std::to_string(ids.size()));
+        const std::set<std::string> deny(ids.begin(), ids.end()); bool ch = false;
+        for (size_t i = 0; i < wk_tickets.size();) { if (deny.count(wk_tickets[i].t.id)) { wk_tickets.erase(wk_tickets.begin() + (long) i); r977p_n_denied_own++; ch = true; } else i++; }
+        if (ch) wk_tickets_write(); }
+    (void) a; wk_rules_write();
+}
+static std::string r977p_work_words() { return r977p_work_words_of(r977p_a9, r977p_fl, r977p_root2, r977p_par_have, r977p_par.epoch, r977p_denied_n, r977p_n_denied_own, now() < r977p_large_until, r977p_n_fl_out, r977p_n_fl_in, r977p_n_fl_whole); }
+
+// ---- --pay-fwd-large, the asking side
+static size_t r977p_sealed_max(double t) { return r977p_sealed_max_of(r977p_fl, t < r977p_large_until); }
+static size_t r977p_plain_cap(double t) { return r977p_plain_cap_of(r977p_fl, t < r977p_large_until); }
+static void r977p_x_failed(bool direct, bool tried, size_t sealed_b, double t) {   // every partner failed a large input: 0x71's bound for an hour, then the large form again
+    if (!r977p_fl || direct || !tried || sealed_b <= PAY_SEALED_MAX) return; r977p_large_until = t + R977P_LARGE_BACK_S;
+    if (!r977p_large_said) { r977p_large_said = true; tlog("PAY: no partner carried an input above 1,024 bytes: the bundles go by the smaller form for an hour, then the larger is tried again (directory-spec 3b.13b)\n"); fflush(stdout); }
+}
+
+// ---- --pay-evidence
+static R977EvEp & r977p_ev_ep(uint32_t e) {   // an epoch's record from D\pay\work\EPOCH.evdone (text: `va ID`; `vr ID CODE`)
+    auto it = r977p_eps.find(e); if (it != r977p_eps.end()) return it->second; R977EvEp & p = r977p_eps[e]; const std::string d = dc_read(wk_base() + "/" + pay_u(e) + ".evdone", 1u << 20); size_t o = 0;
+    while (o < d.size()) { size_t nl = d.find('\n', o); if (nl == std::string::npos) break; const std::vector<std::string> w = pay_words(d.substr(o, nl - o)); o = nl + 1; if (w.size() >= 2 && (w[0] == "va" || w[0] == "vr") && wk_hexn(w[1], 16)) p.fate[w[1]] = w[0] == "va" ? 1 : 2; }
+    return p;
+}
+static void r977p_ev_look(uint32_t today, bool old) {
+    std::error_code ec;
+    for (uint32_t k = 0; k <= WK_EPOCHS_BACK && k <= today; k++) { const uint32_t e = today - k; if (k >= 2 && !old) continue; const std::string dir = wk_dir + "/evidence/" + pay_u(e);
+        if (!std::filesystem::is_directory(dir, ec)) continue; R977EvEp & p = r977p_ev_ep(e);
+        for (auto & name : dir_list(dir, ".ev")) { if (p.items.size() >= R977P_EV_MAX) break; if (name.size() != 35) continue; const std::string nm = name.substr(0, 32); if (!wk_hexn(nm, 16) || p.items.count(nm)) continue;
+            std::string rec; if (!r977p_ev_read(dc_read(dir + "/" + name, R977P_EV_FIXED + R977P_EV_LEN_MAX + 32), e, nm, rec)) continue;   // (a write that did not finish, or another form: read again at the next look; never renamed)
+            R977Ev x; x.rec = rec; const auto f = p.fate.find(nm); if (f != p.fate.end()) x.st = f->second; p.items[nm] = x; p.said = false; } }
+    while (!r977p_eps.empty() && (uint64_t) r977p_eps.begin()->first + WK_EPOCHS_BACK < today && !(wk_busy == 9 && r977p_eps.begin()->first == r977p_out_e)) r977p_eps.erase(r977p_eps.begin());   // out of the node's attention; its files stay (WK-I7)
+}
+static void r977p_ev_old_move(uint32_t today) {   // WK-I9's rule for evidence\E: one rename into old\, nothing inside touched, never deleted
+    std::error_code ec; int moved = 0; const std::string dir = wk_dir + "/evidence"; if (!std::filesystem::is_directory(dir, ec)) return; std::vector<std::string> names;
+    for (std::filesystem::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) { std::error_code e2; if (!it->is_directory(e2)) continue; const std::string nm = it->path().filename().string(); uint64_t e = 0;
+        if (pay_num(nm, e) && e <= 0xffffffffull && wk_old_due((uint32_t) e, today)) names.push_back(nm); if (names.size() >= 4096) break; }
+    std::sort(names.begin(), names.end());
+    for (auto & nm : names) { if (moved >= WK_OLD_MOVES) return; const std::string to = wk_dir + "/old/" + wk_old_name("evidence", (uint32_t) strtoull(nm.c_str(), nullptr, 10)); dir_mkdir(wk_dir + "/old"); std::error_code e3;
+        if (std::filesystem::exists(to, e3)) { if (wk_old_said.size() < 4096 && wk_old_said.insert(to).second) wk_n_oldkept++; continue; }
+        std::filesystem::rename(dir + "/" + nm, to, e3); if (!e3) { r977p_n_ev_moved++; moved++; } }
+}
+static void r977p_ev_count(const R977EvEp & p, size_t cap, size_t & wait, size_t & acc, size_t & ref, size_t & large) { wait = acc = ref = large = 0; for (auto & x : p.items) { if (x.second.st == 1) acc++; else if (x.second.st == 2) ref++; else { wait++; if (x.second.rec.size() > cap) large++; } } }
+static void r977p_ev_send(double t) {
+    if (wk_busy || pay_ops.size() >= 16 || !dir_key_ok || !pay_can_ask() || t < r977p_ev_all) return; const std::string intake = wk_intake();
+    if (intake.size() != 32 || (pay_direct ? intake != pay_direct_key : pay_signer_of(intake).empty())) return;   // this computer's intake is not known: the records wait
+    const size_t cap = pay_direct ? (size_t) dnecon::BUNDLE_MAX_B : r977p_plain_cap(t);
+    for (auto it = r977p_eps.rbegin(); it != r977p_eps.rend(); ++it) { R977EvEp & p = it->second; if (t < p.next) continue; size_t wait = 0, acc = 0, ref = 0, large = 0;
+        for (auto & x : p.items) { if (x.second.st != 0 || x.second.rec.size() > cap) continue;   // too large for this path: it waits in its file
+            PayOp o; o.kind = 9; o.stmt = x.second.rec; o.to = intake; o.next = t; pay_ops.push_back(o); r977p_out_e = it->first; r977p_out_nm = x.first; wk_busy = 9; r977p_n_ev_sent++; return; }
+        r977p_ev_count(p, cap, wait, acc, ref, large); if (p.said || wait) continue; p.said = true; if (!acc && !ref) continue;
+        pay_ev("evidence", ",\"epoch\":" + std::to_string(it->first) + ",\"answered\":" + std::to_string(acc) + ",\"refused\":" + std::to_string(ref)); }
+}
+static bool r977p_ev_answer(const PayOp & op, const std::string & bytes, double t) {   // false: the bytes open or check nothing (the next partner is asked). WK-I15
+    const std::string signer = pay_signer_of(op.intake); std::string m; dnecon::Back k;
+    if (signer.empty() || op.eph_sk.size() != 32 || !dnecon::seal_open(op.eph_sk, bytes, m).empty() || !dnecon::back_check9(m, pay_rules.net, signer, op.sealed, k).empty()) return false;
+    const int f = r977p_ev_fate(k.taken, k.kind, k.code); const uint32_t e = r977p_out_e; const std::string nm = r977p_out_nm; r977p_out_nm.clear(); wk_busy = 0;
+    const auto it = r977p_eps.find(e); if (it == r977p_eps.end() || !it->second.items.count(nm)) return true; R977EvEp & p = it->second;
+    if (f == 1 || f == 2) { p.items[nm].st = f; p.fate[nm] = f; wk_append(wk_base() + "/" + pay_u(e) + ".evdone", f == 1 ? "va " + nm + "\n" : "vr " + nm + " " + std::to_string((int) k.code) + "\n");
+        const std::string file = wk_dir + "/evidence/" + pay_u(e) + "/" + nm + ".ev"; dir_replace(file, file + ".done");   // answered: the file leaves by its name, never deleted
+        p.gap = 60; p.hold = 3600; p.said = false; }
+    else if (f == 3) r977p_ev_all = t + R977P_EV_ALL_S;
+    else { p.next = t + p.hold; p.hold = std::min(21600.0, p.hold * 2); }
+    return true;
+}
+static void r977p_ev_failed(const PayOp & op, double t) {   // no partner forwarded, or nothing of use came: again by the epoch's own clock
+    (void) op; const auto it = r977p_eps.find(r977p_out_e); if (it != r977p_eps.end()) { it->second.next = t + it->second.gap; it->second.gap = std::min(3600.0, it->second.gap * 2); } r977p_out_nm.clear(); wk_busy = 0;
+}
+static std::string r977p_ev_control() {   // `dir pay evidence` (the program's token): counts, never an id
+    if (!r977p_ev || !wk_on) return "err pay evidence: not on\n"; const size_t cap = pay_direct ? (size_t) dnecon::BUNDLE_MAX_B : r977p_plain_cap(now()); size_t files = 0, wait = 0, acc = 0, ref = 0, large = 0;
+    for (auto & kv : r977p_eps) { size_t w, a, r, l; r977p_ev_count(kv.second, cap, w, a, r, l); files += kv.second.items.size(); wait += w; acc += a; ref += r; large += l; }
+    return "EVID epochs=" + pay_u(r977p_eps.size()) + " files=" + pay_u(files) + " waiting=" + pay_u(wait) + " answered=" + pay_u(acc) + " refused=" + pay_u(ref) + " large=" + pay_u(large) + " sent=" + pay_u(r977p_n_ev_sent) + " moved=" + pay_u(r977p_n_ev_moved) + "\nok\n";
+}
+static void r977p_tick(double t, uint64_t un, uint32_t today) {   // from wk_tick (once a second, earning on), after the requests and the bundles
+    (void) un;
+    if (r977p_a9 && r977p_seven && wk_treq.st == 3 && wk_treq.code == 7) { r977p_seven = false; wk_treq = WkTreq(); wk_treq_save(); }   // refused as above the ledger's limit, and the limit changed since: asked again once
+    if (!r977p_ev) return;
+    if (wk_busy == 9 && !pay_can_ask() && !(pay_x.on && pay_x.what == 1)) { for (size_t i = 0; i < pay_ops.size();) { if (pay_ops[i].kind == 9) pay_ops.erase(pay_ops.begin() + (long) i); else i++; } r977p_out_nm.clear(); wk_busy = 0; }   // this computer may ask nothing more: the record stays in its file, the bundles are not held up
+    if (t - r977p_ev_t_look >= WK_LOOK_S) { r977p_ev_t_look = t; const bool old = t - r977p_ev_t_old >= WK_LOOK_OLD_S; if (old) r977p_ev_t_old = t; r977p_ev_look(today, old); if (old) r977p_ev_old_move(today); }
+    r977p_ev_send(t);
+}
+
+// ---- at the start (from wk_load): nothing here stops the node (WK-I2)
+static void r977p_start() {
+    if ((r977p_a9 || r977p_fl) && !pay_on) { tlog("PAY: --pay-answers9 and --pay-fwd-large need --pay-signers FILE that checks: off, the node goes on (directory-spec 3b.13b, WK-I2)\n"); fflush(stdout); r977p_a9 = r977p_fl = false; }
+    if (r977p_ev && (wk_dir.empty() || !pay_on || dir_d.empty() || !dir_key_ok)) { tlog("PAY: --pay-evidence needs --pay-work DIR on: off, the node goes on (directory-spec 3b.13b, WK-I2)\n"); fflush(stdout); r977p_ev = false; }
+    if (r977p_a9) { tlog("PAY: --pay-answers9: the ledger's answers are checked with their parts 14 to 16%s (directory-spec 3b.13b)\n", wk_dir.empty() ? "; without --pay-work no file follows them" : ""); fflush(stdout); }
+    if (r977p_fl) { tlog("PAY: --pay-fwd-large: an input above 1,024 bytes is sent%s in two parts (directory-spec 3b.13b)\n", pay_fwd_on ? ", and forwarded," : ""); fflush(stdout); }
+}
+static void r977p_load() {   // earning is on
+    r977p_limit_opt = wk_limit; r977p_limit_read = true;
+    if (r977p_a9) { dnecon::LParams p; std::string by; if (r977p_par_read(dc_read(wk_base() + "/params", 2 * dnecon::LPARAMS_MAX_B + 64), pay_rules.net, dnecon::set_of(pay_rules), p, by)) { r977p_par = p; r977p_par_bytes = by; r977p_par_have = true; r977p_par_kept = r977p_par_line(p.epoch, by); } r977p_limit_apply(); }
+    if (r977p_ev) { tlog("PAY: --pay-evidence: the records in evidence\\EPOCH of the work folder are carried to the ledger; nothing follows from them there (directory-spec 3b.13b)\n"); fflush(stdout); }
+}
+
+// ---- the self check's line M977 (lane P): on values made in memory alone (no socket, no file, no session, no wait)
+static bool r977p_selftest(std::string & why) {
+    auto bad = [&](const char * w) { why = w; return false; };
+    // with the options off: the old bounds, the old lines, the old limit, no new word (WK-I11)
+    { dnecon::LParams p; p.active[std::string(16, 'm')] = { 1, 2 }; p.ticket_limit = 7;
+      if (r977p_sealed_max_of(false, false) != PAY_SEALED_MAX || r977p_sealed_max_of(false, true) != PAY_SEALED_MAX || r977p_plain_cap_of(false, false) != PAY_SEALED_MAX - WK_SEAL_B || r977p_active_of(false, true, p, "x\n") != "x\n" || r977p_limit_of(5, false, 7) != 5
+          || !r977p_work_words_of(false, false, true, true, 9, 3, 4, true, 1, 2, 3).empty() || !r977p_fwdl_parts(std::string(8, 'r'), std::string(32, 'i'), std::string(PAY_SEALED_MAX, 's')).empty()) return bad("WK-I11: a new option off changes a bound, a line or a word");
+      if (r977p_sealed_max_of(true, false) != 2048 || r977p_sealed_max_of(true, true) != PAY_SEALED_MAX || r977p_plain_cap_of(true, false) != 2000 || r977p_plain_cap_of(true, true) != 976) return bad("--pay-fwd-large's bounds");
+      if (r977p_limit_of(5, true, 7) != 7 || r977p_limit_of(5, true, 0) != 0 || r977p_limit_of(0, true, 7) != 0 || r977p_limit_of(5, true, WK_LIMIT_MAX + 1) != 5 || r977p_limit_of(5, true, WK_LIMIT_MAX) != WK_LIMIT_MAX) return bad("the limit's cases");
+      if (r977p_active_of(true, true, p, "x\n") != "active " + dir_hexs(std::string(16, 'm')) + " 1 2\n" || r977p_active_of(true, false, p, "x\n") != "x\n" || r977p_active_of(true, true, dnecon::LParams(), "x\n") != "x\n") return bad("the active lines' precedence");
+      if (r977p_work_words_of(true, false, false, true, 20431, 0, 2, false, 0, 0, 0) != " answers9=1 root2=0 params=20431 denied=0 denied-own=2" || r977p_work_words_of(true, false, true, false, 0, -2, 0, false, 0, 0, 0) != " answers9=1 root2=1 params=- denied=unknown denied-own=0"
+          || r977p_work_words_of(true, false, false, false, 0, -1, 0, false, 0, 0, 0) != " answers9=1 root2=0 params=- denied=- denied-own=0" || r977p_work_words_of(false, true, false, false, 0, -1, 0, true, 3, 4, 2) != " fwd-large=1 large-back=1 large-out=3 large-in=4 large-whole=2") return bad("the WORK line's new words"); }
+    // a ledger in memory whose rules turn the parameters and the denied list on; a question through the intake's decision of round L9
+    mtid::DevKey sg, own, dev, tk, other; for (mtid::DevKey * x : { &sg, &own, &dev, &tk, &other }) mtid::load_key(nullptr, *x);
+    dnecon::Key S = pay_key(sg), O = pay_key(own), D = pay_key(dev), TK = pay_key(tk), X = pay_key(other); const std::string isk = pay_rand(32), eph = pay_rand(32), rsk = pay_rand(32), nonce = pay_rand(16); if (isk.size() != 32 || eph.size() != 32 || rsk.size() != 32 || nonce.size() != 16) return bad("no random bytes");
+    uint8_t ipk[32], rpk[32]; crypto_x25519_public_key(ipk, (const uint8_t *) isk.data()); crypto_x25519_public_key(rpk, (const uint8_t *) rsk.data()); const std::string IK((const char *) ipk, 32), RP((const char *) rpk, 32);
+    dnecon::Rules r; r.net.cluster = dnecon::blake("selftest 977 cluster"); r.net.pool = dnecon::blake("selftest 977 pool"); r.net.dist = dnecon::blake("selftest 977 dist"); r.threshold = 1; r.signers.push_back({ S.pub(), IK, "" }); r.lab_credit = true;
+    r.f_credits = dnecon::FORMAT_CREDITS_LEAF_RES; r.ticket_limit = 2000000; r.ticket_key = TK.pub(); r.confirm_by_date = true; r.confirm_days_test = 1; r.answer_params = true; r.denied_list = true;
+    const std::string model(16, '\x5a'); r.active[model] = { 10, 20, 30 };
+    const uint64_t un = dir_unix_s(); const uint32_t E = (uint32_t) (un / 86400); const uint64_t T0 = (uint64_t) (E - 1) * 86400; const std::string P1 = dnecon::blake("selftest 977 payee"), orec = mtcard::ownrec_make(own, tk.pk, T0 - 10), f13 = mtcard::owner_field(own, dev.pk);
+    dnecon::EpochOut e1; if (!dnecon::epoch_run6(dnecon::State(), E - 1, r, { { T0 + 1, "PAYREG", dnecon::payreg_make_kind1(O, r.net, P1, orec, T0 + 1), 1 }, { T0 + 2, "LABCREDIT", dnecon::labcredit_make(P1, 50000000, 1), 2 } }, &S, isk, e1).empty() || !e1.dropped.empty()) return bad("the ledger in memory");
+    dnecon::State run = e1.st; const dnecon::SignerSet set = dnecon::set_of(r); std::string m;
+    { std::string sealed; if (!dnecon::seal(IK, dnecon::payq_make(D, r.net, f13, nonce, un, RP), eph, sealed).empty()) return bad("the question is not sealed"); dnecon::IntakeOut o; dnecon::intake_take9(e1.st, run, r, isk, S, &TK, sealed, un, E, eph, o);
+      if (o.status != dnecon::IK_ANSWER || !dnecon::seal_open(rsk, o.answer, m).empty()) return bad("the question is not answered by the intake of round L9"); }
+    dnecon::PayA a, a5; dnecon::PayA9 y;
+    if (!dnecon::paya_check9(m, nonce, r.net, set, a, y).empty() || a.status != 1 || a.s.payee != P1) return bad("paya_check9 refuses the answer");
+    if (!dnecon::paya_check5(m, nonce, r.net, dnecon::signer_keys(r), r.threshold, a5).empty() || dnecon::state_leaf(a5.s) != dnecon::state_leaf(a.s) || a5.c.credits != a.c.credits || a5.root.epoch != a.root.epoch) return bad("the old check and the new one read two payees from one answer");
+    if (!y.has_params || y.params.epoch != E - 1 || y.params.ticket_limit != 2000000 || y.params.key != S.pub() || dnecon::lparams_lines(y.params) != "active " + dir_hexs(model) + " 10 20 30\n") return bad("part 14 is not the rules' parameters");
+    if (!y.denied_known || !y.denied.empty()) return bad("a ledger with no denied ticket: the list is not known as empty");
+    if (r977p_active_of(true, true, y.params, "active " + std::string(32, 'a') + " 1\n") != "active " + dir_hexs(model) + " 10 20 30\n" || r977p_limit_of(1000000, true, y.params.ticket_limit) != 2000000) return bad("the held record does not give the lines and the limit");
+    // part 14's bytes: kept as a line, read again against the set; another set, another epoch, a changed byte: not read
+    { std::map<int, std::string> part; if (!dnecon::paya_parts9(m, part).empty() || !part.count(dnecon::PAYA_PART_LPARAMS)) return bad("part 14 is not in the answer"); const std::string raw = part[dnecon::PAYA_PART_LPARAMS], line = r977p_par_line(E - 1, raw);
+      dnecon::LParams p; std::string by; if (!r977p_par_read(line, r.net, set, p, by) || by != raw || p.ticket_limit != 2000000) return bad("the kept parameters are not read again");
+      dnecon::SignerSet set2; set2.k = 1; set2.keys.push_back(X.pub()); std::string flip = raw; flip[10] ^= 1;
+      if (r977p_par_read(line, r.net, set2, p, by) || r977p_par_read(r977p_par_line(E, raw), r.net, set, p, by) || r977p_par_read(r977p_par_line(E - 1, flip), r.net, set, p, by) || r977p_par_read("", r.net, set, p, by) || r977p_par_read(line + "x\n", r.net, set, p, by) || !r977p_par_line(E, "").empty()) return bad("kept parameters of another set, another epoch or with a changed byte are read");
+      const size_t at = m.find(raw); if (at == std::string::npos) return bad("part 14's bytes are not in the answer"); std::string m2 = m; m2[at + 10] ^= 1; dnecon::PayA b; dnecon::PayA9 y2;
+      if (dnecon::paya_check9(m2, nonce, r.net, set, b, y2).empty()) return bad("WK-I12: an answer with a changed parameters' record is taken"); }
+    // part 15: a list against META's hash, its ids, denied.txt's text; a changed byte, another epoch: refused
+    { dnecon::DeniedList l; l.push_back({ std::string(16, '\x11'), dnecon::DENY_DEBT }); l.push_back({ std::string(16, '\x22'), dnecon::DENY_HEAD }); const std::string part = dnecon::denied_part(E, l), meta = dnecon::denied_meta(r.net, E, l); dnecon::DeniedList got;
+      if (!dnecon::denied_check(part, r.net, meta, E, got).empty() || got.size() != 2) return bad("a denied list does not check against its META"); const std::vector<std::string> ids = r977p_denied_ids(got);
+      const std::string text = wk_denied_text(ids); if (ids.size() != 2 || text.find(std::string(32, '1') + "\n" + std::string(32, '2') + "\n") == std::string::npos || text[0] != '#') return bad("denied.txt's text from the list");
+      const std::string none = wk_denied_text(r977p_denied_ids(dnecon::DeniedList())); if (none.empty() || none[0] != '#' || none.find('\n') != none.size() - 1) return bad("an empty list is not the comment line alone");
+      std::string part2 = part; part2[14] ^= 1; if (dnecon::denied_check(part2, r.net, meta, E, got).empty() || dnecon::denied_check(part, r.net, meta, E + 1, got).empty()) return bad("WK-I12: a changed denied list is taken"); }
+    // the evidence file's wrapper (WK-I14) and the fate of each answer through the intake's decision (WK-I15)
+    { std::string rec = "DNEX4" + D.pub() + X.pub(); dnecon::put(rec, un * 1000, 8); rec += std::string(100, 'e'); const std::string nm = r977p_ev_id(rec), f = r977p_ev_make(E, rec); std::string got;
+      if (nm.size() != 32 || !wk_hexn(nm, 16) || f.size() != R977P_EV_FIXED + rec.size() + 32 || !r977p_ev_read(f, E, nm, got) || got != rec) return bad("the evidence file is not read");
+      std::string c1 = f; c1[20] ^= 1; std::string c2 = f; c2[9] = 1; c2 = c2.substr(0, c2.size() - 32); c2 += dnecon::blake(c2); const std::string c3 = r977p_ev_make(E, "DNEX3" + rec.substr(5));
+      if (r977p_ev_read(c1, E, nm, got) || r977p_ev_read(c2, E, nm, got) || r977p_ev_read(c3, E, r977p_ev_id("DNEX3" + rec.substr(5)), got) || r977p_ev_read(f, E + 1, nm, got) || r977p_ev_read(f, E, std::string(32, '0'), got) || r977p_ev_read(f.substr(0, f.size() - 1), E, nm, got) || r977p_ev_read(f + "x", E, nm, got)) return bad("WK-I14: an evidence file of a wrong form, epoch or name is read");
+      if (r977p_ev_fate(true, 0, 0) != 1 || r977p_ev_fate(false, dnecon::NK_EXEV, 1) != 2 || r977p_ev_fate(false, dnecon::NK_EXEV, 4) != 2 || r977p_ev_fate(false, dnecon::NK_EXEV, 2) != 3 || r977p_ev_fate(false, dnecon::NK_EXEV, 3) != 4 || r977p_ev_fate(false, dnecon::NK_BUNDLE, 1) != 4) return bad("an answer's fate");
+      dnecon::Rules rv = r; rv.take_evidence = true; rv.ev_check = [](const std::string & b, const dnecon::Rules &, dnecon::EvSeen & out) { if (b.size() < 78 || b[77] == 'x') return false; out.id = sha256(b); out.accuser = b.substr(5, 32); out.examinee = b.substr(37, 32); out.t_ms = dnecon::get(b, 69, 8); return true; };
+      auto evput = [&](const dnecon::Rules & rules, const std::string & record, dnecon::Back & k) { std::string sealed, plain; const std::string es = pay_rand(32); if (es.size() != 32 || !dnecon::seal(IK, record, es, sealed).empty()) return false; dnecon::IntakeOut o;
+          dnecon::intake_take9(e1.st, run, rules, isk, S, &TK, sealed, un, E, eph, o); return o.status == dnecon::IK_ANSWER && dnecon::seal_open(es, o.answer, plain).empty() && dnecon::back_check9(plain, r.net, S.pub(), sealed, k).empty(); };
+      dnecon::Back k1, k2, k3, k4, k5; std::string bad_rec = rec; bad_rec[77] = 'x'; std::string old_rec = "DNEX4" + D.pub() + X.pub(); dnecon::put(old_rec, (un - 40ull * 86400) * 1000, 8); old_rec += std::string(100, 'e');
+      if (!evput(rv, rec, k1) || !k1.taken || k1.accepted != 1 || r977p_ev_fate(k1.taken, k1.kind, k1.code) != 1) return bad("a record is not taken as evidence seen");
+      if (!evput(rv, rec, k2) || !k2.taken || k2.accepted != 0 || r977p_ev_fate(k2.taken, k2.kind, k2.code) != 1) return bad("a record seen already is not answered as seen");
+      if (!evput(r, rec, k3) || k3.taken || k3.kind != dnecon::NK_EXEV || k3.code != 2 || r977p_ev_fate(k3.taken, k3.kind, k3.code) != 3) return bad("a ledger that takes no evidence: the refusal 2 is not read");
+      if (!evput(rv, bad_rec, k4) || k4.taken || k4.code != 1 || r977p_ev_fate(k4.taken, k4.kind, k4.code) != 2) return bad("a record the ledger's check refuses: the refusal 1 is not read");
+      if (!evput(rv, old_rec, k5) || k5.taken || k5.code != 4 || r977p_ev_fate(k5.taken, k5.kind, k5.code) != 2) return bad("a record older than the ledger keeps: the refusal 4 is not read");
+      dnecon::Back k6; std::string sealed, plain; const std::string es = pay_rand(32); if (es.size() != 32 || !dnecon::seal(IK, rec, es, sealed).empty()) return bad("no seal"); dnecon::IntakeOut o; dnecon::intake_take9(e1.st, run, rv, isk, S, &TK, sealed, un, E, eph, o);
+      if (o.status != dnecon::IK_ANSWER || !dnecon::seal_open(es, o.answer, plain).empty() || dnecon::back_check9(plain, r.net, X.pub(), sealed, k6).empty() || dnecon::back_check9(plain, r.net, S.pub(), sealed + "x", k6).empty()) return bad("WK-I15: an answer of another signer or for other bytes is taken"); }
+    // PAY_FWDL 0x77: the form, a large input split and joined, a gathering's refusals (WK-I16)
+    { const std::string rid = "12345678", ik(32, 'k'), big = pay_rand(2000); if (big.size() != 2000) return bad("no random bytes"); const std::vector<std::string> v = r977p_fwdl_parts(rid, ik, big); std::string a1, b1, c1; uint8_t pt = 9, n = 9;
+      if (v.size() != 2 || v[0].size() != 42 + PAY_SEALED_MAX || v[1].size() != 42 + 2000 - PAY_SEALED_MAX || !r977p_fwdl_read(v[1], a1, b1, pt, n, c1) || a1 != rid || b1 != ik || pt != 1 || n != 2 || c1 != big.substr(PAY_SEALED_MAX)) return bad("a large input's two parts");
+      if (!r977p_fwdl_parts(rid, ik, std::string(R977P_LARGE_MAX + 1, 'x')).empty() || r977p_fwdl_parts(rid, ik, std::string(R977P_LARGE_MAX, 'x')).size() != 2 || r977p_fwdl_read(r977p_fwdl_make(rid, ik, 0, 3, "x"), a1, b1, pt, n, c1) || r977p_fwdl_read(r977p_fwdl_make(rid, ik, 2, 2, "x"), a1, b1, pt, n, c1)
+          || r977p_fwdl_read(r977p_fwdl_make(rid, ik, 0, 0, "x"), a1, b1, pt, n, c1) || r977p_fwdl_read(r977p_fwdl_make(rid, ik, 0, 1, ""), a1, b1, pt, n, c1) || r977p_fwdl_read(r977p_fwdl_make(rid, ik, 0, 2, std::string(PAY_SEALED_MAX + 1, 'x')), a1, b1, pt, n, c1)) return bad("a PAY_FWDL of a wrong form taken");
+      std::vector<R977Gather> g; int s1 = 0, s2 = 0; std::string out; const std::string h0 = big.substr(0, PAY_SEALED_MAX), h1 = big.substr(PAY_SEALED_MAX);
+      if (r977p_gather_put(g, &s1, "w1", rid, ik, 1, 2, h1, 100.0, out) != 0 || g.size() != 1 || r977p_gather_put(g, &s1, "w1", rid, ik, 0, 2, h0, 101.0, out) != 1 || out != big || !g.empty()) return bad("two parts out of order are not joined");
+      if (r977p_gather_put(g, &s1, "w1", rid, ik, 0, 2, h0, 200.0, out) != 0 || r977p_gather_put(g, &s1, "w1", rid, ik, 0, 2, h0, 200.5, out) != 2 || !g.empty()) return bad("a part twice is not dropped with its gathering");
+      if (r977p_gather_put(g, &s1, "w1", rid, ik, 0, 2, h0, 300.0, out) != 0 || r977p_gather_put(g, &s1, "w1", rid, std::string(32, 'z'), 1, 2, h1, 300.5, out) != 2 || !g.empty()) return bad("a part for another intake is joined");
+      if (r977p_gather_put(g, &s1, "w1", rid, ik, 0, 2, h1, 350.0, out) != 2 || !g.empty()) return bad("a first part that is not 1,024 bytes opens a gathering");
+      if (r977p_gather_put(g, &s1, "w1", rid, ik, 0, 2, h0, 400.0, out) != 0 || r977p_gather_put(g, &s2, "w2", rid, ik, 1, 2, h1, 400.5, out) != 0 || g.size() != 2) return bad("another session's part is joined to a gathering");
+      if (r977p_gather_put(g, &s1, "w1", rid, ik, 1, 2, h1, 405.5, out) != 0 || g.size() != 2) return bad("a gathering older than 5 s is still joined");   // (the old one of w1 left; this part opens a new one; w2's stays until 405.5)
+      g.clear(); if (r977p_gather_put(g, &s1, "w1", "aaaaaaaa", ik, 0, 2, h0, 500.0, out) != 0 || r977p_gather_put(g, &s1, "w1", "bbbbbbbb", ik, 0, 2, h0, 500.0, out) != 0 || r977p_gather_put(g, &s1, "w1", "cccccccc", ik, 0, 2, h0, 500.0, out) != 3) return bad("a third gathering of one partner is opened");
+      g.clear(); for (int i = 0; i < 8; i++) { if (r977p_gather_put(g, &s1, "p" + std::to_string(i), rid.substr(0, 7) + (char) ('a' + i), ik, 0, 2, h0, 600.0, out) != 0) return bad("eight gatherings are not held"); }
+      if (r977p_gather_put(g, &s2, "p9", rid, ik, 0, 2, h0, 600.0, out) != 3 || r977p_gather_put(g, &s2, "p9", rid, ik, 0, 1, "whole", 600.0, out) != 1 || out != "whole") return bad("WK-I16: a ninth gathering is opened, or an input of one part needs room"); }
+    for (dnecon::Key * k : { &S, &O, &D, &TK, &X }) crypto_wipe(k->sk, 64);
+    return true;
+}
 #endif   // MT_PAY (round 971: earning)
+// v9.8z (round 977, lane P; directory-spec 3b.13b): the three options of this lane, each without an argument and OFF by default. True
+// when the word was one of them (main's loop makes the one call). In a build without the path to the ledger the word is said and the
+// node goes on, as --pay-work.
+static bool r977p_arg(const std::string & a, const std::function<std::string()> & next) {
+    (void) next; if (a != "--pay-answers9" && a != "--pay-evidence" && a != "--pay-fwd-large") return false;
+#ifdef MT_PAY
+    if (a == "--pay-answers9") r977p_a9 = true; else if (a == "--pay-evidence") r977p_ev = true; else r977p_fl = true;
+#else
+    printf("PAY: %s: the path to the ledger is not in this build: off, the node goes on (directory-spec 3b.13b, WK-I2)\n", a.c_str());
+#endif
+    return true;
+}
+#ifndef MT_PAY
+static bool r977p_selftest(std::string & why) { why = "not in this build (MT_NO_PAY, or no ledger header beside the tree)"; return true; }
+#endif
 static std::set<std::string> odv_keys_own, odv_keys_tell;   // as of the last look (every 0.5 s)
 static bool odv_sets() {   // true when either set changed
     std::set<std::string> o, tl; if (fr_on && odv_live()) { for (auto & kv : odv_recs) if (odv_own_key(kv.first)) o.insert(kv.first); odv_rev(std::string()); for (auto & kv : odv_revd) if (odv_tell_key(kv.first)) tl.insert(kv.first); }
@@ -11467,6 +12102,7 @@ static bool dir_dgram_in(Session & s, const char * p, size_t n) {   // user 1 (D
     if (((uint8_t) p[0] >= OWN_ASK && (uint8_t) p[0] <= OWN_REV) || ((uint8_t) p[0] >= OWN_OFFER && (uint8_t) p[0] <= OWN_DEV) || ((uint8_t) p[0] >= OWN_SUM && (uint8_t) p[0] <= OWN_FLIST) || ((uint8_t) p[0] >= OWN_RECS && (uint8_t) p[0] <= OWNR) || (uint8_t) p[0] == OWN_HELD || (uint8_t) p[0] == OWN_HEARD) { dir_own_in(s, std::string(p, n)); return true; }   /* v9.8v: and OWN_HEARD */   // (v9.8t: and OWN_HELD)   // (v9.8o: and 3b.11's three)   // (v9.8n: and 3b.10's seven)   // v9.5j (3b): the owner key's frames (v9.8j: and 3b.8's three; v9.8m: and 3b.9's six)
 #ifdef MT_PAY
     if ((uint8_t) p[0] == 0x75 || (uint8_t) p[0] == 0x76) { wk_dgram_in(s, std::string(p, n)); return true; }   // v9.8x (round 971; directory-spec 3b.13): PAY_TSQ and PAY_TSA, a paired computer's request for tickets and its home's signature
+    if ((uint8_t) p[0] == PAY_FWDL && r977p_fl) { r977p_dgram_in(s, std::string(p, n)); return true; }   // v9.8z (round 977; 3b.13b): a large input's part; without --pay-fwd-large the type is unknown, as v9.8y
     if ((uint8_t) p[0] == PAY_FWD || (uint8_t) p[0] == PAY_FWDA) { pay_dgram_in(s, std::string(p, n)); return true; }   // v9.8s (economy-protocol-spec 15.2): a sealed input for an intake, and its answer's parts
 #endif
     if (fr_on && ((uint8_t) p[0] == FR_HELLO || (uint8_t) p[0] == FR_CARD)) { fr_in(s, std::string(p, n)); return true; }   // v9.6m (directory-spec 10.11): the friends' frames (without --friends: unknown, as v9.6l)
@@ -11492,6 +12128,7 @@ static bool dir_dgram_in(Session & s, const char * p, size_t n) {   // user 1 (D
             if (l == last.end() || t - l->second >= 1.0) { if (last.size() > 4096) last.clear(); last[from] = t; std::string m(1, (char) dir::T_WHO_CARD); m += b.substr(1, 8); m += b.substr(dir::HDR + 20, 8); m.append(2, '\0'); s.send_dgram(1, m.data(), m.size()); } }
         dir_n_dg_unknown++; return true;
     }
+    if (r977d_rb[1] || r977d_rb[2]) for (auto & kv : dir_blks) if (kv.second.n && kv.second.n.get() != bt->second.n.get() && !kv.second.n->conf().member) kv.second.n->observer().heard(now(), from);   // round 977, lane D (5c.19 B2 point 2, reading (i)): this node's other head cores hear it too (the core it is for: dir-proto.h's own hook)
     dir_n_dg_in++; dir_t_heard = now(); bt->second.n->on_message({ now(), from, b, false }); dir_core_drain(bt->second); return true;   // v9.5h: the line's last datagram (12)
 }
 static uint64_t dir_n_wit = 0;
@@ -11519,6 +12156,302 @@ static bool dir_q_try(const sockaddr_in & from, const char * buf, int r) {   // 
     if (++dir_q_sec_n > 50) { dir_n_q_drop++; return true; }   // 50 trials a second in all (each core: one a second an address)
     dir_n_raw_in++; const std::string q(buf, (size_t) r);
     for (auto & kv : dir_blks) { kv.second.n->on_message({ t, a, q, true }); dir_core_drain(kv.second); }
+    return true;
+}
+// ======== round 977, lane V (directory-spec 13.6b: the dial-back over IPv6; 5.1e: the meeting points on the IPv6 DHT, 5.1d's
+// design as built). Both OFF unless --dir-dialback6 / --dir-meet6 is given: with neither, no line below runs past its first
+// test (r977v_db6_on, r977v_meet6_on), no socket is made, no frame, lookup or packet is added.
+//   13.6b: a second DialBack a block, held by the host (never by a core: it outlives a re-made core). The asker's is the first
+//   held block's. Its request is REQ6 (frame 0x40 with 19 bytes: a core's own DialBack drops it at its size check); N is a
+//   neighbour whose session with the asker runs over IPv6 and that gave the option; M is one of N's neighbours with an IPv6
+//   session (its core's own DialBack takes the FWD, whose family byte has been on the wire since v9.5i); the 'B' leaves from a
+//   fresh IPv6 socket and arrives on the asker's IPv6 socket. Nothing asks a router for anything, on either family.
+//   5.1e: each 'G' of a core or of a region step is also looked up on the IPv6 DHT, in a queue of its own with an N of its
+//   own (N6); an 'A' is an announce there, only while the IPv6 door is proved. Named, NOT built: an answer's source address is
+//   not pinned (no IPV6_PKTINFO); the address this node sends from is read again every 60 s, not at each packet.
+struct R977vDb6 { dialback::DialBack d; dirmeet::Drbg rng; };
+static std::map<std::string, std::unique_ptr<R977vDb6>> r977v_db6;   // by block (20)
+static uint8_t r977v_cur6[16]; static bool r977v_cur6_ok = false; static double r977v_t_probe = -1e18, r977v_t0 = -1e18;
+static bool r977v_ann6_now = false, r977v_only6 = false;
+static uint64_t r977v_n_req6 = 0, r977v_n_b6_in = 0, r977v_n_b6_drop = 0, r977v_n_addr = 0, r977v_n_q6_in = 0, r977v_n_q6_drop = 0, r977v_n_look6 = 0, r977v_n_ann6 = 0, r977v_n_drop6 = 0, r977v_n_noN6 = 0, r977v_n_found6 = 0;
+static std::deque<DirMeetReq> r977v_q; static std::map<int, DirMeetReq> r977v_run; static double r977v_t_meet = 0, r977v_t_nest = 0; static int r977v_nest_runs = 0;
+static std::map<std::string, double> r977v_trial64; static double r977v_b_sec_t = -1e18; static int r977v_b_sec_n = 0;
+
+static bool r977v_arg(const std::string & a, const std::function<std::string()> & next) {   // the two options (no value: `next` is not called)
+    (void) next;
+    if (a == "--dir-dialback6") { r977v_db6_on = true; return true; }
+    if (a == "--dir-meet6") { r977v_meet6_on = true; return true; }
+    return false;
+}
+static bool r977v_real6(const sockaddr_in & s, uint8_t ip[16], uint16_t & port_n) {   // a pair's stand-in (240) -> its address
+    if (!is_v6s(s)) return false; auto it = v6eps.find(ntohl(s.sin_addr.s_addr) & 0x00FFFFFFu); if (it == v6eps.end()) return false;
+    memcpy(ip, it->second.ip, 16); port_n = it->second.port_n; return true;
+}
+static bool r977v_contacted6(const uint8_t ip[16]) {   // this node knows that IPv6 address, any port: a stand-in of the pairs' table (a partner's, a found address, one that sent to us), or a DHT6 node it asked. Wider than "sent to": it errs to the void vote
+    for (auto & kv : v6eps) if (memcmp(kv.second.ip, ip, 16) == 0) return true;
+    for (auto & kv : d6eps) if (memcmp(kv.second.ip, ip, 16) == 0) return true;
+    return false;
+}
+static bool r977v_addr_info6(const sockaddr_in & x, std::string & ip, std::string & net) {   // 5.1e: the Q budget's "one an address" is one a /64 on IPv6; the network is the /48 (dc_net_of)
+    uint8_t a[16]; uint16_t pn = 0; if (!r977v_real6(x, a, pn)) return false;
+    ip = "6/64:" + hex_of(a, 8); net = dc_net_of(x); return true;
+}
+static bool r977v_send_b6(const std::string & ip, uint16_t port, const std::string & nonce) {   // M's 'B' over IPv6 from a fresh socket (never the IPv6 door), 21 bytes (DIR-I24)
+    if (ip.size() != 17 || ip[0] != 6 || port == 0 || nonce.size() != dialback::NONCE_B || !host6_ok || V6 == INVALID_SOCKET) return false;
+    const uint8_t * a6 = (const uint8_t *) ip.data() + 1; if (v6_bad_ep(a6)) return false;
+    const std::string b = dialback::b_packet(nonce); bool ok = false;
+    if (fw6_on) {   // (tests: fw6net.py's frame, from a fresh IPv4 socket whose port stands for the fresh IPv6 socket's)
+        SOCKET x = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP); if (x == INVALID_SOCKET) { dir_n_b_fail++; return false; }
+        sockaddr_in me{}; me.sin_family = AF_INET; me.sin_addr.s_addr = bind_ip; me.sin_port = 0;
+        if (bind(x, (const sockaddr *) &me, sizeof me) == 0) {
+            const uint16_t sp = htons((uint16_t) sock_port(x)), dp = htons(port);
+            std::string f = "NB6"; f.append((const char *) host6, 16); f.append((const char *) &sp, 2); f.append((const char *) a6, 16); f.append((const char *) &dp, 2); f += b;
+            ok = sendto(x, f.data(), (int) f.size(), 0, (const sockaddr *) &fw6_addr, sizeof fw6_addr) == (int) f.size();
+        }
+        CLOSESOCK(x);
+    } else {
+        SOCKET x = socket(AF_INET6, SOCK_DGRAM, IPPROTO_UDP); if (x == INVALID_SOCKET) { dir_n_b_fail++; return false; }
+        sockaddr_in6 d{}; d.sin6_family = AF_INET6; memcpy(&d.sin6_addr, a6, 16); d.sin6_port = htons(port);
+        ok = sendto(x, b.data(), (int) b.size(), 0, (const sockaddr *) &d, sizeof d) == (int) b.size(); CLOSESOCK(x);
+    }
+    if (ok) dir_n_b_out++; else dir_n_b_fail++; return ok;
+}
+static Session * r977v_sess6(const std::string & k) { Session * s = dir_sess_known(k); return s && s->up && is_v6s(s->addr) ? s : nullptr; }   // the key's direct session, when it runs over IPv6
+static dir::DirNode * r977v_core(const std::string & blk20) { auto it = dir_blks.find(blk20); return it == dir_blks.end() || !it->second.n ? nullptr : it->second.n.get(); }
+static R977vDb6 * r977v_db6_get(const std::string & blk20) {
+    auto it = r977v_db6.find(blk20); if (it != r977v_db6.end()) return it->second.get();
+    dir::DirNode * n = r977v_core(blk20); if (!n) return nullptr;
+    std::unique_ptr<R977vDb6> o(new R977vDb6()); uint8_t sd[32]; if (!os_random(sd, 32)) return nullptr; o->rng.seed(std::string((const char *) sd, 32)); crypto_wipe(sd, 32);
+    dialback::Hooks h; const std::string k = blk20;
+    h.out = [k](const std::string & to, uint8_t ty, const std::string & body) { dir::DirNode * c = r977v_core(k); if (!c) return;
+        c->dialback_out(to, ty, ty == dialback::F_REQ ? dialback::req6_body(body) : body); };   // the request leaves as REQ6 (19 bytes)
+    h.peers = [k]() { std::vector<std::string> v; dir::DirNode * c = r977v_core(k); if (c) for (auto & p : c->swarm().active()) if (r977v_sess6(p)) v.push_back(p); return v; };   // only neighbours met over IPv6: N observes the asker's IPv6 address, M has IPv6
+    h.net_of = [](const std::string & p) { return dir_net_rule(dir_net_sessions(), p, std::string((const char *) my_pk, 32)); };
+    h.young = [](const std::string & p) { return dir_young(p); };
+    h.observed = [](const std::string & p, std::string & ip) { Session * s = r977v_sess6(p); uint8_t a[16]; uint16_t pn = 0; if (!s || !r977v_real6(s->addr, a, pn)) return false;
+        ip = std::string(1, '\6'); ip.append((const char *) a, 16); return true; };
+    h.holds_ticket = [k](const std::string & p) { dir::DirNode * c = r977v_core(k); return c && c->swarm().holds_ticket(p); };
+    h.contacted_ip = [](const std::string &) { return true; };   // (M's part is the core's own DialBack: this object is never given a FWD)
+    h.send_b = [](const std::string &, uint16_t, const std::string &) { return false; };
+    h.door_port = []() { return (uint16_t) (mapped6_ok ? ntohs(mapped6_port) : v6_port); };
+    h.kw = [](const std::string & p) { std::string w = p; w.resize(32, '\0'); return w; }; h.ku = [](const std::string & w) { return w; };
+    dialback::Conf c; { const double v = getenv("MTD_TEST_DIALBACK_S") ? atof(getenv("MTD_TEST_DIALBACK_S")) : 0.0; if (v > 0) c.test_period(v); }   // a test switch (named; the IPv4 dial-back's own, read without MTL_TEST as there)
+    o->d.setup(c, h, n->conf().key, &o->rng);
+    return (r977v_db6[blk20] = std::move(o)).get();
+}
+static void r977v_db6_frame(const std::string & blk20, double t, const std::string & from, uint8_t ty, const std::string & body) {   // the tap: REQ6, SENT and DONE; never a FWD, never an 18-byte REQ (the core's own)
+    if (!r977v_db6_on) return;
+    if (ty == dialback::F_REQ) { std::string r18; if (!dialback::req6_parse(body, r18)) return; R977vDb6 * o = r977v_db6_get(blk20); if (!o) return; r977v_n_req6++; o->d.frame(t, from, dialback::F_REQ, r18); return; }
+    if (ty != dialback::F_SENT && ty != dialback::F_DONE) return;
+    auto it = r977v_db6.find(blk20); if (it != r977v_db6.end()) it->second->d.frame(t, from, ty, body);
+}
+static void r977v_core_wire(DirBlk & b) {   // at each core's making (dir_node_make)
+    if (!r977v_db6_on || !b.n) return; const std::string k = b.blk20;
+    b.n->dialback_tap = [k](double t, const std::string & from, uint8_t ty, const std::string & body) { r977v_db6_frame(k, t, from, ty, body); };
+}
+static R977vDb6 * r977v_asker() { for (auto & kv : r977v_db6) if (kv.second->d.asker()) return kv.second.get(); return nullptr; }
+static bool r977v_door6(double t) {   // DIR-I118's proof: the dial-back over IPv6 said REACHABLE within its 30 minutes (the strangers' witnesses of 13.7 are IPv4's and never stand in)
+    if (getenv("MTL_TEST") && getenv("MTD_TEST_REACH6")) return host6_ok;   // a test switch (named, 5.1d's MP6 frame: the IPv6 door taken as proved where no third device can dial back)
+    R977vDb6 * a = r977v_asker(); return a && a->d.db_reachable(t);
+}
+static bool r977v_waits(const std::string & a) {   // a Q of ours waits on that address (a core's, or a region step's)
+    auto qw = dir_q_wait.find(a); if (qw != dir_q_wait.end() && now() <= qw->second.second) return true;
+    for (auto & kv : dir_rgs) if (kv.second.waits_on(a)) return true;
+    return false;
+}
+// the IPv6 socket's receive rule, 18a's with three cases more (v6_class asks here first when an option is on): a 'B' for the
+// asking DialBack (taken here, dropped at the door); an answer from an address a Q of ours waits on (its stand-in); a
+// stranger's Q on a node that announces on the IPv6 DHT now (a fresh stand-in, inside the bounds). Anything else: 18a's rule.
+static bool r977v_class6(const uint8_t ip[16], uint16_t port_n, const char * b, int n, sockaddr_in & out) {
+    const double t = now();
+    if (n == (int) dialback::B_SIZE && memcmp(b, "MTD3B", 5) == 0) {
+        if (!r977v_db6_on) return false;
+        if (t - r977v_b_sec_t >= 1.0) { r977v_b_sec_t = t; r977v_b_sec_n = 0; }
+        if (++r977v_b_sec_n > 50) { r977v_n_b6_drop++; out = d6_mk(D6_UNASKED); return true; }
+        if (R977vDb6 * a = r977v_asker()) { a->d.b_in(t, std::string(b + 5, dialback::NONCE_B), !r977v_contacted6(ip)); r977v_n_b6_in++; }
+        out = d6_mk(D6_UNASKED); return true;   // (never past the door: the line of the loop that reads only the sealed protocol over IPv6 drops it)
+    }
+    if (!r977v_meet6_on || n <= 0 || dirmeet::bad_first((uint8_t) b[0]) || ms_form(b, (size_t) n)) return false;
+    auto ix = v6_by_ep.find(v6_epkey(ip, port_n));
+    if (ix != v6_by_ep.end() && v6eps.count(ix->second) && n != (int) dirmeet::Q_SIZE) { const sockaddr_in s = v6_mk(ix->second); if (r977v_waits(addr_str(s))) { out = s; return true; } }
+    if (!dirmeet::q6_trial(r977v_ann6_now, (size_t) n, (uint8_t) b[0])) return false;
+    const std::string n64 = dirmeet::v6_net64(ip); auto lt = r977v_trial64.find(n64);
+    if ((lt != r977v_trial64.end() && t - lt->second < 1.0) || (t - dir_t_q_sec < 1.0 && dir_q_sec_n >= 50)) { r977v_n_q6_drop++; out = d6_mk(D6_UNASKED); return true; }   // one trial a second a /64; the 50 a second are one bound for both doors (dir_q_try counts it)
+    if (r977v_trial64.size() > 4096) r977v_trial64.clear(); r977v_trial64[n64] = t; r977v_n_q6_in++;
+    out = v6_standin(ip, port_n, false); return true;   // a fresh stand-in: the least recently used fresh one goes, never a held one (V6-I7)
+}
+static bool r977v_rx6(const sockaddr_in & from, const char * buf, int r) {   // the loop's line for the IPv6 socket: a Q's trial or a Q's answer, to dir_q_try (5.1's reader, unchanged)
+    if (!r977v_meet6_on || !is_v6s(from) || r <= 0 || dirmeet::bad_first((uint8_t) buf[0]) || ms_form(buf, (size_t) r)) return false;
+    if (r != (int) dirmeet::Q_SIZE && !r977v_waits(addr_str(from))) return false;
+    if (r == (int) dirmeet::Q_SIZE && !r977v_ann6_now) return false;
+    return dir_q_try(from, buf, r);
+}
+static void r977v_probe6(double t) {   // which address the system sends from now (a UDP "connect" sends nothing): every 60 s
+    if (t < r977v_t_probe) return; r977v_t_probe = t + 60.0;
+    uint8_t cur[16]; bool ok = false;
+    if (fw6_on) { memcpy(cur, host6, 16); ok = host6_ok; }
+    else if (host6_ok) { SOCKET x = socket(AF_INET6, SOCK_DGRAM, IPPROTO_UDP);
+        if (x != INVALID_SOCKET) { sockaddr_in6 d{}; d.sin6_family = AF_INET6; d.sin6_port = htons(53); inet_pton(AF_INET6, "2001:4860:4860::8888", &d.sin6_addr); sockaddr_in6 me{}; socklen_t ml = sizeof me;
+            if (connect(x, (const sockaddr *) &d, sizeof d) == 0 && getsockname(x, (sockaddr *) &me, &ml) == 0 && dirmeet::v6_global((const uint8_t *) &me.sin6_addr)) { memcpy(cur, &me.sin6_addr, 16); ok = true; }
+            CLOSESOCK(x); } }
+    if (ok && r977v_cur6_ok && memcmp(cur, r977v_cur6, 16) != 0) {   // a new temporary address or a new prefix: what was proved was proved for the other address
+        r977v_n_addr++; r977v_db6.clear(); r977v_ann6_now = false;
+        tlog("DIR: the IPv6 address this computer sends from changed: the IPv6 door's verdict is void until a new dial-back (directory-spec 13.6b)\n"); fflush(stdout);
+    }
+    if (ok) memcpy(r977v_cur6, cur, 16); r977v_cur6_ok = ok;
+}
+static void r977v_tick(double t) {   // from dir_core_tick, before the cores' own tick is drained
+    if (!r977v_db6_on && !r977v_meet6_on) return;
+    static double t_next = 0; if (t < t_next) return; t_next = t + 0.1;
+    if (r977v_t0 < -1e17) r977v_t0 = t;
+    r977v_probe6(t);
+    if (r977v_db6_on) {
+        const DirBlk * ask = nullptr; if (host6_ok && V6 != INVALID_SOCKET && r977v_cur6_ok) for (auto & kv : dir_blks) if (kv.second.held && kv.second.n) { ask = &kv.second; break; }   // one asking object, the first held block's (as the IPv4 dial-back)
+        if (ask) r977v_db6_get(ask->blk20);
+        for (auto it = r977v_db6.begin(); it != r977v_db6.end();) {
+            if (!r977v_core(it->first)) { it = r977v_db6.erase(it); continue; }   // its block is gone
+            const bool on = ask && it->first == ask->blk20; if (it->second->d.asker() != on) it->second->d.set_asker(on);
+            it->second->d.tick(t); ++it; }
+    }
+    if (!r977v_meet6_on) return;
+    const bool was = r977v_ann6_now;
+    r977v_ann6_now = r977v_cur6_ok && dirmeet::announce6_ok(dht6_ready(), r977v_cur6, r977v_door6(t), true) && !dir_quiet;
+    if (was != r977v_ann6_now) { tlog("DIR: the meeting points on the IPv6 DHT: this computer %s (directory-spec 5.1e, DIR-I118)\n", r977v_ann6_now ? "announces there now: its IPv6 door is proved" : "no longer announces there"); fflush(stdout); }
+    if (r977v_cur6_ok && dirmeet::v6_hw(r977v_cur6)) { static bool said = false; if (!said) { said = true; tlog("DIR: this computer's IPv6 address is formed from a hardware number: it announces at no meeting point on the IPv6 DHT (5.1e)\n"); fflush(stdout); } }
+    r977v_only6 = dht6_ready() && dht_known.empty() && t - r977v_t0 > 10.0;   // no IPv4 DHT node answered at all: the search may end on IPv6 entries
+    for (auto & kv : dir_blks) if (kv.second.n) { kv.second.n->set_reach6(r977v_ann6_now && kv.second.held); kv.second.n->set_meet6_only(r977v_only6); }
+    for (auto it = r977v_trial64.begin(); r977v_trial64.size() > 2048 && it != r977v_trial64.end();) { if (t - it->second > 1.0) it = r977v_trial64.erase(it); else ++it; }
+}
+// a core's or a region step's request to the DHT, seen here first: 'G' is looked up on the IPv6 DHT as well, 'A' is an
+// announce there. The IPv4 queue is not touched (DIR-I119): its own line takes 'G' and 'P' as before.
+static void r977v_meet6_req(const std::string & blk20, const std::string & req, bool rg) {
+    if (!r977v_meet6_on || req.size() != 21 || (req[0] != 'G' && req[0] != 'A') || !dht6_sock()) return;
+    if (r977v_q.size() >= 256) { r977v_n_drop6++; return; }
+    DirMeetReq q; q.blk20 = blk20; q.req = req; q.t = now(); q.rg = rg; r977v_q.push_back(q);
+    if (rg) { auto rt = dir_rgs.find(blk20); if (rt != dir_rgs.end()) rt->second.fly6(req.substr(1, 20), q.t); }
+}
+static void r977v_meet6_tick() {   // after dir_meet_tick: N6, the IPv6 queue (one new lookup a second, 8 in flight), its answers
+    if (!r977v_meet6_on || !dir_on || dir_blks.empty() || !dht6_ready()) return; const double t = now();
+    if (t >= r977v_t_nest) {   // N6: targets this node draws itself, looked up on the IPv6 DHT: three at the start, one a second, then one every 30 minutes
+        uint8_t x[20]; os_random(x, 20); const int id = dht_start_disjoint(std::string((const char *) x, 20), false, "density estimate 6", 0, 6); lookups[id].nest_lookup = true;
+        r977v_nest_runs++; r977v_t_nest = t + (r977v_nest_runs < 3 ? 1.0 : 1800.0);
+    }
+    int running = 0; for (auto & kv : r977v_run) if (lookup_running(kv.first)) running++;
+    if (!r977v_q.empty() && running < dirmeet::INFLIGHT_MAX && t >= r977v_t_meet) {
+        const DirMeetReq q = r977v_q.front(); const bool v4 = !dht_known.empty();
+        if (q.req[0] == 'A' && !r977v_ann6_now) r977v_q.pop_front();   // the door's proof ended while it waited (DIR-I118)
+        else if (r977v_n6 > 0 || (!v4 && t - q.t > 10)) {   // DIR-I119: with a working IPv4 DHT no IPv6 meet lookup runs without N6; a node with no IPv4 DHT waits 10 s, then runs without the check, said once
+            r977v_q.pop_front();
+            if (r977v_n6 <= 0) { static bool said = false; if (!said) { said = true; tlog("DIR: no N estimate of the IPv6 DHT in 10 s and no IPv4 DHT: a meet lookup there without the density check\n"); fflush(stdout); } }
+            const bool ann = q.req[0] == 'A';
+            const int id = dht_start_disjoint(q.req.substr(1, 20), ann, ann ? "meet announce6" : "meet get6", r977v_n6, 6); r977v_run[id] = q; r977v_t_meet = t + dirmeet::LOOKUP_GAP_S;
+            if (ann) r977v_n_ann6++; else r977v_n_look6++;
+        }
+        else if (t - q.t > 30) { r977v_q.pop_front(); r977v_n_noN6++;   // (the IPv4 half carried the search meanwhile)
+            static double t_said = -1e18; if (t - t_said >= 3600) { t_said = t; tlog("DIR: no N estimate of the IPv6 DHT (never 16 answers): no meet lookup runs there; the IPv4 DHT carries the search (5.1e)\n"); fflush(stdout); } }
+    }
+    for (auto it = r977v_run.begin(); it != r977v_run.end();) {
+        auto lt = lookups.find(it->first); if (lt == lookups.end()) { it = r977v_run.erase(it); continue; }
+        if (!lt->second.done) { ++it; continue; }
+        if (it->second.req[0] == 'G') {
+            std::vector<std::string> v;
+            for (auto & f : lt->second.found) { uint8_t a[16]; uint16_t pn = 0; if (!r977v_real6(f, a, pn)) continue;
+                if (pn == htons(v6_port) && ((host6_ok && memcmp(a, host6, 16) == 0) || (r977v_cur6_ok && memcmp(a, r977v_cur6, 16) == 0) || (mapped6_ok && memcmp(a, mapped6, 16) == 0))) continue;   // (our own announce left out)
+                v.push_back(addr_str(f)); }
+            r977v_n_found6 += v.size();
+            if (it->second.rg) { auto rt = dir_rgs.find(it->second.blk20); if (rt != dir_rgs.end()) rt->second.dht_in6(now(), it->second.req.substr(1, 20), v); }
+            else { auto bt = dir_blks.find(it->second.blk20);
+                if (bt != dir_blks.end() && bt->second.n) { std::string a = "h"; a += it->second.req.substr(1, 20); std::string body; for (auto & s : v) { body.push_back((char) s.size()); body += s; }
+                    dir::put_u(a, (uint64_t) v.size(), 2); a += body; bt->second.n->on_message({ now(), dir::DHT_KEY, a, false }); dir_core_drain(bt->second); } }
+        }
+        it = r977v_run.erase(it);
+    }
+}
+static std::string r977v_status() {   // `dir status`'s DIRV6 line: only while an option is on (no address is said: its class alone)
+    if (!r977v_db6_on && !r977v_meet6_on) return std::string();
+    const double t = now(); R977vDb6 * a = r977v_asker(); uint64_t q6 = 0, a6 = 0; for (auto & kv : dir_blks) if (kv.second.n) { q6 += kv.second.n->q6_sent(); a6 += kv.second.n->a6_sent(); } for (auto & kv : dir_rgs) q6 += kv.second.qs6();   // (the region steps' Qs to IPv6 with the cores')
+    char b[520]; snprintf(b, sizeof b, "DIRV6 dialback6=%d meet6=%d addr=%s door=%s count=%d said=%d rounds=%llu silent=%llu req6=%llu b6_in=%llu b6_drop=%llu addr_changes=%llu announces=%d only6=%d n6=%.0f lookups6=%llu announces6=%llu found6=%llu qs6=%llu a6=%llu trials6=%llu trials6_drop=%llu no_n6=%llu dropped6=%llu\n",
+        r977v_db6_on ? 1 : 0, r977v_meet6_on ? 1 : 0, !r977v_cur6_ok ? "none" : dirmeet::v6_hw(r977v_cur6) ? "hardware" : "global",
+        !a || !a->d.has_verdict() ? "-" : a->d.db_reachable(t) ? "reachable" : a->d.verdict() ? "lapsed" : "not", a ? a->d.last_count() : -1, a ? a->d.last_said() : -1,
+        (unsigned long long) (a ? a->d.n_rounds : 0), (unsigned long long) (a ? a->d.n_noev : 0), (unsigned long long) r977v_n_req6, (unsigned long long) r977v_n_b6_in, (unsigned long long) r977v_n_b6_drop, (unsigned long long) r977v_n_addr,
+        r977v_ann6_now ? 1 : 0, r977v_only6 ? 1 : 0, r977v_n6, (unsigned long long) r977v_n_look6, (unsigned long long) r977v_n_ann6, (unsigned long long) r977v_n_found6, (unsigned long long) q6, (unsigned long long) a6,
+        (unsigned long long) r977v_n_q6_in, (unsigned long long) r977v_n_q6_drop, (unsigned long long) r977v_n_noN6, (unsigned long long) r977v_n_drop6);
+    return b;
+}
+// ---- the selftest's part of lane V, in memory: no socket, no file, no wait
+static bool r977v_selftest(std::string & why) {
+    auto bad = [&](const char * w) { why = w; return false; };
+    // the options are off unless given, and with them off the receive rule's new cases and the requests' second queue do nothing
+    struct Back { bool d, m, a; ~Back() { r977v_db6_on = d; r977v_meet6_on = m; r977v_ann6_now = a; } } back{ r977v_db6_on, r977v_meet6_on, r977v_ann6_now };
+    r977v_db6_on = false; r977v_meet6_on = false; r977v_ann6_now = false;
+    {   dir::NodeConf c; if (c.meet6) return bad("NodeConf::meet6 is on by default");
+        const uint8_t g[16] = { 0x20, 0x01, 0x0d, 0xb8, 0x12, 0x34, 0x56, 0x78, 0, 0, 0, 0, 0, 0, 0, 1 }; sockaddr_in o{}; const std::string q(dirmeet::Q_SIZE, 'x'); const std::string bp = dialback::b_packet(std::string(16, 'n'));
+        const size_t q0 = r977v_q.size();
+        if (r977v_class6(g, htons(41000), q.data(), (int) q.size(), o) || r977v_class6(g, htons(41000), bp.data(), (int) bp.size(), o)) return bad("with both options off the IPv6 socket's receive rule took a packet");
+        r977v_meet6_req(std::string(20, 'b'), "G" + std::string(20, 'p'), false); if (r977v_q.size() != q0) return bad("with --dir-meet6 off a request reached the IPv6 queue");
+        if (!r977v_status().empty()) return bad("with both options off `dir status` gained a line");
+        std::function<std::string()> nx = []() { return std::string(); };
+        if (r977v_arg("--dir-quiet", nx) || r977v_db6_on || r977v_meet6_on) return bad("an option of another lane taken");
+        if (!r977v_arg("--dir-dialback6", nx) || !r977v_db6_on || r977v_meet6_on || !r977v_arg("--dir-meet6", nx) || !r977v_meet6_on) return bad("the two options not taken");
+        // --dir-meet6 on, this node not announcing: a stranger's 1,200 bytes are 18a's `unasked` (DIR-I121)
+        r977v_db6_on = false; if (r977v_class6(g, htons(41000), q.data(), (int) q.size(), o)) return bad("a node that announces nothing on the IPv6 DHT took a stranger's 1,200 bytes as a Q");
+        r977v_meet6_on = false;
+    }
+    // 5.1e's pure rules (dir-meet.h)
+    {   const uint8_t g[16] = { 0x20, 0x01, 0x0d, 0xb8, 0x12, 0x34, 0x56, 0x78, 0x02, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77 };
+        uint8_t hw[16]; memcpy(hw, g, 16); hw[11] = 0xff; hw[12] = 0xfe; uint8_t ul[16]; memcpy(ul, g, 16); ul[0] = 0xfd;
+        if (dirmeet::v6_hw(g) || !dirmeet::v6_hw(hw)) return bad("the hardware-number test of an address");
+        if (!dirmeet::v6_global(g) || dirmeet::v6_global(ul)) return bad("2000::/3");
+        if (dirmeet::v6_net64(g) != std::string((const char *) g, 8) || dirmeet::v6_net48(g) != std::string((const char *) g, 6)) return bad("an address's /64 and /48");
+        if (!dirmeet::net_is6("6:20010db81234") || dirmeet::net_is6("4:c0a80000/16") || dirmeet::net_is6("6") || dirmeet::net_is6("")) return bad("a network's family");
+        if (!dirmeet::q6_room(false, 31) || dirmeet::q6_room(false, 32) || !dirmeet::q6_room(true, 63)) return bad("the budget's IPv6 half (32 of 64; all of it on a node with no IPv4 DHT)");
+        if (!dirmeet::stop6_ok(false, 2, 2, false) || dirmeet::stop6_ok(true, 2, 2, false) || !dirmeet::stop6_ok(true, 1, 2, false) || !dirmeet::stop6_ok(true, 2, 2, true)) return bad("the stop rule's four cases (DIR-I120)");
+        if (!dirmeet::q6_trial(true, 1200, 'x') || dirmeet::q6_trial(false, 1200, 'x') || dirmeet::q6_trial(true, 600, 'x') || dirmeet::q6_trial(true, 1200, 'd') || dirmeet::q6_trial(true, 1200, 'M')) return bad("the receive rule's new case and its refusals (DIR-I121)");
+        if (!dirmeet::announce6_ok(true, g, true, true) || dirmeet::announce6_ok(false, g, true, true) || dirmeet::announce6_ok(true, hw, true, true) || dirmeet::announce6_ok(true, ul, true, true) || dirmeet::announce6_ok(true, g, false, true) || dirmeet::announce6_ok(true, g, true, false)) return bad("who announces on the IPv6 DHT (DIR-I118)");
+        if (dirmeet::meet_key(std::string(16, 'm'), 0, 3, 14, 20000, 1) != dirmeet::meet_key(std::string(16, 'm'), 0, 3, 14, 20000, 1) || dirmeet::Q6_MAX * 2 != dirmeet::Q_MAX || dirmeet::ENT6_MAX != 4) return bad("one point key for both families, or the budget's numbers");
+    }
+    // 13.6b: REQ6's body; a DialBack that does not know it (every core's own, every older node's) drops it at its size check
+    {   const std::string r18 = std::string(16, 'n') + std::string("\x28\xa0", 2); const std::string r19 = dialback::req6_body(r18); std::string back18;
+        if (r19.size() != dialback::REQ6_B || !dialback::req6_parse(r19, back18) || back18 != r18) return bad("REQ6 made and read back");
+        std::string r4 = r19; r4[18] = 4; if (dialback::req6_parse(r4, back18) || dialback::req6_parse(r18, back18) || !dialback::req6_body(r19).empty()) return bad("a REQ6 of another family, or of 18 bytes, read");
+    }
+    // 13.6b: a round in memory. Each node holds a core's DialBack (c: what every version runs) and the host's (h: the IPv6 door's).
+    // A asks over IPv6; an N that knows REQ6 forwards with family 6; M's core sends the 'B' when its host can (new) and refuses when it cannot (old)
+    for (int old_m = 0; old_m < 2; old_m++) for (int old_n = 0; old_n < 2; old_n++) {
+        struct Nd { dialback::DialBack c, h; dirmeet::Drbg rc, rh; };
+        struct Net { std::map<std::string, Nd> n; std::map<std::string, std::vector<std::string>> peers; std::vector<std::pair<std::string, std::pair<uint8_t, std::string>>> q; std::vector<std::pair<std::string, std::string>> bs; };
+        Net N; const std::vector<std::string> names = { "A", "N1", "N2", "N3", "M1", "M2", "M3" };
+        N.peers["A"] = { "N1", "N2", "N3" }; N.peers["N1"] = { "A", "M1" }; N.peers["N2"] = { "A", "M2" }; N.peers["N3"] = { "A", "M3" }; N.peers["M1"] = { "N1" }; N.peers["M2"] = { "N2" }; N.peers["M3"] = { "N3" };
+        for (auto & k : names) { Nd & d = N.n[k]; d.rc.seed("r977v|c|" + k); d.rh.seed("r977v|h|" + k); const std::string me = k;
+            dialback::Hooks h;
+            h.peers = [&N, me]() { return N.peers[me]; }; h.net_of = [](const std::string & x) { return x; }; h.young = [](const std::string &) { return false; };
+            h.holds_ticket = [](const std::string &) { return false; }; h.contacted_ip = [](const std::string &) { return false; };
+            h.kw = [](const std::string & x) { std::string w = x; w.resize(32, '\0'); return w; }; h.ku = [](const std::string & w) { std::string x = w; while (!x.empty() && x.back() == '\0') x.pop_back(); return x; };
+            dialback::Hooks hc = h, hh = h;
+            hc.out = [&N, me](const std::string & to, uint8_t ty, const std::string & b) { N.q.push_back({ to, { ty, me + "|" + b } }); };
+            hc.observed = [](const std::string &, std::string &) { return false; };   // the core's observed address is IPv4's: a neighbour met over IPv6 has none
+            hc.send_b = [&N, old_m](const std::string & ip, uint16_t, const std::string & nonce) { if (ip.size() != 17 || ip[0] != 6 || old_m) return false; N.bs.push_back({ ip, nonce }); return true; };   // (an older M's host refuses family 6)
+            hc.door_port = []() { return (uint16_t) 41000; };
+            hh.out = [&N, me](const std::string & to, uint8_t ty, const std::string & b) { N.q.push_back({ to, { ty, me + "|" + (ty == dialback::F_REQ ? dialback::req6_body(b) : b) } }); };
+            hh.observed = [](const std::string & x, std::string & ip) { ip = std::string(1, '\6') + std::string(15, 'i') + std::string(1, x[0]); return true; };
+            hh.send_b = [](const std::string &, uint16_t, const std::string &) { return false; }; hh.door_port = []() { return (uint16_t) 41006; };
+            d.c.setup(dialback::Conf(), hc, k, &d.rc); d.h.setup(dialback::Conf(), hh, k, &d.rh); }
+        double t = 0; Nd & A = N.n["A"]; A.h.set_asker(true);
+        while (t < 17) { t += 0.1;
+            for (int round = 0; round < 8 && !N.q.empty(); round++) { auto q = N.q; N.q.clear();
+                for (auto & m : q) { const size_t bar = m.second.second.find('|'); const std::string from = m.second.second.substr(0, bar), body = m.second.second.substr(bar + 1); const uint8_t ty = m.second.first; Nd & d = N.n[m.first];
+                    d.c.frame(t, from, ty, body);   // the core's own first, as dir-proto.h does
+                    if (old_n && m.first[0] == 'N') continue;   // (an N that does not know REQ6: no tap)
+                    if (ty == dialback::F_REQ) { std::string r18; if (dialback::req6_parse(body, r18)) d.h.frame(t, from, ty, r18); }
+                    else if (ty == dialback::F_SENT || ty == dialback::F_DONE) d.h.frame(t, from, ty, body); } }
+            for (auto & b : N.bs) if (b.first[16] == 'A') A.h.b_in(t, b.second, true); N.bs.clear();
+            for (auto & k : names) { N.n[k].c.tick(t); N.n[k].h.tick(t); } }
+        for (auto & k : names) if (N.n[k].c.n_req != 0 || N.n[k].c.has_verdict()) return bad("13.6b: a core's own DialBack read a REQ6, or took a verdict from the IPv6 round");
+        if (!old_m && !old_n) { if (!A.h.db_reachable(t) || A.h.last_count() != 3 || A.h.last_said() != 3 || N.n["M1"].c.n_b_sent != 1 || N.n["N1"].h.n_req != 1) return bad("13.6b: an open IPv6 door with three voters that know REQ6: not REACHABLE by 3 of 3"); }
+        else if (A.h.has_verdict() || A.h.n_noev != 1) return bad("13.6b: voters that do not know REQ6, or whose host sends no 'B' over IPv6: the round must say nothing");
+        if (old_n && N.n["N1"].h.n_req != 0) return bad("13.6b: an older N answered a REQ6");
+        if (old_m && !old_n && N.n["M1"].c.n_b_refused == 0) return bad("13.6b: an older M did not refuse the FWD of family 6");
+    }
     return true;
 }
 static void dir_meet_tick() {   // after dht_tick: the N estimate, the meet requests (one new lookup a second, 8 in flight), their answers to the cores
@@ -11834,6 +12767,7 @@ static void dir_core_tick(double t) {
       for (auto & kv : dir_blks) if (kv.second.n) { const bool on = &kv.second == ask; if (kv.second.n->dialback().asker() != on) kv.second.n->set_dialback_asker(on); if (on && mk != last_map && last_map != 0) kv.second.n->dialback().ask_now();
           if (on && dir_db_carry(kv.second.n->dialback(), dir_db_kept, t, dir_db_hold)) { dir_n_db_took++; tlog("DIR: the dial-back's verdict kept across a re-made asking core (directory-spec 13.6a)\n"); fflush(stdout); } }
       last_map = mk; }
+    r977v_tick(t);   // round 977 (13.6b, 5.1e): the IPv6 door's dial-back, its word to the cores (returns at once with both options off)
     const bool sus = sus_hold(t, dir_sus_t);   // v9.8v (5a, DIR-I115): after a suspend notice no core ticks for 6 s: the next tick is a wake
     if (!sus && dir_sus_t > -1e17) { dir_sus_t = -1e18; if (g_suspend == 2) g_suspend = 0; if (dir_sus_pub) { dir_sus_pub = false; for (auto & kv : dir_owns) kv.second.t_pub = -1e18; } }   // (the hold over: every published card issued again at the next look)
     if (!sus) for (auto & kv : dir_blks) { DirBlk & b = kv.second; b.n->set_unix0(u0); b.n->set_reachable(reach && b.held && !dir_quiet);   /* v9.8w (13.8): a quiet member announces nothing */ if (know) dir_core_know(b); b.n->on_tick(t); dir_core_drain(b); }
@@ -11861,7 +12795,7 @@ static rgn::Blk & dir_rg_get(const std::string & blk20) {
     b.own = [](const std::string & k) { return k == dir_dev_key() || k == std::string((const char *) my_pk, 32) || (!dir_day_key().empty() && k == dir_day_key()); };
     b.viewed = [blk20](const std::string & k) { auto bt = dir_blks.find(blk20); return bt != dir_blks.end() && bt->second.fed.count(k) > 0; };   // the core's chosen view holds it
     b.busy = [](const std::string & a) { auto qw = dir_q_wait.find(a); return qw != dir_q_wait.end() && now() <= qw->second.second; };   // a core's Q waits on it (5 s)
-    b.addr_info = [](const std::string & a, std::string & ip, std::string & net) { sockaddr_in x{}; if (!parse_numeric(a, x)) return false; char s[32]; inet_ntop(AF_INET, (const void *) &x.sin_addr, s, sizeof s); ip = s; net = dc_net_of(x); return true; };
+    b.addr_info = [](const std::string & a, std::string & ip, std::string & net) { sockaddr_in x{}; if (!parse_numeric(a, x)) return false; if (r977v_meet6_on && r977v_addr_info6(x, ip, net)) return true;   /* round 977 (5.1e) */ char s[32]; inet_ntop(AF_INET, (const void *) &x.sin_addr, s, sizeof s); ip = s; net = dc_net_of(x); return true; };
     return b;
 }
 static void dir_rg_sync(const std::string & blk20, rgn::Blk & b) {   // the view follows the step's cards: a new one in (dir_take), one let go out unless the core's view holds it
@@ -11877,7 +12811,8 @@ static void dir_rg_tick(double t) {
         if (bt == dir_blks.end() || !bt->second.wanted) { b.drop(); dir_rg_sync(k, b); dir_rg_fed.erase(k); it = dir_rgs.erase(it); continue; }   // (its block no longer wanted)
         b.tick(t);
         for (auto & o : b.outbox()) {
-            if (o.dht) { if (dir_meet_q.size() < 256) { DirMeetReq q; q.blk20 = k; q.req = o.bytes; q.t = now(); q.rg = true; dir_meet_q.push_back(q); } else dir_n_meet_drop++; continue; }
+            if (o.dht) { if (r977v_meet6_on) { b.set_only6(r977v_only6); r977v_meet6_req(k, o.bytes, true); }   /* round 977 (5.1e; B.44 (b)): the region's point on the IPv6 DHT as well */
+                if (dir_meet_q.size() < 256) { DirMeetReq q; q.blk20 = k; q.req = o.bytes; q.t = now(); q.rg = true; dir_meet_q.push_back(q); } else dir_n_meet_drop++; continue; }
             sockaddr_in a{}; if (!parse_numeric(o.to, a)) continue;
             usendto(U, o.bytes.data(), (int) o.bytes.size(), 0, (const sockaddr *) &a, sizeof a); note_sent(a); dir_n_raw_out++; dir_rg_qs++;   // 5.1's Q, from the first socket
         }
@@ -12241,7 +13176,7 @@ static std::string dir_status_line() {
                         !db.has_verdict() ? "-" : db.db_reachable(now()) ? "reachable" : db.verdict() ? "lapsed" : "not", db.last_count(), db.last_said(), db.has_verdict() ? now() - db.verdict_t() : -1.0, (unsigned long long) db.n_rounds, (unsigned long long) db.n_noev, (unsigned long long) dir_n_b_out, (unsigned long long) dir_n_b_in, (unsigned long long) db.n_b_refused,
                         db.witnesses(now()), (unsigned long long) db.n_wit, db.reachable(now()) ? "yes" : "no", db.decided_by(), (unsigned long long) wj_noted, (unsigned long long) wj_taken); dbl = d2; }   // v9.7c (13.7 (5)): verdict= the dial-back's own; wit=, wit_n=, reach=, by=
         else { snprintf(d2, sizeof d2, "DIRDB asker=- b_out=%llu b_in=%llu\n", (unsigned long long) dir_n_b_out, (unsigned long long) dir_n_b_in); dbl = d2; } }
-    return std::string(b) + dir_id_status() + dir_models_status() + dir_speeds_status() + dir_advice_status() + dir_units_status() + dir_heads_status() + dir_disk_status() + dir_agg_status() + dbl + dir_own_control({ "dir", "owner", "status" }) + dir_core_status() + dir_rg_status() + ev;   // v9.5g: DIRID; v9.5h: DIRMODEL; v9.5i: DIRDB; v9.5j: OWNER   // v9.5b: and the cores' lines
+    return std::string(b) + dir_id_status() + dir_models_status() + dir_speeds_status() + dir_advice_status() + dir_units_status() + dir_heads_status() + dir_disk_status() + dir_agg_status() + dbl + r977v_status() /* round 977: DIRV6, only with --dir-dialback6 or --dir-meet6 */ + dir_own_control({ "dir", "owner", "status" }) + dir_core_status() + dir_rg_status() + ev;   // v9.5g: DIRID; v9.5h: DIRMODEL; v9.5i: DIRDB; v9.5j: OWNER   // v9.5b: and the cores' lines
 }
 static std::string dir_control(const std::vector<std::string> & w) {
     if (!dir_on) return "bad: this node runs without --dir\n";
@@ -12319,6 +13254,7 @@ static void dir_units_tick(double t) {
 static void dir_tick(double t) {   // in the loop, beside dc_tick
     if (!dir_on) return;
     dir_units_tick(t);   // v9.5p (14.1): the templates, before the published cards
+    r977s_tick(t);   // v9.8z (round 977; 5b.5): the owner's REVOKEs offered to the cores (nothing without --dir-revoke-swarm)
     dir_own_tick(t);
     dir_id_tick(t);   // v9.5g (3a): the day identity, the proofs, the weights, the trust file, D\proven
     dir_owner_tick(t);   // v9.5j (3b): the OWNQs, the answers after 50 ms, the .route's OWN, the REVOKEs pushed
@@ -16242,6 +17178,7 @@ int main(int argc, char ** argv) {
         else if (a == "--pay-work" || a == "--pay-tickets") { next(); printf("PAY: %s: the path to the ledger is not in this build: earning is off, the node goes on (directory-spec 3b.13, WK-I2)\n", a.c_str()); }   // v9.8x (round 971)
 #endif
         else if (a == "--friends") fr_file = next();   // v9.6m (directory-spec 10.11): the engine's friends file (MT_BLOCK_FRIENDS's), read by mt-block's rule
+        else if (r977p_arg(a, next) || r977v_arg(a, next) || r977l_arg(a, next) || r977s_arg(a, next) || r977d_arg(a, next)) { }   // v9.8z (round 977): the five lanes' options, each off by default (the list: the head comment's v9.8z entry)
         else if (a == "--beacon") bcn_file = next();   // v9.7k (link-spec 17.2): the release's beacon.json
         else if (a == "--bcn-test-chain") { const std::string s1 = next(), s2 = next(), s3 = next(), s4 = next(); return bk::test_chain(s1, s2, s3, s4); }   // v9.7k: a test tool (MTL_TEST); v9.7n: KEY_HEX FROM COUNT FILE (8n.1)
         else if (a == "--offer") dir_offer_file = next(); else if (a == "--advice") advice_dir = next();   // v9.5l (directory-spec 12b): the offer file (share_mb, read only); the one-shot adviser
@@ -16422,6 +17359,13 @@ int main(int argc, char ** argv) {
               st_line("selftest: earning EARN not in this build (MT_NO_PAY, or no ledger header beside the tree: directory-spec 3b.13)\n");
 #endif
             }
+            { std::string zwhy, zpay; const char * zat = "";   // v9.8z (round 977): the five lanes' pieces, each pure (no socket, no file, no wait)
+              bool zok = r977p_selftest(zpay); if (!zok) { zat = "the ledger's answers: "; zwhy = zpay; }
+              if (zok && !r977v_selftest(zwhy)) { zok = false; zat = "IPv6: "; }
+              if (zok && !r977l_selftest(zwhy)) { zok = false; zat = "the link: "; }
+              if (zok && !r977s_selftest(zwhy)) { zok = false; zat = "the swarm: "; }
+              if (zok && !r977d_selftest(zwhy)) { zok = false; zat = "a head's sources: "; }
+              st_line("selftest: round 977's pieces M977 %s%s%s%s%s\n", zok ? "ok (every option off by default and the old path taken with it off; 3b.13b, WK-I11: an answer by the newer check against the older, the parameters' record kept and refused when changed, the denied list's text, an evidence file's cover, 0x77's two parts; 13.6b: REQ6 made and read, a round in four frames, old and new; 5.1e's pure rules; link-path-spec 8d: a quiet pair's burst 40 packets with the mend off and 4 with it on; 8a: the opener's range; 5b.5: a REVOKE's crossing with its acknowledgements, retries and bounds, DIR-I131 on real signatures; 5a.31: a range off its units; 5c.19: the parts' parse, a head's record with the parts off against the header's, RB's (A) to (O); " : "WRONG at ", zok ? r977l_gate_word() : zat, zok ? (zpay.empty() ? "" : "; the ledger's answers: ") : zwhy.c_str(), zok ? zpay.c_str() : "", zok ? ")" : ""); }
             { std::string ywhy; const bool yok = m974_selftest(ywhy);   // v9.8y (round 974)
               st_line("selftest: round 974's pieces M974 %s%s\n", yok ? "ok (3b.9: `ok 0 replaced` only on an empty list of a replaced owner key; link-spec 15b, SP-I5 to SP-I7: field 21 on the published card with a door held by an open member, 5 bytes, none for a private member or with no door, a hand-over card's own type 21 dropped, a type this version does not know kept, a card at its 1,100 bytes keeps every other field and goes without field 21, counted, the state moves with the door, the reader's forms; 13.6a, DIR-I122: witnesses and a verdict kept and taken end at their own times, a core with its own takes nothing, an empty copy is not taken, nothing kept inside the hold after a new mapped address; 13.8: no_announce off by default; 3b.13a: an old epoch's rule and its name in old\\, denied.txt's text, the CH line)" : "WRONG: ", yok ? "" : ywhy.c_str()); }
             { std::string qwhy; const bool qok = pk::m969_selftest(qwhy);   // v9.8w (round 969)
@@ -17094,6 +18038,7 @@ int main(int argc, char ** argv) {
         if (dht_on) {
             dht_tick();   // (first: it resolves the bootstrap names the lookups start from)
             dir_meet_tick();   // v9.5b (directory-spec 5.1): the directory's meet lookups and its N estimate
+            r977v_meet6_tick();   // round 977 (5.1e): the same on the IPv6 DHT (returns at once without --dir-meet6)
             for (auto & sp : sessions) {
                 Session & s = *sp; if (!s.seek) continue;
                 if (s.dk == 0 && dht6_ready()) dht6_session_tick(s, t);   // v9.4a (link-path-spec 18a): the pair's names on the IPv6 DHT as well, from the start
@@ -17239,6 +18184,7 @@ int main(int argc, char ** argv) {
                 if ((door_i == 0 || door_i == 2) && own_host_ep(from)) { own_echo++; continue; }   // v9.3l (link-security-spec 8b, SEC-I1): our own broadcast come back: before any check
                 meter_add(from, buf, r, false);   // v9.3l (link-path-spec 20, MT-I1)
                 if (door_i == 0) rm_note_rx(from, now());   // v9.2: an IP we sent to stays remembered while its packets come
+                if (door_i == 3 && r977v_meet6_on && r977v_rx6(from, buf, r)) continue;   // round 977 (5.1e, DIR-I121): a Q's trial or a Q's answer on the IPv6 socket
                 if (door_i == 3 && !(r >= 4 && memcmp(buf, "MTL3", 4) == 0) && !(dht_on && buf[0] == 'd' && is_d6s(from) && (ntohl(from.sin_addr.s_addr) & 0x00FFFFFFu) != D6_UNASKED) && !stun6_is(from) && !(is_v6s(from) && ms_form(buf, (size_t) r))) continue;   // v8.5: only the sealed protocol over IPv6 (V6-I2); v9.4a: and the IPv6 DHT's answers from a node we asked (18a); v9.4: and STUN from the STUN6 server (18b); v9.6k (22b): and a STUN answer from a pair's endpoint (its id checked in stun6_take)
                 if (door_i == 3 && (stun6_is(from) || (is_v6s(from) && ms_form(buf, (size_t) r)))) { stun6_take(from, buf, (size_t) r); continue; }   // v9.4 (18b); v9.6k (22b): a member's too
                 if (door == 0 && pm_from(from)) { pm_parse((const uint8_t *) buf, (size_t) r, from); continue; }   // v8.9: the router's answers (P4)

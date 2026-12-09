@@ -34,7 +34,7 @@ struct SpreadConf {
     double graft_rate = 100, graft_burst = 600;   // GOSSIP answers to one asker: 100 a second, 600 at once (a restarted member's refill)
     size_t pend_max = 4096, items_max = 2000, card_max = 1100, digest_take_max = 4000;
     bool plumtree = false; int plum_gap = 3;   // step B (PLUMTREE_EAGER): off until a test needs it
-    int news_eager = 2; double news_relay_s = 60, news_rate = 4, news_burst = 8;   // v9.5x (5a.11 (4)): a key new to us goes as a GOSSIP to the 2 neighbours that relayed to us the latest (60 s), 4 such cards a second (8 at once), the rest lazily
+    int news_eager = 2; double news_relay_s = 60, news_rate = 4, news_burst = 8; bool revoke_swarm = false; size_t rev_max = 64; int rev_tries = 6; double rev_retry_s = 2, rev_keep_s = 3600, rev_ask_rate = 4, rev_ask_burst = 8;   /* round 977 (directory-spec 5b.5; the struct's last members; off: kind 6 ignored as before): 64 REVOKEs a core; an unacknowledged IHAVE said 6 times (at 0, 2, 6, 14, 30, 62 s); dropped an hour after its device's card left the store; 4 asks a second to one announcer (8 at once) */   // v9.5x (5a.11 (4)): a key new to us goes as a GOSSIP to the 2 neighbours that relayed to us the latest (60 s), 4 such cards a second (8 at once), the rest lazily
 };
 enum : uint8_t { F_GOSSIP = 0x20, F_IHAVE = 0x21, F_GRAFT = 0x22, F_PRUNE = 0x23, F_SYNC = 0x24, F_SYNC_HASH = 0x25 };
 enum : uint8_t { K_CARD = 1, K_TWICE = 5, K_REVOKE = 6, K_EXVF = 7, K_EXEV = 8, K_HEAD = 9 };   // v9.5p: 9, a tree head (update-trust-spec 4d)   // 5: 03.3's TWICE (directory-spec 3a.4, built 18 Nov); 6 reserved (03.11's REVOKE: ignored in this version)
@@ -56,6 +56,9 @@ inline bool twice_split(const std::string & ev, std::string & a, std::string & b
 }
 inline std::string twice_wrap(const std::string & a, const std::string & b) { std::string e = "DNTW1"; dirmeet::put_le(e, a.size(), 2); e += a; dirmeet::put_le(e, b.size(), 2); e += b; return e; }
 static const size_t TWICE_KEEP_MAX = 1000;
+static const uint64_t REVOKE_T = 0xFFFFFFFFFFFFFFFEull;   // round 977 (5b.5): a REVOKE's id: the revoked device's key | 0xFF..FE (one a device key)
+static const size_t REVOKE_ITEM_B = 141;                  // mt-card.h's REVOKE_B ("DNOR1" | owner | device | from | sig): one datagram
+static const uint8_t REV_HELD = 0xFF, REV_SEEN = 0xFE;    // the acknowledgement: a GRAFT of 43 bytes of kind 6 whose last byte says "held here" or "seen, not this swarm's to keep"
 
 // an item's structure (integrity-spec 9.6b's EXEV, 6b's EXVF): its signer (32), its t (unix ms); false: not one. Its
 // signature covers every byte before its last 64, under item_domain(kind)
@@ -96,7 +99,7 @@ struct Hooks {   // the host's (the DirNode's)
     std::function<void(double, const std::string &, const std::set<std::string> *)> records;   // v9.5t (directory-spec 5a.6, d2): the host sends `to` its DEAD and LEAVE records (nullptr: the newest; else of those keys); unset: none
     std::function<void(double, const std::string &)> relayed;   // v9.5t (directory-spec 5a.7): `from` announced (IHAVE, GOSSIP) an id that is not its own: the host's silent-neighbour rule
     std::function<void(double, const std::string &, const std::string &)> heard;   // v9.5v (directory-spec 5a.9): `from` named this id to us: an IHAVE entry or a GOSSIP (it has it), a GRAFT (it asks it from us)
-    std::function<void(double, const std::string &, const std::string &)> told;    // v9.5v (5a.9): we announced this id lazily to `to`: an item taken new from another sender, not one a SYNC's digest asked
+    std::function<void(double, const std::string &, const std::string &)> told; std::function<int(const std::string &, std::string &, uint64_t &)> revoke_ok; std::function<void(double, const std::string &)> revoke_new;   /* round 977 (5b.5, DIR-I131; the struct's last members): revoke_ok, the host's check of a REVOKE's 141 bytes: 1 this swarm's (its signature checks and a held card of its device shows field 13 by its owner; the device's 32 bytes and its `from` out), 0 well signed and not this swarm's to keep, -1 not a REVOKE or wrongly signed; unset: none taken. revoke_new: a REVOKE kept new from the swarm */    // v9.5v (5a.9): we announced this id lazily to `to`: an item taken new from another sender, not one a SYNC's digest asked
 };
 
 class Spread {
@@ -144,6 +147,7 @@ public:
         for (auto & it : items_) if (!mute_) gossip_send(t, head, it.first, it.second.kind, 0, -1);
     }
     void link(double t, const std::string & k, bool up) {   // a new active link: the lower key's SYNC_HASH (one exchange); a link down: its batch gone
+        if (c_.revoke_swarm) rev_link(t, k, up);   // round 977 (5b.5)
         if (!up) { batch_.erase(k); batch_t_.erase(k); lazy_.erase(k); relay_t_.erase(k); return; }   // (v9.5x: and its relaying, 5a.11 (4))
         lazy_.erase(k); if (h_.kw(me_) < h_.kw(k)) sync_hash_send(t, k);
     }
@@ -154,6 +158,109 @@ public:
     void sync_to(double t, const std::string & k) { sync_hash_send(t, k); }
     double took_at() const { return t_took_; }
 
+    // ---- round 977 (directory-spec 5b.5; open item B.46 (b)): kind 6, a REVOKE in the swarm as an acknowledged record. Nothing of
+    // this runs unless SpreadConf::revoke_swarm (off: a frame of kind 6 is ignored exactly as before, DIR-I130). A held REVOKE is
+    // kept apart from items_: SYNC's entries and its hash never hold one (DIR-I134), so two neighbours of which one has the option
+    // off still agree on their SYNC_HASH. The frames are 5b's own: an IHAVE entry of kind 6 names it, a GRAFT of 42 bytes asks it,
+    // a GOSSIP of kind 6 carries its 141 bytes in one datagram, and a GRAFT of 43 bytes whose last byte is REV_HELD or REV_SEEN is
+    // the acknowledgement (a member without the option answers none of the three: gossip_send finds no item of that id).
+    struct RevTo { int tries = 0; double next = 0; bool acked = false; };
+    struct Rev { std::string bytes; uint64_t from = 0; double t_got = 0, t_card = 0; int round = 0; std::map<std::string, RevTo> to; };
+    uint64_t n_rev_kept = 0, n_rev_in = 0, n_rev_ihave = 0, n_rev_ask = 0, n_rev_ack_in = 0, n_rev_ack_out = 0, n_rev_giveup = 0, n_rev_full = 0, n_rev_bad = 0, n_rev_seen = 0, n_rev_ask_limited = 0, n_rev_dropped = 0, n_rev_unasked = 0;
+    const std::map<std::string, Rev> & revokes() const { return revokes_; }
+    static std::string rev_id(const std::string & dev32) { std::string s = dev32.substr(0, 32); s.resize(32, '\0'); dirmeet::put_le(s, REVOKE_T, 8); return s; }
+    // the host offers a REVOKE it holds: 1 kept new, 2 held already, 0 not this swarm's (no held card of its device shows field 13
+    // by its owner), -1 refused, -2 the cap, -3 the option is off
+    int offer_revoke(double t, const std::string & w) {
+        if (!c_.revoke_swarm) return -3;
+        for (auto & kv : revokes_) if (kv.second.bytes == w) return 2;   // (held: no second check of its signature)
+        std::string dev; uint64_t fr = 0; if (w.size() != REVOKE_ITEM_B || !h_.revoke_ok) return -1;
+        const int ok = h_.revoke_ok(w, dev, fr); if (ok <= 0) return ok < 0 ? -1 : 0;
+        return rev_keep(t, w, dev, fr, std::string(), 0);
+    }
+private:
+    std::map<std::string, Rev> revokes_; std::map<std::string, std::pair<double, double>> rev_tok_; std::map<std::pair<std::string, std::string>, double> rev_asked_; double rev_t_ = -1e18;
+    int rev_keep(double t, const std::string & w, const std::string & dev, uint64_t fr, const std::string & from, int round) {   // checked by the caller
+        const std::string id = rev_id(dev); auto it = revokes_.find(id);
+        if (it != revokes_.end()) { if (it->second.bytes == w || it->second.from <= fr) return 2;   // one a device key: the earliest `from` stands (directory-spec 3b.9's rule)
+            revokes_.erase(it); }
+        else if (revokes_.size() >= c_.rev_max) { n_rev_full++; return -2; }
+        Rev x; x.bytes = w; x.from = fr; x.t_got = x.t_card = t; x.round = std::max(0, std::min(round, 255)); revokes_[id] = x; n_rev_kept++;
+        if (!from.empty() && h_.revoke_new) h_.revoke_new(t, w);
+        rev_spread(t, id, from); return 1;
+    }
+    std::vector<std::string> rev_targets() const { std::set<std::string> s; for (auto & p : h_.peers()) s.insert(p); for (auto & hd : h_.heads()) s.insert(hd); if (h_.ups) for (auto & u : h_.ups()) s.insert(u);   /* a head's own sources: how a REVOKE enters a swarm from a head that observes it */ s.erase(me_); return std::vector<std::string>(s.begin(), s.end()); }
+    void rev_ihave_send(double t, const std::string & to, const std::string & id, Rev & r) {   // one IHAVE of one entry; the next at 2, 4, 8, 16, 32 s
+        RevTo & x = r.to[to]; std::string m(1, '\1'); m += id; m.push_back((char) r.round); m.push_back((char) K_REVOKE); h_.out(to, F_IHAVE, m); n_rev_ihave++;
+        x.tries++; x.next = t + c_.rev_retry_s * (double) (1 << std::min(x.tries - 1, 10));
+    }
+    void rev_spread(double t, const std::string & id, const std::string & except) {
+        auto it = revokes_.find(id); if (it == revokes_.end()) return;
+        if (!except.empty()) it->second.to[except].acked = true;   // (its sender holds it)
+        if (mute_) return;   // (a mute never relays: the emulator's hostile switch)
+        for (auto & p : rev_targets()) if (p != except && !it->second.to.count(p)) rev_ihave_send(t, p, id, it->second);
+    }
+    void rev_ack(const std::string & to, const std::string & id, uint8_t how) { std::string g = id; g.push_back('\0'); g.push_back((char) K_REVOKE); g.push_back((char) how); h_.out(to, F_GRAFT, g); n_rev_ack_out++; }
+    bool rev_ask_token(const std::string & from, double t) {   // the asks to one announcer: rev_ask_rate a second, rev_ask_burst at once
+        if (rev_tok_.size() > 4096) rev_tok_.clear();
+        auto ins = rev_tok_.emplace(from, std::make_pair(c_.rev_ask_burst, t)); auto & g = ins.first->second;
+        g.first = std::min(c_.rev_ask_burst, g.first + (t - g.second) * c_.rev_ask_rate); g.second = t; if (g.first < 1) return false; g.first -= 1; return true;
+    }
+    static bool rev_is_id(const std::string & id) { return id.size() == ID_B && dirmeet::get_le((const uint8_t *) id.data() + 32, 8) == REVOKE_T; }
+    void rev_ihave(double t, const std::string & from, const std::string & id, int round) {
+        if (!rev_is_id(id)) return;
+        auto it = revokes_.find(id);
+        if (it != revokes_.end()) { it->second.to[from].acked = true; rev_ack(from, id, REV_HELD); return; }   // held: said so, and its sender needs no copy from us
+        if (is_bad(from, id, t)) return;
+        if (!rev_ask_token(from, t)) { n_rev_ask_limited++; return; }
+        if (rev_asked_.size() > 4096) rev_asked_.clear();
+        rev_asked_[{ from, id }] = t;
+        std::string g = id; g.push_back((char) std::max(0, std::min(round, 255))); g.push_back((char) K_REVOKE); h_.out(from, F_GRAFT, g); n_rev_ask++;
+    }
+    void rev_graft(double t, const std::string & from, const std::string & id, int how) {   // how: -1 an ask (42 bytes), else the 43rd byte
+        if (!rev_is_id(id)) return;
+        auto it = revokes_.find(id);
+        if (how == (int) REV_HELD || how == (int) REV_SEEN) { n_rev_ack_in++; if (it != revokes_.end()) { auto x = it->second.to.find(from); if (x != it->second.to.end()) x->second.acked = true; }   /* only one we told: no state for a stranger's word */ return; }
+        if (how >= 0 || it == revokes_.end() || mute_) return;   // (a piece number: a REVOKE is one datagram; not held: nothing to give)
+        if (!graft_token(from, t)) { n_graft_limited++; return; }
+        std::string m = id; m.push_back((char) it->second.round); m.push_back((char) K_REVOKE); dirmeet::put_le(m, it->second.bytes.size(), 2); m += it->second.bytes; h_.out(from, F_GOSSIP, m); n_gossip_out++;
+    }
+    void rev_gossip(double t, const std::string & from, const std::string & id, int round, const std::string & w) {
+        n_rev_in++; if (!rev_is_id(id) || is_bad(from, id, t)) return;
+        { auto a = rev_asked_.find({ from, id }); if (a == rev_asked_.end() || t - a->second > 10) { n_rev_unasked++; return; } rev_asked_.erase(a); }   // only what we asked of that sender within 10 s (no signature is checked for a stranger's push)
+        { auto it = revokes_.find(id); if (it != revokes_.end() && it->second.bytes == w) { it->second.to[from].acked = true; rev_ack(from, id, REV_HELD); return; } }
+        std::string dev; uint64_t fr = 0; const int r = (w.size() == REVOKE_ITEM_B && h_.revoke_ok) ? h_.revoke_ok(w, dev, fr) : -1;
+        if (r < 0 || rev_id(dev) != id) { mark_bad(from, id, t); n_rev_bad++; return; }   // not a REVOKE, wrongly signed, or under another device's id (DIR-I131)
+        if (r == 0) { n_rev_seen++; rev_ack(from, id, REV_SEEN); return; }   // well signed, not this swarm's to keep: its sender stops, nobody is blamed
+        const int k = rev_keep(t, w, dev, fr, from, round + 1);
+        rev_ack(from, id, k == 1 || k == 2 ? REV_HELD : REV_SEEN);
+    }
+    void rev_link(double t, const std::string & k, bool up) {   // a link down: its state gone; a new link: every held REVOKE named to it once more
+        for (auto & kv : revokes_) kv.second.to.erase(k);
+        rev_tok_.erase(k);
+        if (up && !mute_) for (auto & kv : revokes_) rev_ihave_send(t, k, kv.first, kv.second);
+    }
+    void rev_tick(double t) {   // once a second: the retries, the targets that came, a REVOKE whose device's card is held no more
+        if (t - rev_t_ < 1.0) return; rev_t_ = t;
+        for (auto it = rev_asked_.begin(); it != rev_asked_.end();) { if (t - it->second > 10) it = rev_asked_.erase(it); else ++it; }
+        if (revokes_.empty()) return;
+        const std::vector<std::string> tg = rev_targets(); const std::set<std::string> ts(tg.begin(), tg.end());
+        for (auto it = revokes_.begin(); it != revokes_.end();) {
+            Rev & r = it->second;
+            if (!h_.bytes_of(h_.ku(it->first.substr(0, 32)), 0).empty()) r.t_card = t;
+            else if (t - r.t_card > c_.rev_keep_s) { it = revokes_.erase(it); n_rev_dropped++; continue; }
+            for (auto x = r.to.begin(); x != r.to.end();) { if (!ts.count(x->first)) x = r.to.erase(x); else ++x; }
+            if (!mute_) for (auto & p : tg) {
+                auto x = r.to.find(p);
+                if (x == r.to.end()) { rev_ihave_send(t, p, it->first, r); continue; }
+                if (x->second.acked || t < x->second.next) continue;
+                if (x->second.tries >= c_.rev_tries) { x->second.acked = true; n_rev_giveup++; continue; }   // six said, none acknowledged: a member without the option; nothing more over this link
+                rev_ihave_send(t, p, it->first, r);
+            }
+            ++it;
+        }
+    }
+public:
     void frame(double t, const std::string & from, uint8_t type, const std::string & b) {
         switch (type) {
         case F_IHAVE: {
@@ -162,6 +269,7 @@ public:
             if (h_.heard) for (size_t i = 0; i < n; i++) h_.heard(t, from, b.substr(1 + 42 * i, ID_B));   // v9.5v (5a.9)
             for (size_t i = 0; i < n; i++) {
                 const std::string id = b.substr(1 + 42 * i, ID_B); const int round = (uint8_t) b[1 + 42 * i + 40]; const uint8_t kind = (uint8_t) b[1 + 42 * i + 41];
+                if (c_.revoke_swarm && kind == K_REVOKE) { rev_ihave(t, from, id, round); continue; }   // round 977 (5b.5)
                 if (is_bad(from, id, t)) continue;
                 if (!want_id(id, kind)) {   // step B's optimisation: an IHAVE 3 rounds below the GOSSIP that came: its sender grafted, the GOSSIP's pruned
                     if (kind == K_TWICE) twice_wait_note(t, from, id, round);   // round 523 (3a.4, DIR-I75): a TWICE of a key unknown here, remembered 120 s
@@ -175,6 +283,7 @@ public:
         }
         case F_GRAFT: {
             if (b.size() != 42 && b.size() != 43) return; const std::string id = b.substr(0, ID_B); const int round = (uint8_t) b[40]; const uint8_t kind = (uint8_t) b[41];
+            if (c_.revoke_swarm && kind == K_REVOKE) { rev_graft(t, from, id, b.size() == 43 ? (int) (uint8_t) b[42] : -1); return; }   // round 977 (5b.5): an ask, or the acknowledgement
             if (h_.heard) h_.heard(t, from, id);   // v9.5v (5a.9): it asks it from us: it takes it from us
             if (c_.plumtree) lazy_.erase(from);   // its sender becomes eager
             if (!graft_token(from, t)) { n_graft_limited++; return; }
@@ -204,6 +313,7 @@ public:
         }
     }
     void tick(double t) {
+        if (c_.revoke_swarm) rev_tick(t);   // round 977 (5b.5)
         if (!twice_wait_.empty() && t - twice_wait_t_ >= 1.0) { twice_wait_t_ = t;   // round 523 (3a.4, DIR-I75): once a second, a remembered TWICE pulled once its key is known
             for (auto it = twice_wait_.begin(); it != twice_wait_.end();) {
                 const TwWait & w = it->second;
@@ -330,6 +440,7 @@ private:
     void gossip_in(double t, const std::string & from, const std::string & b) {
         if (b.size() < GOSSIP_HDR) return; const std::string id = b.substr(0, ID_B); const int round = (uint8_t) b[40]; const uint8_t kind = (uint8_t) b[41];
         const size_t len = (size_t) dirmeet::get_le((const uint8_t *) b.data() + 42, 2); if (b.size() != GOSSIP_HDR + len) return;
+        if (c_.revoke_swarm && kind == K_REVOKE) { rev_gossip(t, from, id, round, b.substr(GOSSIP_HDR)); return; }   // round 977 (5b.5)
         if (is_bad(from, id, t)) return; n_gossip_in++; const std::string w = b.substr(GOSSIP_HDR);
         const bool own = id.compare(0, 32, h_.kw(me_)) == 0;   // v9.5y (5a.12): a card of our own key answers our ask (no neighbour announces it to us): not relaying
         if (!own && id.compare(0, 32, h_.kw(from)) != 0) { if (h_.relayed) h_.relayed(t, from); relay_t_[from] = t; }   // v9.5t (5a.7); v9.5x (5a.11 (4))
@@ -606,6 +717,91 @@ inline bool kinds_selftest(std::string & why) {
     if (!sp.offer(30.0, K_HEAD, head((u - 2000) * 1000)) || sp.has_item(sp.id_of(S, (u - 3000) * 1000)) || !sp.has_item(sp.id_of(S, (u - 3000 + 1) * 1000))) return bad("a ninth head did not push out the oldest head only");
     for (int i = 0; i < 16; i++) if (!sp.has_item(sp.id_of(S, (u - 5000 + (uint64_t) i) * 1000))) return bad("a ninth head pushed out evidence");
     if (!sp.offer(31.0, K_EXEV, exev((u - 1000) * 1000)) || sp.has_item(sp.id_of(S, (u - 5000) * 1000))) return bad("a seventeenth evidence item did not push out the oldest evidence item");
+    return true;
+}
+
+// ---- round 977 (directory-spec 5b.5): kind 6's pure check, in memory: four nodes in a line (n0 - n1 - n2 - n3), stand-in REVOKEs
+// ("DNOR1" | owner | device | from | BLAKE2b-512 of them) and a stand-in store (a device's card "held" with field 13 by an owner).
+// With the option off nothing of kind 6 is kept, asked, answered or marked bad; with it on at n0, n1 and n2 a REVOKE crosses
+// the line, each link acknowledged; n3 (off: a member of an older version) answers nothing and is told six times, then no more;
+// a REVOKE no card of this swarm names is acknowledged as seen and not kept; a forged one marks its sender bad for that id;
+// an unasked GOSSIP is not checked; the earlier `from` of two stands; items() (SYNC's entries) never holds one.
+inline bool selftest_revoke(std::string & why) {
+    struct Q { double t; int from, to; uint8_t ty; std::string body; };
+    const int N = 4; std::vector<Spread> sp((size_t) N); std::vector<dirmeet::Drbg> rng((size_t) N); std::vector<std::set<std::string>> cards((size_t) N); std::vector<Q> q; double now = 0;
+    std::vector<int> n_new((size_t) N, 0); int ih23 = 0; uint64_t out_n = 0;
+    auto name = [](int i) { return std::string("n") + std::to_string(i); };
+    auto idx = [](const std::string & k) { return k.size() == 2 && k[0] == 'n' ? k[1] - '0' : -1; };
+    auto bad = [&](const char * w) { why = w; return false; };
+    auto kw = [](const std::string & k) { std::string w = k; w.resize(32, '\0'); return w; };
+    auto ku = [](const std::string & w) { std::string k = w; while (!k.empty() && k.back() == '\0') k.pop_back(); return k; };
+    auto rv = [&](const std::string & owner, const std::string & dev, uint64_t from, bool forged) { std::string b = "DNOR1" + kw(owner) + kw(dev); dirmeet::put_le(b, from, 8); std::string s = dirmeet::b2b("rv-sig|" + b, 64); if (forged) s[0] ^= 1; return b + s; };
+    auto mk = [&](int i, bool on) {
+        rng[(size_t) i].seed("rv-selftest-" + std::to_string(i)); Hooks h;
+        h.out = [&, i](const std::string & to, uint8_t ty, const std::string & b) { const int j = idx(to); if (j < 0 || j >= N || j == i) return; out_n++;
+            if (i == 2 && j == 3 && ty == F_IHAVE && b.size() == 43 && (uint8_t) b[42] == K_REVOKE) ih23++; q.push_back({ now + 0.005, i, j, ty, b }); };
+        h.peers = [i, name, N]() { std::vector<std::string> v; if (i > 0) v.push_back(name(i - 1)); if (i < N - 1) v.push_back(name(i + 1)); return v; };
+        h.heads = []() { return std::vector<std::string>(); }; h.ups = []() { return std::vector<std::string>(); }; h.kw = kw; h.ku = ku;
+        h.wants = [](const std::string &, uint64_t) { return false; };
+        h.bytes_of = [&cards, i](const std::string & k, uint64_t) { for (auto & c : cards[(size_t) i]) if (c.compare(0, k.size() + 1, k + "|") == 0) return std::string("card"); return std::string(); };
+        h.fresh = []() { return std::vector<std::pair<std::string, uint64_t>>(); };
+        h.card_id = [](const std::string &, std::string &, uint64_t &) { return false; };
+        h.take = [](double, const std::string &, const std::string &, int, bool) { return -1; };
+        h.verify = [](const std::string &, const std::string &, const std::string &) { return false; };
+        h.unix_now = [&now]() { return 1794960000.0 + now; }; h.item_new = [](double, uint8_t, const std::string &) {};
+        h.revoke_ok = [&cards, i, ku](const std::string & w, std::string & dev, uint64_t & fr) {
+            if (w.size() != REVOKE_ITEM_B || w.compare(0, 5, "DNOR1") != 0 || dirmeet::b2b("rv-sig|" + w.substr(0, 77), 64) != w.substr(77)) return -1;
+            dev = w.substr(37, 32); fr = dirmeet::get_le((const uint8_t *) w.data() + 69, 8);
+            return cards[(size_t) i].count(ku(dev) + "|" + ku(w.substr(5, 32))) ? 1 : 0; };
+        h.revoke_new = [&n_new, i](double, const std::string &) { n_new[(size_t) i]++; };
+        SpreadConf c; c.revoke_swarm = on; sp[(size_t) i] = Spread(); sp[(size_t) i].setup(c, h, name(i), &rng[(size_t) i]);
+    };
+    auto run = [&](double until) {
+        while (now < until) { now += 0.05;
+            for (size_t k = 0; k < q.size();) { if (q[k].t <= now) { const Q m = q[k]; q.erase(q.begin() + (long) k); sp[(size_t) m.to].frame(now, name(m.from), m.ty, m.body); } else k++; }
+            for (int i = 0; i < N; i++) sp[(size_t) i].tick(now); } };
+    const std::string R1 = rv("ownerA", "devX", 1000, false), idX = Spread::rev_id(kw("devX"));
+    // (1) the option off everywhere: nothing of kind 6 is kept, asked, answered or blamed; no frame leaves for it
+    for (int i = 0; i < N; i++) { mk(i, false); cards[(size_t) i].insert("devX|ownerA"); }
+    if (sp[0].offer_revoke(0.0, R1) != -3) return bad("5b.5: a REVOKE offered with the option off");
+    { std::string ih(1, '\1'); ih += idX; ih.push_back('\0'); ih.push_back((char) K_REVOKE); const uint64_t o0 = out_n, b0 = sp[1].n_bad;
+      sp[1].frame(0.1, "n0", F_IHAVE, ih);
+      std::string g = idX; g.push_back('\0'); g.push_back((char) K_REVOKE); dirmeet::put_le(g, R1.size(), 2); g += R1; sp[1].frame(0.2, "n0", F_GOSSIP, g);
+      std::string gr = idX; gr.push_back('\0'); gr.push_back((char) K_REVOKE); sp[1].frame(0.3, "n0", F_GRAFT, gr); gr.push_back((char) REV_HELD); sp[1].frame(0.4, "n0", F_GRAFT, gr);
+      if (out_n != o0 || sp[1].n_bad != b0 || !sp[1].revokes().empty() || !sp[1].items().empty() || sp[1].n_rev_in || sp[1].n_rev_ask) return bad("5b.5 (DIR-I130): a frame of kind 6 did something with the option off"); }
+    // (2) on at n0, n1, n2; n3 off (an older member): the REVOKE crosses, each link acknowledged, n3 told six times and no more
+    q.clear(); now = 0; ih23 = 0; for (int i = 0; i < N; i++) mk(i, i < 3);
+    if (sp[0].offer_revoke(0.0, R1) != 1 || sp[0].offer_revoke(0.0, R1) != 2) return bad("5b.5: a good REVOKE of a held card's owner not kept once");
+    run(100.0);
+    if (!sp[1].revokes().count(idX) || !sp[2].revokes().count(idX) || !sp[3].revokes().empty()) return bad("5b.5: the REVOKE did not cross the three members with the option (or reached the one without)");
+    if (n_new[1] != 1 || n_new[2] != 1 || n_new[0] != 0) return bad("5b.5: the host not told once of a REVOKE new from the swarm");
+    if (ih23 != 6 || sp[2].n_rev_giveup != 0) return bad("5b.5 (DIR-I132): a member without the option was not told six times in 62 s");
+    { auto & to = sp[0].revokes().at(idX).to; auto a = to.find("n1"); if (a == to.end() || !a->second.acked || sp[0].n_rev_giveup != 0 || sp[0].n_rev_ack_in < 1) return bad("5b.5 (DIR-I133): n1 kept it and n0 holds no acknowledgement"); }
+    for (int i = 0; i < N; i++) if (!sp[(size_t) i].items().empty() || sp[(size_t) i].n_bad) return bad("5b.5 (DIR-I134): a REVOKE among the items, or somebody blamed on the good path");
+    { const int k = ih23; run(300.0); if (ih23 != k || sp[2].n_rev_giveup != 1) return bad("5b.5: an IHAVE to a member that never acknowledged after the six, or it was not left at 126 s"); }
+    // (3) a REVOKE of a device whose card n2 does not hold: n1 keeps it, n2 says "seen" and keeps nothing
+    const std::string R2 = rv("ownerB", "devY", 2000, false), idY = Spread::rev_id(kw("devY")); cards[0].insert("devY|ownerB"); cards[1].insert("devY|ownerB");
+    if (sp[0].offer_revoke(now, R2) != 1) return bad("5b.5: the second REVOKE not kept"); run(now + 5.0);
+    if (!sp[1].revokes().count(idY) || sp[2].revokes().count(idY) || sp[2].n_rev_seen != 1 || sp[2].n_bad) return bad("5b.5: a REVOKE no held card names was kept, or its sender blamed");
+    { auto & to = sp[1].revokes().at(idY).to; auto a = to.find("n2"); if (a == to.end() || !a->second.acked) return bad("5b.5: `seen` did not stop its sender"); }
+    if (sp[2].offer_revoke(now, rv("ownerC", "devX", 5, false)) != 0) return bad("5b.5 (DIR-I131): a REVOKE by an owner the held card does not show was taken");
+    // (4) a forged REVOKE: asked (its IHAVE), its GOSSIP checked, its sender bad for that id; an unasked GOSSIP is not checked at all
+    cards[1].insert("devZ|ownerA"); const std::string idZ = Spread::rev_id(kw("devZ")), RZ = rv("ownerA", "devZ", 7, true);
+    { std::string g = idZ; g.push_back('\0'); g.push_back((char) K_REVOKE); dirmeet::put_le(g, RZ.size(), 2); g += RZ; const uint64_t u0 = sp[1].n_rev_unasked;
+      sp[1].frame(now, "n0", F_GOSSIP, g); if (sp[1].n_rev_unasked != u0 + 1 || sp[1].n_rev_bad) return bad("5b.5: an unasked GOSSIP of kind 6 was checked");
+      std::string ih(1, '\1'); ih += idZ; ih.push_back('\0'); ih.push_back((char) K_REVOKE); const uint64_t a0 = sp[1].n_rev_ask; sp[1].frame(now, "n0", F_IHAVE, ih);
+      if (sp[1].n_rev_ask != a0 + 1) return bad("5b.5: an IHAVE of a REVOKE not held was not asked");
+      sp[1].frame(now + 0.01, "n0", F_GOSSIP, g); if (sp[1].n_rev_bad != 1 || sp[1].revokes().count(idZ)) return bad("5b.5 (DIR-I131): a forged REVOKE kept, or its sender not marked");
+      const uint64_t a1 = sp[1].n_rev_ask; sp[1].frame(now + 0.02, "n0", F_IHAVE, ih); if (sp[1].n_rev_ask != a1) return bad("5b.5: a sender marked bad for an id was asked again"); }
+    // (5) two good REVOKEs of one device: the earlier `from` stands, the later is "held already"
+    { const std::string early = rv("ownerA", "devX", 900, false), late = rv("ownerA", "devX", 1500, false);
+      if (sp[0].offer_revoke(now, late) != 2 || sp[0].revokes().at(idX).from != 1000) return bad("5b.5: a later REVOKE of a device replaced the held one");
+      if (sp[0].offer_revoke(now, early) != 1 || sp[0].revokes().at(idX).from != 900) return bad("5b.5: an earlier REVOKE of a device did not take the held one's place"); }
+    // (6) the cap, and a REVOKE dropped an hour after its device's card left the store
+    { mk(3, true); SpreadConf c = sp[3].conf(); int kept = 0, full = 0;
+      for (int i = 0; i < (int) c.rev_max + 2; i++) { const std::string d = "dv" + std::to_string(i); cards[3].insert(d + "|ownerA"); const int r = sp[3].offer_revoke(now, rv("ownerA", d, 1, false)); if (r == 1) kept++; else if (r == -2) full++; }
+      if (kept != (int) c.rev_max || full != 2 || sp[3].revokes().size() != c.rev_max) return bad("5b.5 (DIR-I132): the cap of held REVOKEs");
+      cards[3].clear(); const double t0 = now; q.clear(); run(t0 + c.rev_keep_s - 5); if (sp[3].revokes().size() != c.rev_max) return bad("5b.5: a REVOKE dropped before its hour"); run(t0 + c.rev_keep_s + 5); if (!sp[3].revokes().empty()) return bad("5b.5: a REVOKE kept past an hour without its device's card"); }
     return true;
 }
 

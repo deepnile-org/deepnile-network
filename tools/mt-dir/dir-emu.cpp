@@ -173,7 +173,7 @@
 #include <vector>
 using namespace dir;
 
-static const char * EMU_VERSION = "dir-emu v50g (round 974: a quiet node holds dir-proto.h's no_announce and announces by neither way, as mt-node v9.8y, directory-spec 13.8's mend of DQ-I3; v50f's: --quiet-share P, a share of quiet members drawn by device from the run's seed, each configured as mt-node's --dir-quiet, directory-spec 13.8 and 11.2; 0, the default: off, v50e's world; the case line's quiet object, D-03's split, the selftest QM; v50e's: round 969: built on mt-swarm.h, mt-view.h and mt-weights.h with quiet_conf, ages_text and their self checks added, directory-spec 10.16 and 13.8; nothing of the emulator itself changed, no switch for quiet members yet; v50d's: round 967: the case line's swim says how many honest members its sums are over and the left-out nodes' own counts, open item G.27; v50c's: round 944c: D-03 takes --head-trace, a NAMED TEST READ (open item G.52), with each late head's source slots (SRCS); v50's: round 944: one ticket holder short, DEAD --short-one-s after the SUSPECT (directory-spec 5a.27, DIR-I112; mt-swarm.h's swarm_susp_time; 0, the default: off, v49a's timer); the selftest SH; v49a's: round 907: the ranked set kept a second by the head's own working only, a read keeps nothing (directory-spec 5c.18, DIR-I108; mt-view.h); --rank-read 1, a NAMED TEST READ of every head each second through the read path; the selftest RK; v48g's: round 877: NAMED TEST READS, nothing in the world changes: --dht-log, every DHT request, its answer and each raw datagram's fate; --cache-log, each member's return with its contacts and the cache its host would have written, online at the return, its lookups and its first neighbour (D-06, P44); v48f's: round 827: directory-spec 5c.15 (1b), an MPONG of any MPING of the key's last measure, however late, hears it, on by default where --unheard 1 turns 5c.15 on, --uh-late 0 v48e's world; --dir-selftest runs KA and UH; P44's and D-06's NEW uh_late; v48e's: round 826: directory-spec 5c.14 (4c), an ALIVE that ends an apart-keeping ends it whole, on by default, --apart-whole 0 v48d's world; --dir-selftest runs KA; v48d's: round 823: NAMED TEST READS, nothing in the world changes: --uh-log, --head-trace, --top-trace, D-06's wrong head-minutes by view_why's classes; v48c's: round 821: the headers mt-node v9.8i's, decision 266: 5c.15 off by default, --unheard 1 turns it on; v48b's: round 819: the headers mt-node v9.8h's, round 817's code mended: a head's prune keeps its sources' cards again (v48 let them go); D-06's measures unheard_out, reheard, unheard_doubt; v48's: round 817: the headers mt-node v9.8g's, 5c.15: a ranked key answering no MPING of two measures, the second with a control, ranked no more until heard again; --unheard, P44's unheard_out, reheard, unheard_doubt; v47's: round 811: the headers mt-node v9.8c's, 5a.25: a member alone, its contacts spent, JOINs the keys that reached it, its passive view and its fresh cards' keys; its goodbye to every key that reached it or is passive over a session up; --lone-extra, --bye-heard, swim's lone_joins and bye_heard; v46c's: round 809: a NAMED TEST READ, reported only: --absent-log OUT, P44's members demanded and absent from a head's view, a line each with the head's sources and the member's own view; v46b's: round 801: a NAMED TEST READ, reported only: --key-trace's O lines with their fate, NEW I lines (frames to the node), F lines (FORWARDJOINs of its card), K lines (its own swarm steps); v46's: round 800: the headers mt-node v9.7y's, mt-advice.h's adviser never proposes a 9th run of the device's key (3a.5b, DIR-I87): UN4 without the template stops at 8 runs; v45's: round 729: the headers mt-node v9.7x's, the suspicion's tries their own cap and a lone accuser's DEAD of an untried suspicion tried at once (5a.24), --stry-gap-s, --stry-at-dead, swim's susp_at_dead, susp_held_end; v44b's: round 728: a NAMED TEST READ, reported only: P44's and D-06's --key-trace NODE OUT, one node's swarm steps at every node, its frames, its active view and its ticket holders by group; v44's: round 727: the headers mt-node v9.7w's, directory-spec 3a.5b (B.45): a device is a host, its key count over its nodes (K_MAX blocks a key), NEW case KC1; v43b's: round 726: a NAMED TEST READ, reported only: a member ranked while gone 5 s traced at its head, P44's gone_trace_split and gone_trace_after, D-06's gone_trace, --gone-log OUT; v43's: round 725: the headers mt-node v9.7v's, 5c.14 (4b): an ALIVE that raises a key held ALIVE tells the store too, and only an ALIVE that ends an apart-keeping brings a card back; v42b's: round 724: a NAMED TEST READ, reported only: --sw-trace OUT, SW1's false-DEAD episodes of 20 s or more written with both sides' suspicion steps (mt-swarm.h's trace hook, unset elsewhere); v42's: round 722: the headers mt-node v9.7u's, a key new to an observer's TOPs sent with its kept ALIVE (5c.14), --top-alive, swim's top_alive and top_alive_again; v41b's: round 719: a NAMED TEST READ, reported only: P44's absent members traced at their head, absent_trace_split and absent_trace_after (listed now by a source of the head, held DEAD or LEFT by the head, their card kept apart there, all three, held ALIVE there, unknown there), and view_why's other-side count restored (round 714's read had left it inside a comment); v41's: round 718: the headers mt-node v9.7t's, the suspicion's try (5a.23), --susp-try-s, swim's susp_entries, susp_tries, susp_ok, susp_alive_first, susp_dead_first, susp_noans, try_proofs; v40's: round 714: the headers mt-node v9.7s's, a subject answers a try of a record it has seen (5a.22 rule 2), swim's self_again; P44's absent members ALIVE at a source split by whether a source holding them ALIVE holds their card; v39c's: round 713: P44's absent members counted by what the head's sources hold, reported only: absent_by_split, absent_by_after; v39b's: round 712's mend: the 5-minute random try counted from the member's start and drawn among entries tried once; round 712: the headers mt-node v9.7r's, a holder tries its DEAD again (5a.22), --retry-keep-s, swim's retry_sent, retry_ok, retry_streak; v38b's: round 708's mend: a self-dropped accusation leaves the seen set; round 708: the headers mt-node v9.7q's, an accuser flagged by three subjects voided, a subject raising nothing for an accusation nobody took, the proof to a stale forwarder and to the subject's heads (5a.21), --void-k, swim's voided_drop, self_drop, proofs_sent, withdrawn; v37's: round 707: the headers mt-node v9.7p's, the self-check every 30 s and its streak after a hit (5a.20); v36's: round 706: P44's misses by reason (gone ranked, demanded absent, demanded unranked), reported; v35's: round 702: P44's reported counts of the other side still ranked and held ALIVE across the cut; SP1's and SP3's reported measures: DIR-I17's own set, the honest members connected to the issuer through honest members over the active views (reached_connected, missing, cut_off), the pass rule unchanged; v34's: round 539: the headers mt-node v9.7j's, a source's OBSERVE renewed once a minute (5c.13); v33's: round 537: the headers mt-node v9.7h's, a beaten event's piggyback stops (5a.19); v32's: round 535: OB1 mended: a source counted once it answered a TOP, the TOPs' causes counted, --heads 100 the world that fits; v31's: round 528: the headers mt-node v9.7b's, a probe's third PING with its second and a 1.5-s floor (5a.18); --ping-gap 1 --dead-floor-s 2.5 give v30's probe; v30's: round 526: the headers mt-node v9.7a's, a refused OBSERVE paced (5c.12), --pace 0 the old rule, NEW OB1; v29's: round 523: the headers mt-node v9.6z's, a TWICE announced before its key's card pulled once known (3a.4), a speaker's heads apart from its evidence (5b); TW1 counts twice_late; v28's: round 521: the headers mt-node v9.6x's, the order key of 10.14 unset here so v27's order; D-05 takes --hostile; v27's: the headers mt-node v9.6h's, directory-spec 5a.17: a late ACK teaches its target's answer time, the probe's last PING waits for it, 3 s at most; per-frame bytes; v26's: 5a.16: the others void an accuser only on its subject's flag, a probe of three PINGs, DEAD at once never before the floor (2.5 s), only a higher incarnation beats a SUSPECT; v25's: SP3c, crashes under 5% loss; v24's headers, mt-node v9.6d: a record seen 30 s or more before, sent again, answered with the ALIVE that beats it; v23's: a record of a lower incarnation answered only with an ALIVE signed after its mark on the subject's own clock; v22's: a card carried in a FORWARDJOIN is that neighbour's from us, a record older than a held card ignored, a record beaten by an ALIVE held answered with it; TW1 by m6, D-06 and P44's TOP without the grace; v21's: S-04 takes a card's first field 11 or 17 inside its 10 s; v20's: a held and wanted block's head view from its member core; v19's: a quiet neighbour asked for our own card, a spent cache searches, drops counted; v18's: a joiner's reachable contacts first, the guard's move, news eagerly, a source proves it gives, a deaf ask drawn from all, caches of reachable members)";
+static const char * EMU_VERSION = "dir-emu v50h (round 977: directory-spec 5c.19 in the tree behind switches that are off: --recover 1, --recover-parts LIST, --rb-hear-run 0|1, --rb3-blips and --rb4 1, the cases RB1 to RB5 and the selftest line RB; with none given the world is v50g's to the event and the case line has no recover object; mt-spread.h's kind 6 (5b.5) and dir-proto.h's meet6 (5.1e) are off and not set here; v50g's (round 974): a quiet node holds dir-proto.h's no_announce and announces by neither way, as mt-node v9.8y, directory-spec 13.8's mend of DQ-I3; v50f's: --quiet-share P, a share of quiet members drawn by device from the run's seed, each configured as mt-node's --dir-quiet, directory-spec 13.8 and 11.2; 0, the default: off, v50e's world; the case line's quiet object, D-03's split, the selftest QM; v50e's: round 969: built on mt-swarm.h, mt-view.h and mt-weights.h with quiet_conf, ages_text and their self checks added, directory-spec 10.16 and 13.8; nothing of the emulator itself changed, no switch for quiet members yet; v50d's: round 967: the case line's swim says how many honest members its sums are over and the left-out nodes' own counts, open item G.27; v50c's: round 944c: D-03 takes --head-trace, a NAMED TEST READ (open item G.52), with each late head's source slots (SRCS); v50's: round 944: one ticket holder short, DEAD --short-one-s after the SUSPECT (directory-spec 5a.27, DIR-I112; mt-swarm.h's swarm_susp_time; 0, the default: off, v49a's timer); the selftest SH; v49a's: round 907: the ranked set kept a second by the head's own working only, a read keeps nothing (directory-spec 5c.18, DIR-I108; mt-view.h); --rank-read 1, a NAMED TEST READ of every head each second through the read path; the selftest RK; v48g's: round 877: NAMED TEST READS, nothing in the world changes: --dht-log, every DHT request, its answer and each raw datagram's fate; --cache-log, each member's return with its contacts and the cache its host would have written, online at the return, its lookups and its first neighbour (D-06, P44); v48f's: round 827: directory-spec 5c.15 (1b), an MPONG of any MPING of the key's last measure, however late, hears it, on by default where --unheard 1 turns 5c.15 on, --uh-late 0 v48e's world; --dir-selftest runs KA and UH; P44's and D-06's NEW uh_late; v48e's: round 826: directory-spec 5c.14 (4c), an ALIVE that ends an apart-keeping ends it whole, on by default, --apart-whole 0 v48d's world; --dir-selftest runs KA; v48d's: round 823: NAMED TEST READS, nothing in the world changes: --uh-log, --head-trace, --top-trace, D-06's wrong head-minutes by view_why's classes; v48c's: round 821: the headers mt-node v9.8i's, decision 266: 5c.15 off by default, --unheard 1 turns it on; v48b's: round 819: the headers mt-node v9.8h's, round 817's code mended: a head's prune keeps its sources' cards again (v48 let them go); D-06's measures unheard_out, reheard, unheard_doubt; v48's: round 817: the headers mt-node v9.8g's, 5c.15: a ranked key answering no MPING of two measures, the second with a control, ranked no more until heard again; --unheard, P44's unheard_out, reheard, unheard_doubt; v47's: round 811: the headers mt-node v9.8c's, 5a.25: a member alone, its contacts spent, JOINs the keys that reached it, its passive view and its fresh cards' keys; its goodbye to every key that reached it or is passive over a session up; --lone-extra, --bye-heard, swim's lone_joins and bye_heard; v46c's: round 809: a NAMED TEST READ, reported only: --absent-log OUT, P44's members demanded and absent from a head's view, a line each with the head's sources and the member's own view; v46b's: round 801: a NAMED TEST READ, reported only: --key-trace's O lines with their fate, NEW I lines (frames to the node), F lines (FORWARDJOINs of its card), K lines (its own swarm steps); v46's: round 800: the headers mt-node v9.7y's, mt-advice.h's adviser never proposes a 9th run of the device's key (3a.5b, DIR-I87): UN4 without the template stops at 8 runs; v45's: round 729: the headers mt-node v9.7x's, the suspicion's tries their own cap and a lone accuser's DEAD of an untried suspicion tried at once (5a.24), --stry-gap-s, --stry-at-dead, swim's susp_at_dead, susp_held_end; v44b's: round 728: a NAMED TEST READ, reported only: P44's and D-06's --key-trace NODE OUT, one node's swarm steps at every node, its frames, its active view and its ticket holders by group; v44's: round 727: the headers mt-node v9.7w's, directory-spec 3a.5b (B.45): a device is a host, its key count over its nodes (K_MAX blocks a key), NEW case KC1; v43b's: round 726: a NAMED TEST READ, reported only: a member ranked while gone 5 s traced at its head, P44's gone_trace_split and gone_trace_after, D-06's gone_trace, --gone-log OUT; v43's: round 725: the headers mt-node v9.7v's, 5c.14 (4b): an ALIVE that raises a key held ALIVE tells the store too, and only an ALIVE that ends an apart-keeping brings a card back; v42b's: round 724: a NAMED TEST READ, reported only: --sw-trace OUT, SW1's false-DEAD episodes of 20 s or more written with both sides' suspicion steps (mt-swarm.h's trace hook, unset elsewhere); v42's: round 722: the headers mt-node v9.7u's, a key new to an observer's TOPs sent with its kept ALIVE (5c.14), --top-alive, swim's top_alive and top_alive_again; v41b's: round 719: a NAMED TEST READ, reported only: P44's absent members traced at their head, absent_trace_split and absent_trace_after (listed now by a source of the head, held DEAD or LEFT by the head, their card kept apart there, all three, held ALIVE there, unknown there), and view_why's other-side count restored (round 714's read had left it inside a comment); v41's: round 718: the headers mt-node v9.7t's, the suspicion's try (5a.23), --susp-try-s, swim's susp_entries, susp_tries, susp_ok, susp_alive_first, susp_dead_first, susp_noans, try_proofs; v40's: round 714: the headers mt-node v9.7s's, a subject answers a try of a record it has seen (5a.22 rule 2), swim's self_again; P44's absent members ALIVE at a source split by whether a source holding them ALIVE holds their card; v39c's: round 713: P44's absent members counted by what the head's sources hold, reported only: absent_by_split, absent_by_after; v39b's: round 712's mend: the 5-minute random try counted from the member's start and drawn among entries tried once; round 712: the headers mt-node v9.7r's, a holder tries its DEAD again (5a.22), --retry-keep-s, swim's retry_sent, retry_ok, retry_streak; v38b's: round 708's mend: a self-dropped accusation leaves the seen set; round 708: the headers mt-node v9.7q's, an accuser flagged by three subjects voided, a subject raising nothing for an accusation nobody took, the proof to a stale forwarder and to the subject's heads (5a.21), --void-k, swim's voided_drop, self_drop, proofs_sent, withdrawn; v37's: round 707: the headers mt-node v9.7p's, the self-check every 30 s and its streak after a hit (5a.20); v36's: round 706: P44's misses by reason (gone ranked, demanded absent, demanded unranked), reported; v35's: round 702: P44's reported counts of the other side still ranked and held ALIVE across the cut; SP1's and SP3's reported measures: DIR-I17's own set, the honest members connected to the issuer through honest members over the active views (reached_connected, missing, cut_off), the pass rule unchanged; v34's: round 539: the headers mt-node v9.7j's, a source's OBSERVE renewed once a minute (5c.13); v33's: round 537: the headers mt-node v9.7h's, a beaten event's piggyback stops (5a.19); v32's: round 535: OB1 mended: a source counted once it answered a TOP, the TOPs' causes counted, --heads 100 the world that fits; v31's: round 528: the headers mt-node v9.7b's, a probe's third PING with its second and a 1.5-s floor (5a.18); --ping-gap 1 --dead-floor-s 2.5 give v30's probe; v30's: round 526: the headers mt-node v9.7a's, a refused OBSERVE paced (5c.12), --pace 0 the old rule, NEW OB1; v29's: round 523: the headers mt-node v9.6z's, a TWICE announced before its key's card pulled once known (3a.4), a speaker's heads apart from its evidence (5b); TW1 counts twice_late; v28's: round 521: the headers mt-node v9.6x's, the order key of 10.14 unset here so v27's order; D-05 takes --hostile; v27's: the headers mt-node v9.6h's, directory-spec 5a.17: a late ACK teaches its target's answer time, the probe's last PING waits for it, 3 s at most; per-frame bytes; v26's: 5a.16: the others void an accuser only on its subject's flag, a probe of three PINGs, DEAD at once never before the floor (2.5 s), only a higher incarnation beats a SUSPECT; v25's: SP3c, crashes under 5% loss; v24's headers, mt-node v9.6d: a record seen 30 s or more before, sent again, answered with the ALIVE that beats it; v23's: a record of a lower incarnation answered only with an ALIVE signed after its mark on the subject's own clock; v22's: a card carried in a FORWARDJOIN is that neighbour's from us, a record older than a held card ignored, a record beaten by an ALIVE held answered with it; TW1 by m6, D-06 and P44's TOP without the grace; v21's: S-04 takes a card's first field 11 or 17 inside its 10 s; v20's: a held and wanted block's head view from its member core; v19's: a quiet neighbour asked for our own card, a spent cache searches, drops counted; v18's: a joiner's reachable contacts first, the guard's move, news eagerly, a source proves it gives, a deaf ask drawn from all, caches of reachable members)";
 static const int OVH = 62, HANDSHAKE_B = 1000, KEEP_B = 87;
 enum { OPEN = 0, CONE = 1, STRICT = 2 };
 enum { E_DELIVER = 0, E_TICK = 1, E_ACT = 2, E_DHT = 3, E_RAW = 4 };
@@ -203,6 +203,7 @@ struct Opt {
     spread::SpreadConf sp;   // v4 (03.7)
     view::ViewConf vw;       // v5 (03.8)
     double quiet_share = 0;  // v50f (round 974; directory-spec 13.8): --quiet-share P, the percent of devices whose members are quiet; 0: none, no path below is taken
+    int recover = 0, rb_hear_run = 1; std::string recover_parts, rb3_blips = "8,9,20";   // round 977 (round 922b's copy patch in the tree; directory-spec 5c.19): ViewConf's rb1-rb3 (0 and no parts: off, the world and the traces without it); RB3's blips
     double minutes = -1, loss = 0, d_lo = 5, d_hi = 40, a_lo = 60, a_hi = 150, c_open = 15, c_cone = 45, c_strict = 40, keep_s = 1.0;
     size_t max_inflight = 3000000;   // the memory guard (the guide's section 2: never make Windows page): ~360 MB of events
     double max_cards = 6e6;          // and the cards held, estimated before a case is built (~150 bytes each: ~900 MB)
@@ -348,6 +349,7 @@ struct Ev { int64_t t; uint64_t seq; int type, a, b; std::string bytes; uint64_t
 struct EvLater { bool operator()(const Ev & x, const Ev & y) const { return x.t != y.t ? x.t > y.t : x.seq > y.seq; } };
 struct Dev { int region = 0, asn = 0, cls = OPEN, group = 0; bool online = true; int64_t t_on = 0, online_us = 0; double sent = 0, recv = 0; std::set<int> peers; size_t peers_max = 0; bool head = false; std::vector<int> nodes; int64_t t_off = -1;
              bool slow = false; int64_t sleep_until = -1;   // v3: Lifeguard's slow member (2 s late); SW7's sleep
+             int64_t down_until = -1;   // v49a+922 (round 922): its line down until then, a NAMED TEST SWITCH (RB3): the device runs on, every datagram to or from another device lost
              std::map<int, double> fb;   // v27 (round 372): the bytes it sent, by frame type; 0x100 + an event's kind inside EVENTS (0x105 a refuting ALIVE), 0x200 + it inside PING and ACK; 0x300 handshakes, 0x301 KEEPs, 0x302 raw datagrams (read only)
              std::map<int, int64_t> raw_to;
              bool quiet = false;   // v50f (round 974): it holds a quiet member (set only with --quiet-share above 0)
@@ -371,6 +373,9 @@ struct Emu {
     std::function<void(int, const std::string &, bool, const std::vector<std::string> *)> on_dht;   // v48g (round 877, read only): a node's DHT request, the case's DHT on, a lookup's answer
     std::function<void(int, int, bool, const char *)> on_raw_fate;   // v48g (read only): a raw datagram (from, to, a Q or not, its fate)
     std::function<void(int, bool)> on_off; std::function<void(int)> on_on;   // v48g (read only): a device going offline (its goodbye or not; before the goodbye), coming online (before its restart)
+    std::function<void(int, int, const std::string &)> on_in; std::function<void(int)> on_tick_done;   // v49a+922 (round 922, read only): a message delivered (to, from, its bytes), after the node took it; a node's tick, after it
+    uint64_t n_down = 0, n_ses_head = 0;   // v49a+922 (read only): datagrams lost to a line down; sessions a head's device opened
+    bool down(int d) const { return dev[(size_t) d].down_until > now; }
     Emu(const Opt & op, uint64_t sd) : o(op), seed(sd), rng(hmix(sd, 0xE)) { crypto_blake2b_init(&tr, 32); }
     double ts() const { return now / 1e6; }
     void push(int64_t t, int type, int a, int b, std::string bytes = std::string(), uint64_t sid = 0) { heap.push_back({ t, seqc++, type, a, b, std::move(bytes), sid }); std::push_heap(heap.begin(), heap.end(), EvLater()); }
@@ -446,6 +451,7 @@ struct Emu {
         auto as = appears_as.find({ from, to }); const std::string src = as != appears_as.end() ? as->second : addr_of(from);
         std::string ev; ev.push_back((char) src.size()); ev += src; ev += m.bytes;
         if (da == db) { push(now + 1, E_RAW, from, to, ev); return; }
+        if (down(da)) { n_down++; return; }   // v49a+922 (round 922): its line down (a NAMED TEST SWITCH, RB3)
         if (crosses(da, db)) { n_part++; return; }
         if (!B.online) { n_gone++; return; }
         auto pin = B.raw_to.find(da);
@@ -462,10 +468,13 @@ struct Emu {
         const int da = vn[from].dev, db = vn[to].dev; Dev & A = dev[da]; Dev & B = dev[db];
         if (da == db) { push(now + 1, E_DELIVER, from, to, m.bytes); return; }   // two blocks of one device
         A.sent += wire(m.bytes); fb_count(A, m.bytes);   // (v27: frame_bytes)
+        if (down(da)) { n_down++; return; }   // v49a+922 (round 922): its line down (a NAMED TEST SWITCH, RB3)
         if (crosses(da, db)) { n_part++; return; }
         const uint64_t k = pk(da, db); auto s = ses.find(k);
         if (s == ses.end()) {
             if (!B.online) { n_gone++; return; }   // a dial to a device that is gone: nothing answers
+            if (down(db)) { n_down++; return; }   // v49a+922: a dial to a device whose line is down: nothing answers
+            if (A.head) n_ses_head++;   // v49a+922 (read only)
             Ses ns; ns.opened = now; ns.last = now; ns.id = ++ses_ctr; const int64_t ow = oneway(da, db);
             if (A.cls == OPEN || B.cls == OPEN) ns.ready = now + 2 * ow;
             else if (A.cls == CONE && B.cls == CONE) ns.ready = now + 6 * ow;
@@ -484,6 +493,7 @@ struct Emu {
     void dht_req(int from, const std::string & b) {   // v2: 'G' / 'P' point (20); the answer 'g' point (20) | n (u16) | n x (length (u8) | address)
         if (o.quiet_share > 0 && !b.empty() && b[0] == 'P' && vn[(size_t) from].quiet) n_quiet_ann++;   // v50f (round 974; read only: a count, with the case's DHT on or off)
         if (!dht_on || b.size() < 21) { if (on_dht && !b.empty()) on_dht(from, b, dht_on, nullptr); return; }   // (v48g: read only)
+        if (down(vn[(size_t) from].dev)) { n_down++; return; }   // v49a+922 (round 922): its line down
         const std::string point = b.substr(1, 20); const uint64_t T = be64(point); int64_t cost = 0;
         if (b[0] == 'G') {
             const std::vector<std::string> peers = dht.get_peers(T, now, rng, cost, vn[(size_t) from].dev);
@@ -523,14 +533,15 @@ struct Emu {
             if (now >= t_sweep) { t_sweep = now + 5000000; sweep(); }   // v5: a session idle 30 s closes
             if (e.type == E_TICK) { const int i = e.a; Dev & D = dev[(size_t) vn[(size_t) i].dev]; if (!D.online) continue;
                 if (D.sleep_until > now) { push(D.sleep_until, E_TICK, i, -1); continue; }   // v3: asleep (SW7): no tick until it wakes
-                vn[i].p->on_tick(ts()); drain(i); push(now + (int64_t) (o.tick_s * 1e6), E_TICK, i, -1); continue; }
+                vn[i].p->on_tick(ts()); drain(i); if (on_tick_done) on_tick_done(i); push(now + (int64_t) (o.tick_s * 1e6), E_TICK, i, -1); continue; }   // (v49a+922: on_tick_done, read only)
             if (e.type == E_DHT) {
-                if (e.b >= 0) { if (!dev[vn[e.b].dev].online) continue; trace_i(now); trace_i(e.b); trace(e.bytes.data(), e.bytes.size()); vn[e.b].p->on_message({ ts(), DHT_KEY, e.bytes }); drain(e.b); }
+                if (e.b >= 0) { if (!dev[vn[e.b].dev].online) continue; if (down(vn[(size_t) e.b].dev)) { n_down++; continue; } trace_i(now); trace_i(e.b); trace(e.bytes.data(), e.bytes.size()); vn[e.b].p->on_message({ ts(), DHT_KEY, e.bytes }); drain(e.b); }
                 else if (e.a >= 0 && dev[vn[e.a].dev].online) { int64_t cost = 0; dht.announce(addr_of(e.a), be64(e.bytes.substr(1, 20)), now, rng, cost, vn[(size_t) e.a].dev); }
                 continue;
             }
             if (e.type == E_RAW) {   // v2: a raw datagram (the address it came from, then its bytes)
                 const int to = e.b; Dev & B = dev[(size_t) vn[(size_t) to].dev]; if (!B.online || B.sleep_until > now) { n_gone++; continue; }
+                if (B.down_until > now && vn[(size_t) e.a].dev != vn[(size_t) to].dev) { n_down++; continue; }   // v49a+922: its line down
                 const size_t sl = (uint8_t) e.bytes[0]; const std::string src = e.bytes.substr(1, sl), body = e.bytes.substr(1 + sl);
                 B.recv += OVH + (body.size() == dirmeet::Q_SIZE ? body.size() : body.size() == dialback::B_SIZE ? body.size() : (size_t) 48 + CARD_WIRE_B); n_raw++;
                 trace_i(now); trace_i(e.a); trace_i(to); trace(body.data(), body.size());
@@ -539,9 +550,11 @@ struct Emu {
             }
             const int to = e.b; Dev & B = dev[vn[to].dev];
             if (!B.online || B.sleep_until > now) { n_gone++; continue; }   // (v3: asleep: lost)
+            if (B.down_until > now && vn[(size_t) e.a].dev != vn[(size_t) to].dev) { n_down++; continue; }   // v49a+922 (round 922): its line down (a NAMED TEST SWITCH, RB3)
             if (e.sid) { auto ws = ses.find(pk(vn[(size_t) e.a].dev, vn[(size_t) to].dev)); if (ws == ses.end() || ws->second.id != e.sid) { n_wait_dropped++; continue; } }   // v14 (11.2, d3): it waited for a session that closed before it was up (its sender or receiver went offline): it never left
             B.recv += wire(e.bytes); n_deliver++; trace_i(now); trace_i(e.a); trace_i(to); trace(e.bytes.data(), e.bytes.size());
             vn[to].p->on_message({ ts(), vn[e.a].key, e.bytes }); drain(to, e.a, e.bytes.empty() ? 0 : e.bytes[0]);
+            if (on_in) on_in(to, e.a, e.bytes);   // v49a+922 (round 922, read only)
         }
         now = std::max(now, t_end); return true;
     }
@@ -794,7 +807,7 @@ static bool view_right(Emu & E, int head, const std::vector<int> & cand, double 
 static std::string fmt(const char * f, ...) { va_list a, c; va_start(a, f); va_copy(c, a); const int n = vsnprintf(nullptr, 0, f, c); va_end(c); std::string s(n > 0 ? (size_t) n : 0, '\0'); if (n > 0) vsnprintf(&s[0], (size_t) n + 1, f, a); va_end(a); return s; }   // (v26: sized to its text; v25's 2,048-byte buffer cut v26's case line, round 369)
 static double pct(std::vector<double> v, double p) { if (v.empty()) return -1; std::sort(v.begin(), v.end()); return v[std::min(v.size() - 1, (size_t) (p * (v.size() - 1) + 0.5))]; }
 
-struct Res { bool pass = false; std::string rule, measures, note; std::string trace; uint64_t events = 0; bool guard = false; uint64_t wait_dropped = 0; std::string drops, records, swim, fbytes; std::string quiet, qcase; };   // (v14: wait_dropped, 11.2; v19: drops; v23: records; v26: swim; v27: fbytes; v50f: quiet, the line's object with --quiet-share above 0, and qcase, a case's own part of it)
+struct Res { bool pass = false; std::string rule, measures, note; std::string trace; uint64_t events = 0; bool guard = false; uint64_t wait_dropped = 0; std::string drops, records, swim, fbytes; std::string quiet, qcase; std::string recover; };   /* round 977 (5c.19): recover, the line's object only with --recover, --recover-parts or --rb4 */   // (v14: wait_dropped, 11.2; v19: drops; v23: records; v26: swim; v27: fbytes; v50f: quiet, the line's object with --quiet-share above 0, and qcase, a case's own part of it)
 static Res done(Emu & E, Res r) { E.finish(); r.trace = E.trace_hex(); r.events = E.n_events; r.guard = E.guard; r.wait_dropped = E.n_wait_dropped; if (E.guard) { r.pass = false; r.note += " (stopped by the memory guard)"; }
     uint64_t sh = 0, sx = 0, oh = 0, ox = 0;   // v19 (11.2): the honest members' drops, as silent and by the asks, of honest and of hostile neighbours (read only)
     for (auto & v : E.vn) { if (v.hostile || v.head || !v.p) continue; for (auto & dr : v.p->drops()) { const bool hx = E.hostile_keys.count(dr.second) > 0; if (dr.first == 's') (hx ? sx : sh)++; else (hx ? ox : oh)++; } }
@@ -839,6 +852,17 @@ static Res done(Emu & E, Res r) { E.finish(); r.trace = E.trace_hex(); r.events 
         // v50d (round 967, G.27): the honest members' PING bytes beside the swim counters: members that probed and met no fault are told from
         // members that never probed (read only)
         { auto pg = tot.find((int) swarm::F_PING); r.swim.pop_back(); r.swim += fmt(", \"ping_bytes\": %.0f}", pg == tot.end() ? 0.0 : pg->second); } }
+    {   // v49a+922 (round 922, directory-spec 5c.19's price; read only): the heads' B2, B1 and B3 counts, their draws, SAMPLEs, OBSERVEs, silent, gone and turned slots; sessions the heads' devices opened; datagrams lost to a line down
+        uint64_t c[14] = { 0 }; int nh = 0;
+        for (auto & v : E.vn) { if (!v.head || !v.p) continue; nh++; const view::Observer & b = v.p->observer();
+            const uint64_t x[14] = { b.n_b2, b.n_b2_ctl, b.n_b1_kept, b.n_b1_aged, b.n_b3_skip, b.n_b3_all, b.n_b3_moved, b.n_unans, b.n_draws, b.n_samples, b.n_observes, b.n_silent, b.n_gone, b.n_turns };
+            for (int j = 0; j < 14; j++) c[j] += x[j]; }
+        r.recover = fmt("{\"heads\": %d, \"b2\": %llu, \"b2_ctl\": %llu, \"b1_kept\": %llu, \"b1_aged\": %llu, \"b3_skip\": %llu, \"b3_all\": %llu, \"b3_moved\": %llu, \"unans\": %llu, \"draws\": %llu, \"samples\": %llu, \"observes\": %llu, \"silent\": %llu, \"gone\": %llu, \"turns\": %llu, \"head_sessions\": %llu, \"line_down_lost\": %llu}",
+            nh, (unsigned long long) c[0], (unsigned long long) c[1], (unsigned long long) c[2], (unsigned long long) c[3], (unsigned long long) c[4], (unsigned long long) c[5], (unsigned long long) c[6], (unsigned long long) c[7],
+            (unsigned long long) c[8], (unsigned long long) c[9], (unsigned long long) c[10], (unsigned long long) c[11], (unsigned long long) c[12], (unsigned long long) c[13], (unsigned long long) E.n_ses_head, (unsigned long long) E.n_down);
+        {   // round 977 (5c.19's B4; read only): the heads' slots emptied by B4, its OBSERVEs, the replacements whose spares were too old, the spares B3 passed over
+            uint64_t q[4] = { 0 }; for (auto & v : E.vn) { if (!v.head || !v.p) continue; const view::Observer & b = v.p->observer(); q[0] += b.n_b4; q[1] += b.n_b4_obs; q[2] += b.n_b4_old; q[3] += b.n_b4_skip; }
+            r.recover.pop_back(); r.recover += fmt(", \"b4\": %llu, \"b4_obs\": %llu, \"b4_old\": %llu, \"b4_skip\": %llu}", (unsigned long long) q[0], (unsigned long long) q[1], (unsigned long long) q[2], (unsigned long long) q[3]); } }
     if (E.o.quiet_share > 0) {   // v50f (round 974; directory-spec 13.8, 11.2): the quiet members apart (read only, after the case's last event: fields and sizes, no getter that keeps a result)
         // members: the nodes that hold a block and are not hostile; quiet_members: those configured quiet. The bytes are a device's (all
         // its nodes): quiet devices hold a quiet member, full devices hold members and none quiet; a device with a hostile node or a
@@ -2150,6 +2174,200 @@ static Res c_un4(const Opt & o) {
     return done(E, r);
 }
 
+// ---------------------------------------------------------------- round 922: directory-spec 5c.19's cases RB1-RB5 (11.3)
+// D-04's world (200 members changing a card a minute; 10 heads, each given three distinct members as its sources at 12 s, a test
+// switch, as D-04's; nobody dies unless the case says). The heads' steps are read after each (on_in, on_tick_done, test_took: READS
+// only, nothing of the world changes). Each case is run with --recover 0 as its control, so it can fail.
+struct RbW { World w; std::vector<int> ranked_by; std::vector<std::vector<int>> src; };
+static RbW rb_world(Emu & E, int S, int H) {
+    RbW r; HostileSw none; r.w = make_swarm(E, 0, S, 0, 0, none, -1, 60); r.ranked_by = r.w.members;
+    for (int h = 0; h < H; h++) {
+        std::vector<int> src; while ((int) src.size() < 3) { const int m = r.w.members[(size_t) E.rng.below(r.w.members.size())]; if (std::find(src.begin(), src.end(), m) == src.end()) src.push_back(m); }
+        const int d = E.add_dev(-1); NodeConf c; c.block = 0; c.member = false; const int i = E.add_node(d, c, true);
+        std::vector<std::string> sk; for (int s : src) sk.push_back(E.vn[(size_t) s].key);
+        E.at(12.0 + 0.01 * h, [&E, i, sk] { E.vn[(size_t) i].p->set_sources(E.ts(), sk); E.vn[(size_t) i].p->want(E.ts(), 0, 3); E.drain(i); });
+        r.w.heads.push_back(i); r.src.push_back(src);
+    }
+    return r;
+}
+static bool rb_fresh(Emu & E, int h, const std::string & k) { const auto & v = E.vn[(size_t) h].p->view(); auto it = v.find(k); return it != v.end() && it->second.issued + it->second.life >= E.ts(); }   // the head's held(k, 0)
+static bool rb_online(Emu & E, const std::string & k) { auto it = E.by_key.find(k); return it != E.by_key.end() && E.dev[(size_t) E.vn[(size_t) it->second].dev].online; }
+static bool rb_top(const std::string & b, int & salt, int & n) { if (b.size() < 31 || (uint8_t) b[0] != view::F_TOP) return false; salt = (uint8_t) b[9]; n = (uint8_t) b[30]; return true; }   // a TOP on the wire: its salt, its count (0: a heartbeat)
+static std::string rb_list(const std::vector<double> & v) { std::string s = "["; for (size_t i = 0; i < v.size(); i++) s += fmt("%s%.1f", i ? ", " : "", v[i]); return s + "]"; }
+
+// RB1 (B1): from 60 s each head's slot 0 turned every 60 s (Observer::turn_slot, a test switch: 5c's turn at once). Pass: DIR-I109
+// at every tick (an oracle: every key of P in a present list, in 5c.4's kept lists, or in a kept list whose slot's source sent no
+// TOP of that salt since its leave and whose leave is at most keep_s old or whose salt no present source holds); no key of a
+// replaced source's list out of P before its slot's new source's first TOP of that salt or 30 s while its card is held fresh and
+// its member online (the gaps: the emulator's own mirror of the leaves, read from the slots' lists, for both arms); the view
+// right by sequence within 5 s in 99% of the checks (D-04's rule, from 70 s)
+static Res c_rb1(const Opt & o) {
+    Emu E(o, o.seed); const int S = def(o.nodes, 200), H = def(o.heads, 10); const double mins = o.minutes > 0 ? o.minutes : 10, keep = o.vw.keep_s;
+    RbW W = rb_world(E, S, H); const std::set<int> heads(W.w.heads.begin(), W.w.heads.end());
+    struct Gap { std::vector<std::string> keys; double t_leave = 0; bool open = false; std::set<std::string> counted; };
+    struct HS { std::vector<std::string> src = std::vector<std::string>(3); std::map<int, std::vector<std::string>> lists[3]; Gap gap[3][3]; std::map<std::pair<std::string, int>, double> top; };
+    std::map<int, HS> hs; uint64_t i109_checks = 0, i109_bad = 0, kept_bad = 0, gap_out = 0, gap_keys = 0, gaps = 0, gaps_top = 0, gaps_aged = 0; std::string first_bad, first_out;
+    auto step = [&](int h, bool tick) {
+        HS & X = hs[h]; DirNode & D = *E.vn[(size_t) h].p; view::Observer & ob = D.observer(); const double t = E.ts(); const std::vector<std::string> src = D.sources();
+        for (int i = 0; i < 3; i++) {
+            if (src[(size_t) i] != X.src[(size_t) i] && !X.src[(size_t) i].empty())   // a leave: each list its source held opens a gap (a source that never answered held none: the older gap stays, its first leave's time)
+                for (auto & L : X.lists[i]) if (!L.second.empty() && L.first >= 0 && L.first < 3) { Gap & g = X.gap[i][L.first]; g.keys = L.second; g.t_leave = t; g.open = true; g.counted.clear(); gaps++; gap_keys += L.second.size(); }
+            X.src[(size_t) i] = src[(size_t) i]; X.lists[i] = ob.lists_read(i); }
+        for (int i = 0; i < 3; i++) for (int s = 0; s < 3; s++) { Gap & g = X.gap[i][s]; if (!g.open) continue;
+            auto tp = X.top.find({ src[(size_t) i], s }); if (!src[(size_t) i].empty() && tp != X.top.end() && tp->second > g.t_leave) { g.open = false; gaps_top++; continue; }
+            if (t - g.t_leave >= keep) { g.open = false; gaps_aged++; } }
+        const std::vector<std::string> P = ob.ranked_all(); const std::set<std::string> Ps(P.begin(), P.end());
+        for (int i = 0; i < 3; i++) for (int s = 0; s < 3; s++) { Gap & g = X.gap[i][s]; if (!g.open) continue;
+            for (auto & k : g.keys) if (!Ps.count(k) && rb_fresh(E, h, k) && rb_online(E, k) && g.counted.insert(k).second) { gap_out++; if (first_out.empty()) first_out = fmt("t=%.1f head=%d slot=%d salt=%d left=%.1f", t, h, i, s, g.t_leave); } }
+        if (!tick) return;
+        i109_checks++; std::set<std::string> ok;   // DIR-I109 at the tick
+        for (int i = 0; i < 3; i++) for (auto & L : X.lists[i]) ok.insert(L.second.begin(), L.second.end());
+        for (auto & k : ob.old_read()) ok.insert(k);
+        auto holds = [&](int s) { for (int i = 0; i < 3; i++) { auto it = X.lists[i].find(s); if (!src[(size_t) i].empty() && it != X.lists[i].end() && !it->second.empty()) return true; } return false; };
+        for (auto & K : ob.kept_read()) { auto tp = X.top.find({ src[(size_t) K.slot], K.salt }); const bool topped = !src[(size_t) K.slot].empty() && tp != X.top.end() && tp->second > K.t_leave;
+            if (topped || (t - K.t_leave > keep && holds(K.salt))) { kept_bad++; continue; } ok.insert(K.keys.begin(), K.keys.end()); }
+        for (auto & k : P) if (!ok.count(k)) { i109_bad++; if (first_bad.empty()) first_bad = fmt("t=%.1f head=%d", t, h); break; }
+    };
+    E.on_in = [&](int to, int from, const std::string & b) { if (!heads.count(to)) return; int salt = 0, n = 0; if (rb_top(b, salt, n) && n >= 1 && salt <= 2) hs[to].top[{ E.vn[(size_t) from].key, salt }] = E.ts(); step(to, false); };
+    E.on_tick_done = [&](int i) { if (heads.count(i)) step(i, true); };
+    int asked = 0; for (double t = 60; t < 60 + mins * 60; t += 60) E.at(t, [&E, &W, &asked] { for (int h : W.w.heads) { asked++; E.vn[(size_t) h].p->turn_slot(E.ts(), 0); E.drain(h); } });
+    int checks = 0, right = 0; for (double t = 70; t <= 60 + mins * 60; t += 10) E.at(t, [&] { for (int h : W.w.heads) { checks++; right += view_right(E, h, W.ranked_by, E.ts(), -1, true); } });
+    E.run_until(60 + mins * 60 + 1);
+    uint64_t turned = 0, kept_n = 0, aged = 0, hid = 0, nogive = 0; for (int h : W.w.heads) { const view::Observer & b = E.vn[(size_t) h].p->observer(); turned += b.n_turns; kept_n += b.n_b1_kept; aged += b.n_b1_aged; hid += b.n_hiding; nogive += b.n_no_give; }
+    Res r; r.rule = "RB1 (5c.19 B1): D-04's world, each head's slot 0 turned every 60 s from 60 s: DIR-I109 at every tick (an oracle), no key of a replaced source's list out of P before its slot's new source's first TOP of that salt or 30 s while its card is held fresh and its member online, the view right by sequence within 5 s in >= 99% of the checks (from 70 s)";
+    r.pass = i109_checks > 0 && i109_bad == 0 && kept_bad == 0 && gap_out == 0 && checks > 0 && right * 100 >= 99 * checks;
+    r.measures = fmt("{\"turns_asked\": %d, \"turns\": %llu, \"gaps\": %llu, \"gap_keys\": %llu, \"gaps_ended_top\": %llu, \"gaps_ended_30s\": %llu, \"gap_out\": %llu, \"first_gap_out\": \"%s\", \"i109_checks\": %llu, \"i109_bad\": %llu, \"kept_bad\": %llu, \"first_i109_bad\": \"%s\", \"b1_kept\": %llu, \"b1_aged\": %llu, \"hiding\": %llu, \"no_give\": %llu, \"checks\": %d, \"right\": %d}",
+        asked, (unsigned long long) turned, (unsigned long long) gaps, (unsigned long long) gap_keys, (unsigned long long) gaps_top, (unsigned long long) gaps_aged, (unsigned long long) gap_out, first_out.c_str(), (unsigned long long) i109_checks,
+        (unsigned long long) i109_bad, (unsigned long long) kept_bad, first_bad.c_str(), (unsigned long long) kept_n, (unsigned long long) aged, (unsigned long long) hid, (unsigned long long) nogive, checks, right);
+    return done(E, r);
+}
+
+// RB2 (B2): at 60 s the three sources of every head crash at once. Pass: every head empties its three slots at one moment (its
+// three sources leave their slots at one step), within 26 s of their last word (the last TOP of one of them, a heartbeat
+// included), has three answering again at 110 s, and makes no other B2 (one B2 a head over the run)
+static Res c_rb2(const Opt & o) {
+    Emu E(o, o.seed); const int S = def(o.nodes, 200), H = def(o.heads, 10); const double mins = o.minutes > 0 ? o.minutes : 4;
+    RbW W = rb_world(E, S, H); const std::set<int> heads(W.w.heads.begin(), W.w.heads.end());
+    // round 922b: the oracle mended. Round 922's counted a leave from the head's first tick, before its sources were set at 12 s, so it
+    // took all three as left at once there. Now the three are the sources each head holds at 60 s, read just before the crash, and only
+    // their leaves after it count; their last word is the last TOP the head took from them. Read only, a head each (heads_read): that
+    // word, each leave's time and whether B2 made it, the B2's time, the first control MPING, the first SAMPLE (a draw) and the first
+    // datagram taken from another key after the crash, the slots 5c's 30-s rule replaced, the answering at 110 s
+    struct HS { std::vector<std::string> at60; std::map<std::string, double> left, top; double word = -1, heard1 = -1, ctl1 = -1, draw1 = -1; int ans110 = -1; bool armed = false; std::vector<std::string> how; };
+    std::map<int, HS> hs; int differ12 = 0;
+    E.at(60.0, [&E, &W, &hs, &differ12] {
+        for (size_t j = 0; j < W.w.heads.size(); j++) { const int h = W.w.heads[j]; HS & X = hs[h]; X.at60 = E.vn[(size_t) h].p->sources(); std::set<std::string> a, b;
+            for (auto & k : X.at60) if (!k.empty()) { a.insert(k); X.left[k] = -1; }
+            for (int s : W.src[j]) b.insert(E.vn[(size_t) s].key);
+            if (a != b) differ12++; X.armed = true; }
+        for (auto & src : W.src) for (int s : src) E.go_off(E.vn[(size_t) s].dev, false); });
+    auto step = [&](int h) { HS & X = hs[h]; if (!X.armed) return; const view::Observer & ob = E.vn[(size_t) h].p->observer(); const std::vector<std::string> src = E.vn[(size_t) h].p->sources(); const double t = E.ts();
+        for (auto & kv : X.left) if (kv.second < 0 && std::find(src.begin(), src.end(), kv.first) == src.end()) { kv.second = t; X.how.push_back(ob.n_b2 > 0 && ob.last_b2() == t ? "b2" : "other"); } };
+    E.on_in = [&](int to, int from, const std::string & b) { if (!heads.count(to)) return; HS & X = hs[to]; const std::string & fk = E.vn[(size_t) from].key; int salt = 0, n = 0;
+        if (rb_top(b, salt, n) && salt <= 2) X.top[fk] = E.ts();
+        if (X.armed && X.heard1 < 0 && !X.left.count(fk)) X.heard1 = E.ts();
+        step(to); };
+    E.on_tick_done = [&](int i) { if (heads.count(i)) step(i); };
+    E.on_out = [&](int i, const DirOut & m) { if (!heads.count(i) || m.raw || m.bytes.empty()) return; HS & X = hs[i]; if (!X.armed) return; const uint8_t f = (uint8_t) m.bytes[0];
+        if (f == view::F_MPING && X.ctl1 < 0 && E.vn[(size_t) i].p->observer().n_b2_ctl > 0) X.ctl1 = E.ts();
+        if (f == view::F_SAMPLE && X.draw1 < 0) X.draw1 = E.ts(); };
+    E.at(110.0, [&] { for (int h : W.w.heads) hs[h].ans110 = E.vn[(size_t) h].p->observer().n_answered(); });
+    E.run_until(60 + mins * 60 + 1);
+    int ok = 0, moment = 0, within = 0, ans3 = 0, b2_one = 0; std::vector<double> delay, spread; std::string rd;
+    for (int h : W.w.heads) { HS & X = hs[h]; const view::Observer & ob = E.vn[(size_t) h].p->observer(); double lo = 1e18, hi = -1e18; bool all = X.left.size() == 3;
+        for (auto & kv : X.left) { if (kv.second < 0) all = false; lo = std::min(lo, kv.second); hi = std::max(hi, kv.second); }
+        for (auto & k : X.at60) { auto it = X.top.find(k); if (!k.empty() && it != X.top.end()) X.word = std::max(X.word, it->second); }
+        const bool m1 = all && hi - lo < 1e-9, w1 = all && X.word >= 0 && hi - X.word <= 26.0, a1 = X.ans110 == 3, b1 = ob.n_b2 == 1;
+        moment += m1; within += w1; ans3 += a1; b2_one += b1; ok += m1 && w1 && a1 && b1; if (all) { delay.push_back(hi - X.word); spread.push_back(hi - lo); }
+        std::string lv; for (auto & kv : X.left) lv += fmt("%s%.1f", lv.empty() ? "" : ", ", kv.second);
+        std::string hw; for (auto & s : X.how) hw += std::string(hw.empty() ? "" : ", ") + "\"" + s + "\"";
+        rd += fmt("%s{\"head\": %d, \"word\": %.1f, \"leaves\": [%s], \"by\": [%s], \"b2\": %llu, \"b2_t\": %.1f, \"ctl1\": %.1f, \"draw1\": %.1f, \"heard1\": %.1f, \"silent\": %llu, \"ctl\": %llu, \"ans110\": %d}", rd.empty() ? "" : ", ",
+            h, X.word, lv.c_str(), hw.c_str(), (unsigned long long) ob.n_b2, ob.n_b2 > 0 ? ob.last_b2() : -1.0, X.ctl1, X.draw1, X.heard1, (unsigned long long) ob.n_silent, (unsigned long long) ob.n_b2_ctl, X.ans110); }
+    Res r; r.rule = "RB2 (5c.19 B2): D-04's world, every head's three sources crash at 60 s: every head empties its three slots at one moment within 26 s of their last word, has three answering at 110 s, and makes one B2 over the run";
+    r.pass = ok == (int) W.w.heads.size();
+    r.measures = fmt("{\"heads\": %zu, \"heads_pass\": %d, \"one_moment\": %d, \"within_26s\": %d, \"three_answering_110\": %d, \"one_b2\": %d, \"last_leave_after_word_s\": %s, \"leave_spread_s\": %s, \"sources_at_60_not_those_of_12\": %d, \"heads_read\": [%s]}",
+        W.w.heads.size(), ok, moment, within, ans3, b2_one, rb_list(delay).c_str(), rb_list(spread).c_str(), differ12, rd.c_str());
+    return done(E, r);
+}
+
+// RB3 (B2's guard; directory-spec 5c.19 as round 922 amended it): from 60 s each head's own line down (Dev::down_until, the
+// emulator's NAMED TEST SWITCH: its device runs on, every datagram to or from it lost) for --rb3-blips' lengths in turn (8, 9 and
+// 20 s). Pass: no B2 at any head (DIR-I110); every head whose blip is under 10 s has at 120 s the three sources it had at 59 s.
+// A head's blip of 10 s or more: its sources read only (5c's own 30-s rule may replace a slot)
+static Res c_rb3(const Opt & o) {
+    Emu E(o, o.seed); const int S = def(o.nodes, 200), H = def(o.heads, 10); const double mins = o.minutes > 0 ? o.minutes : 4;
+    std::vector<double> bl; { size_t a = 0; const std::string & s = o.rb3_blips; while (a <= s.size()) { size_t b = s.find(',', a); if (b == std::string::npos) b = s.size(); if (b > a) bl.push_back(atof(s.substr(a, b - a).c_str())); a = b + 1; } }
+    if (bl.empty()) bl.push_back(8);
+    RbW W = rb_world(E, S, H); const int NH = (int) W.w.heads.size(); std::vector<std::vector<std::string>> at59((size_t) NH), at120((size_t) NH);
+    E.at(59.0, [&] { for (int j = 0; j < NH; j++) at59[(size_t) j] = E.vn[(size_t) W.w.heads[(size_t) j]].p->sources(); });
+    E.at(60.0, [&] { for (int j = 0; j < NH; j++) E.dev[(size_t) E.vn[(size_t) W.w.heads[(size_t) j]].dev].down_until = E.now + (int64_t) (bl[(size_t) j % bl.size()] * 1e6); });
+    E.at(120.0, [&] { for (int j = 0; j < NH; j++) at120[(size_t) j] = E.vn[(size_t) W.w.heads[(size_t) j]].p->sources(); });
+    E.run_until(60 + mins * 60 + 1);
+    uint64_t b2 = 0; int judged = 0, kept = 0; std::string by;
+    for (size_t q = 0; q < bl.size(); q++) { int n = 0, ch = 0; uint64_t qb2 = 0, sil = 0, ctl = 0;
+        for (int j = (int) q; j < NH; j += (int) bl.size()) { const view::Observer & ob = E.vn[(size_t) W.w.heads[(size_t) j]].p->observer(); n++; qb2 += ob.n_b2; sil += ob.n_silent; ctl += ob.n_b2_ctl;
+            const bool same = at59[(size_t) j] == at120[(size_t) j]; ch += !same; if (bl[q] < 10.0) { judged++; kept += same; } }
+        b2 += qb2; by += fmt("%s\"%g\": {\"heads\": %d, \"b2\": %llu, \"changed_by_120\": %d, \"silent_30s\": %llu, \"b2_ctl\": %llu}", by.empty() ? "" : ", ", bl[q], n, (unsigned long long) qb2, ch, (unsigned long long) sil, (unsigned long long) ctl); }
+    Res r; r.rule = "RB3 (5c.19 B2's guard, as amended by round 922): D-04's world, each head's own line down from 60 s for " + o.rb3_blips + " s in turn: no B2 at any head (DIR-I110); every head whose blip is under 10 s has at 120 s its sources of 59 s (a longer blip's: read only)";
+    r.pass = b2 == 0 && kept == judged;
+    r.measures = fmt("{\"blips\": \"%s\", \"b2\": %llu, \"judged_heads\": %d, \"judged_kept\": %d, \"by_blip\": {%s}, \"line_down_lost\": %llu}", o.rb3_blips.c_str(), (unsigned long long) b2, judged, kept, by.c_str(), (unsigned long long) E.n_down);
+    return done(E, r);
+}
+
+// RB4 (B3): at 50 s 20% of the members leave with a goodbye and 10% crash; at 60 s every head's three sources crash. Pass: DIR-I111
+// at every take after 13 s, an oracle of the head's table and marks at the take (Observer::test_took, before it is made): with
+// rb3, the candidates B3 kept are those the oracle finds neither held SUSPECT, DEAD or LEFT nor marked (the slot's own source
+// kept), a key the oracle would pass over is taken only when B3 kept none that 5c would take, and then 5c's choice; with rb3 off
+// (the control) a take of a key held SUSPECT, DEAD or LEFT counts against it (an upper bound: its candidates not read).
+// Reported: the takes of a device offline at the take, against the control's
+static Res c_rb4(const Opt & o) {
+    Emu E(o, o.seed); const int S = def(o.nodes, 200), H = def(o.heads, 10); const double mins = o.minutes > 0 ? o.minutes : 4;
+    RbW W = rb_world(E, S, H);
+    std::vector<int> lv, cr; for (int i : W.w.members) { const double u = E.rng.u(); if (u < 0.2) lv.push_back(i); else if (u < 0.3) cr.push_back(i); }
+    E.at(50.0, [&E, &lv, &cr] { for (int i : lv) E.go_off(E.vn[(size_t) i].dev, true); for (int i : cr) E.go_off(E.vn[(size_t) i].dev, false); });
+    E.at(60.0, [&E, &W] { for (auto & src : W.src) for (int s : src) E.go_off(E.vn[(size_t) s].dev, false); });
+    uint64_t takes = 0, off = 0, gone_t = 0, marked = 0, fell = 0, bad = 0, disagree = 0, untracked = 0; std::string first_bad; const bool rb3 = o.vw.rb3;
+    for (int h : W.w.heads) E.vn[(size_t) h].p->observer().test_took = [&, h](double t, int, const std::string & k) {
+        if (t < 13.0) return;   // (the sources given at 12 s: a test switch, D-04's)
+        takes++; DirNode & D = *E.vn[(size_t) h].p; view::Observer & ob = D.observer();
+        auto gone = [&](const std::string & c) { const int st = D.swarm().state_of(c); return st == swarm::M_SUSPECT || st == swarm::M_DEAD || st == swarm::M_LEFT; };
+        auto skip = [&](const std::string & c) { return gone(c) || ob.unanswered(t, c); };
+        if (!rb_online(E, k)) off++; if (gone(k)) gone_t++; if (ob.unanswered(t, k)) marked++;
+        if (!rb3) { if (gone(k)) { bad++; if (first_bad.empty()) first_bad = fmt("t=%.1f head=%d: held gone", t, h); } return; }
+        const view::Observer::B3Read & r = ob.b3_last;
+        if (r.t != t || r.best != k) { untracked++; return; }
+        std::vector<std::string> f; for (auto & c : r.cands) if ((!r.own.empty() && c == r.own) || !skip(c)) f.push_back(c);
+        if (f != r.kept) { disagree++; if (first_bad.empty()) first_bad = fmt("t=%.1f head=%d: kept %zu, the oracle %zu", t, h, r.kept.size(), f.size()); }
+        if (r.fell) { fell++; if (k != r.plain) bad++; }
+        else if (skip(k) && k != r.own) { bad++; if (first_bad.empty()) first_bad = fmt("t=%.1f head=%d: passed-over key taken", t, h); } };
+    E.run_until(60 + mins * 60 + 1);
+    Res r; r.rule = rb3 ? "RB4 (5c.19 B3): D-04's world, 20% leave and 10% crash at 50 s, every head's sources crash at 60 s: DIR-I111 at every take (an oracle of the head's table and marks at the take)"
+                        : "RB4's control (rb3 off): no take of a key the head holds SUSPECT, DEAD or LEFT (an upper bound of DIR-I111's breaks: the candidates not read)";
+    r.pass = takes > 0 && bad == 0 && disagree == 0 && untracked == 0;
+    r.measures = fmt("{\"left\": %zu, \"crashed\": %zu, \"takes\": %llu, \"takes_offline\": %llu, \"takes_held_gone\": %llu, \"takes_marked\": %llu, \"b3_fell\": %llu, \"bad\": %llu, \"disagree\": %llu, \"untracked\": %llu, \"first_bad\": \"%s\"}",
+        lv.size(), cr.size(), (unsigned long long) takes, (unsigned long long) off, (unsigned long long) gone_t, (unsigned long long) marked, (unsigned long long) fell, (unsigned long long) bad, (unsigned long long) disagree, (unsigned long long) untracked, first_bad.c_str());
+    for (int h : W.w.heads) E.vn[(size_t) h].p->observer().test_took = nullptr;
+    return done(E, r);
+}
+
+// RB5 (B3 among liars): HV1's world (600 members, 50 heads with 8 contacts, 60 minutes) with 20% liar-suspect members in place of
+// hide. Pass: HV1's rule (every head's best 16 hold >= 8 honest members in >= 99% of head-minutes, from 300 s). Reported: the
+// liars' share of the heads' slots, read each minute from 60 s, against the control's
+static Res c_rb5(const Opt & o) {
+    Emu E(o, o.seed); HostileSw hs = parse_hostile(o.hostile.empty() ? "liar-suspect:0.2" : o.hostile);
+    const int S = def(o.nodes, 600), H = def(o.heads, 50); const double mins = o.minutes > 0 ? o.minutes : 60;
+    World w = make_swarm(E, 0, S, 0, H, hs, -1, 1800, 8);
+    int checks = 0, right = 0, worst = 99; uint64_t slots = 0, liar_slots = 0;
+    for (double t = 300; t <= mins * 60; t += 60) E.at(t, [&E, &w, &checks, &right, &worst] { for (int h : w.heads) { checks++; const int n = honest_in(E, E.vn[(size_t) h].p->head_view(), 16); worst = std::min(worst, n); right += n >= 8; } });
+    for (double t = 60; t <= mins * 60; t += 60) E.at(t, [&E, &w, &slots, &liar_slots] { for (int h : w.heads) for (auto & k : E.vn[(size_t) h].p->sources()) { if (k.empty()) continue; slots++; if (E.hostile_keys.count(k)) liar_slots++; } });
+    E.run_until(mins * 60 + 1);
+    Res r; r.rule = "RB5 (5c.19 B3 among liars): HV1's world with 20% liar-suspect: every head's best 16 hold >= 8 honest members in >= 99% of head-minutes (from 300 s)";
+    r.pass = checks > 0 && right * 100 >= 99 * checks;
+    r.measures = fmt("{\"hostile\": \"%s\", \"checks\": %d, \"right\": %d, \"fewest_honest_of_16\": %d, \"slot_reads\": %llu, \"liar_slots\": %llu, \"liar_share\": %.4f}", o.hostile.empty() ? "liar-suspect:0.2" : o.hostile.c_str(), checks, right, worst,
+        (unsigned long long) slots, (unsigned long long) liar_slots, slots ? (double) liar_slots / (double) slots : 0.0);
+    return done(E, r);
+}
+
 // ---------------------------------------------------------------- main
 static bool parse_range(const std::string & s, double & lo, double & hi) { const size_t d = s.find('-'); if (d == std::string::npos) return false; lo = atof(s.substr(0, d).c_str()); hi = atof(s.substr(d + 1).c_str()); return hi >= lo && lo >= 0; }
 int main(int argc, char ** argv) {
@@ -2181,11 +2399,17 @@ int main(int argc, char ** argv) {
         else if (a == "--dir-selftest") { std::string why; bool ok = kept_alive_selftest(why); printf("%s\n", ok ? "KA ok (5c.14 (4), (4b) and round 826's (4c): (A)-(D))" : ("KA WRONG: " + why).c_str());
             if (ok) { ok = view::unheard_selftest(why); printf("%s\n", ok ? "UH ok (5c.15: (A)-(G), round 827's (1b) its (G))" : ("UH WRONG: " + why).c_str()); }
             if (ok) { ok = view::kept_rank_selftest(why); printf("%s\n", ok ? "RK ok (5c.18, DIR-I108: (A)-(D))" : ("RK WRONG: " + why).c_str()); }
+            if (ok) { ok = view::recover_selftest(why) && view::rb4_selftest(why); printf("%s\n", ok ? "RB ok (5c.19: (A)-(O))" : ("RB WRONG: " + why).c_str()); }   // (round 977: B4's (K)-(O), rb4_selftest)   // round 977 (round 922's RB, in the tree)
                                    if (ok) { ok = swarm::short_one_selftest(why); printf("%s\n", ok ? "SH ok (5a.27, DIR-I112: (A)-(H))" : ("SH WRONG: " + why).c_str()); }
                                    if (ok) { ok = quiet_emu_selftest(why); printf("%s\n", ok ? "QM ok (13.8 and 11.2's --quiet-share: mt-swarm.h's quiet figures; a quiet node as mt-node's --dir-quiet; the draw: none at 0, all at 100, 30 percent of 10,000 devices within 2,700 to 3,300 at three seeds, a device quiet at 10 quiet at 30)" : ("QM WRONG: " + why).c_str()); }   /* v50f (round 974) */ return ok ? 0 : 1; }   // v50 (round 944)   // v48e (round 826); v48f (round 827): UH after KA; v49a (round 907): RK
         else if (a == "--dht-log") o.dht_log = need(i);   // v48g (round 877): a NAMED TEST READ, every DHT request, its answer, each raw datagram's fate (D-06, P44)
         else if (a == "--cache-log") o.cache_log = need(i);   // v48g (round 877): a NAMED TEST READ, each member's return: its contacts, its host's cache, its first neighbour (D-06, P44)
         else if (a == "--rank-read") o.rank_read = atoi(need(i).c_str());   // v49a (round 907)
+        else if (a == "--recover") o.recover = atoi(need(i).c_str());   // v49a+922 (round 922, directory-spec 5c.19): 1 turns B1, B2 and B3 on (0, the default: v49a+921's world)
+        else if (a == "--recover-parts") o.recover_parts = need(i);   // v49a+922: a diagnosis, only the parts named (1, 2, 3; e.g. 1,3)
+        else if (a == "--rb4") o.vw.rb4 = atoi(need(i).c_str()) != 0;   // round 977 (directory-spec 5c.19's B4, DIR-I113; open item G.52): 1 turns B4 on for every head (0, the default: off)
+        else if (a == "--rb-hear-run") o.rb_hear_run = atoi(need(i).c_str());   // v49a+922: 0, a NAMED TEST SWITCH (B2 on anything heard in the last 12 s; RB3's and the selftest's (E) failing arm)
+        else if (a == "--rb3-blips") o.rb3_blips = need(i);   // v49a+922: RB3's blips in s, the heads in turn (8,9,20 the default)
         else if (a == "--uh-log") o.uh_log = need(i);   // v48d (round 823): a NAMED TEST READ, 5c.15's keys out of a head's P and back (D-06, P44)
         else if (a == "--head-trace") o.head_trace = need(i);   // v48d (round 823): a NAMED TEST READ, the head's side of each wrong member at a check (D-06, P44); v50b (round 944c): D-03's late heads
         else if (a == "--top-trace") o.top_trace = need(i);   // v48d (round 823): a NAMED TEST READ, each source's TOP rebuilt for each absent member (D-06, P44)
@@ -2207,8 +2431,11 @@ int main(int argc, char ** argv) {
         else { fprintf(stderr, "dir-emu: unknown option %s\n", a.c_str()); return 2; }
     }
     if (o.loss < 0 || o.loss >= 1) { fprintf(stderr, "dir-emu: --loss is a share in [0, 1)\n"); return 2; }
+    if (o.recover || !o.recover_parts.empty()) { const bool all = o.recover_parts.empty();   // v49a+922 (round 922): ViewConf's rb1-rb3 (5c.19)
+        o.vw.rb1 = all || o.recover_parts.find('1') != std::string::npos; o.vw.rb2 = all || o.recover_parts.find('2') != std::string::npos; o.vw.rb3 = all || o.recover_parts.find('3') != std::string::npos; }
+    o.vw.hear_run = o.rb_hear_run != 0;
     if (!o.partition.empty()) fprintf(stderr, "dir-emu: --partition is taken by P44's own groups in this version (G:T0:T1 for the cases that read it: none yet)\n");
-    const char * names[] = { "DE0", "D-01", "D-02", "D-03", "D-04", "D-05", "D-06", "D-07", "D-07n", "P44", "I2", "I3", "I3b", "I3f", "I5", "WH1", "SW1", "SW2", "SW4", "SW5", "SW6", "SW7", "SP1", "SP2", "SP3", "SP3c", "SP4", "SP5", "SP6", "KC1", "HV1", "HV2", "HV3", "HV4", "HV5", "TW1", "AV1", "AV2", "AV3", "AV3b", "AV4", "RL1", "JG1", "BK1", "HV6", "UN4", "UN5", "OB1" };
+    const char * names[] = { "DE0", "D-01", "D-02", "D-03", "D-04", "D-05", "D-06", "D-07", "D-07n", "P44", "I2", "I3", "I3b", "I3f", "I5", "WH1", "SW1", "SW2", "SW4", "SW5", "SW6", "SW7", "SP1", "SP2", "SP3", "SP3c", "SP4", "SP5", "SP6", "KC1", "HV1", "HV2", "HV3", "HV4", "HV5", "TW1", "AV1", "AV2", "AV3", "AV3b", "AV4", "RL1", "JG1", "BK1", "HV6", "UN4", "UN5", "OB1", "RB1", "RB2", "RB3", "RB4", "RB5" };
     std::vector<std::string> run; if (o.kase == "all") for (auto n : names) run.push_back(n); else run.push_back(o.kase);
     int rc = 0;
     for (auto & k : run) {
@@ -2222,6 +2449,7 @@ int main(int argc, char ** argv) {
         else if (k == "HV1") r = c_hv12(o, true); else if (k == "HV2") r = c_hv12(o, false); else if (k == "HV3") r = c_hv3(o); else if (k == "HV4") r = c_hv4(o); else if (k == "HV5") r = c_hv5(o);
         else if (k == "TW1") r = c_tw1(o);
         else if (k == "OB1") r = c_ob1(o);   // v30 (round 526, 5c.12)
+        else if (k == "RB1") r = c_rb1(o); else if (k == "RB2") r = c_rb2(o); else if (k == "RB3") r = c_rb3(o); else if (k == "RB4") r = c_rb4(o); else if (k == "RB5") r = c_rb5(o);   // v49a+922 (round 922, 5c.19)
         else if (k == "RL1") r = c_rl1(o);
         else if (k == "JG1") r = c_jg1(o);   // v9.5o (5a.2)
         else if (k == "BK1") r = c_bk1(o);   // v9.5o (5b.2)
@@ -2233,7 +2461,7 @@ int main(int argc, char ** argv) {
         std::string rule; for (char ch : r.rule) { if (ch == '"' || ch == '\\') rule.push_back('\\'); rule.push_back(ch); }
         const std::string line = fmt("{\"case\": \"%s\", \"version\": \"%s\", \"seed\": %llu, \"hostile\": \"%s\", \"dht_hostile\": \"%s\", \"loss\": %g, \"pass\": %s, \"rule\": \"%s\", \"measures\": %s, \"trace\": \"%s\", \"events\": %llu, \"wait_dropped\": %llu, \"drops\": %s, \"records\": %s, \"swim\": %s, \"frame_bytes\": %s, \"memory_guard\": %s%s, \"wall_s\": %.1f}",
             k.c_str(), EMU_VERSION, (unsigned long long) o.seed, o.hostile.c_str(), o.dht_hostile.c_str(), o.loss, r.pass ? "true" : "false", rule.c_str(), r.measures.empty() ? "{}" : r.measures.c_str(),
-            r.trace.c_str(), (unsigned long long) r.events, (unsigned long long) r.wait_dropped, r.drops.empty() ? "{}" : r.drops.c_str(), r.records.empty() ? "{}" : r.records.c_str(), r.swim.empty() ? "{}" : r.swim.c_str(), r.fbytes.empty() ? "{}" : r.fbytes.c_str(), r.guard ? "true" : "false", r.quiet.empty() ? "" : (", \"quiet\": " + r.quiet).c_str(), wall);   // (v50f, round 974: the quiet object only with --quiet-share above 0: without it the line is v50e's but for the version's word)
+            r.trace.c_str(), (unsigned long long) r.events, (unsigned long long) r.wait_dropped, r.drops.empty() ? "{}" : r.drops.c_str(), r.records.empty() ? "{}" : r.records.c_str(), r.swim.empty() ? "{}" : r.swim.c_str(), r.fbytes.empty() ? "{}" : r.fbytes.c_str(), r.guard ? "true" : "false", (r.quiet.empty() ? std::string() : ", \"quiet\": " + r.quiet).append((o.recover || !o.recover_parts.empty() || o.vw.rb4) && !r.recover.empty() ? ", \"recover\": " + r.recover : std::string()).c_str(), wall);   /* round 977 (5c.19): the recover object only with one of its switches on: without them the line is the one before */   // (v50f, round 974: the quiet object only with --quiet-share above 0: without it the line is v50e's but for the version's word)
         printf("%s\n", line.c_str()); fflush(stdout);
         if (!o.json.empty()) { FILE * f = fopen(o.json.c_str(), "ab"); if (f) { fprintf(f, "%s\n", line.c_str()); fclose(f); } }
         if (!r.pass) rc = 1;

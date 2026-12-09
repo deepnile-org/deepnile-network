@@ -15,6 +15,12 @@
 #        answers' lengths equal (197), their median delays within 5 ms of each other, both near 50 ms, neither "own" (DIR-I33)
 #   OW6  a device of the owner, off during a REVOKE of another device, learns it at its first OWNQ (the hash differs: OWNL)
 #        <= 5 s after its route is dialled (`dir owner status`: revokes=1)
+#   OW8  (round 977, directory-spec 5b.5; mt-node v9.8z; WRITTEN, NOT RUN) kind 6, a REVOKE in the swarm: an owner's head with
+#        --dir-revoke-swarm observes three members of one block: its own, which shows field 13 (--dir-show-owner), with the
+#        option; a stranger with it; a stranger without it. The one without says `off` to `dir revoke-swarm`. The head
+#        removes its member: its `dir revoke-swarm` lists the REVOKE told to the three <= 5 s and acknowledged by two <= 10 s;
+#        the one without the option still runs and still says `off` (DIR-I135), and no REVOKE line names another device.
+#        The three members are no neighbours of each other here: the crossing from member to member is the selftest's.
 #   python tools\mt-dir\test\test_owner.py [--bin tools\mt-link\out\mt-node-v95j.exe] [--card tools\mt-dir\out\mt-card.exe]
 # Not timing tests, but OW5's delays: ten passes. Ports 45000-45179 (no other test uses them). Written 18 Nov (03.11), NOT RUN.
 # The key files are the test's own throwaway keys in its folder: never printed (CLAUDE.md's secrets rule: sizes only).
@@ -153,6 +159,38 @@ try:
             and {'ev': 'owner', 'what': 'revoked', 'device': M.dev[:16], 'self': False} in m2
         check('OW7 the owner\'s events as EV1 lines: "paired" on the device, "device_paired" on the owner\'s node, "revoked" on the device that learnt it',
               ok7, '(device: %s; owner\'s node: %s; member2: %s; the revoked member itself: %s)' % (d0, o0, m2, m1))
+    # ---- OW8 (round 977, directory-spec 5b.5): kind 6, a REVOKE in the swarm as an acknowledged record. WRITTEN, NOT RUN
+    if 'M977' in subprocess.run([BIN, '--selftest'], capture_output=True, text=True).stdout:
+        for p in procs:   # the frames before are done: their nodes go (their ports are not this case's, their owner's head is)
+            try: p.kill()
+            except Exception: pass
+        time.sleep(1.0)
+        for n in ('m8', 'b8', 'c8', 'head8'): card('proof', F(n + '.key'), 0)
+        card('owner', 'new', F('owner8.key'), F('owner8-recovery.key')); card('owner', 'pair', F('owner8.key'), keys(F('m8.key'))[0], F('m8.key') + '.owner')
+        A8 = Member('m8', F('m8.key'), 5, ['--dir-show-owner', '--dir-revoke-swarm']); B8 = Member('b8', F('b8.key'), 6, ['--dir-revoke-swarm']); C8 = Member('c8', F('c8.key'), 7)
+        wait(lambda: all(os.path.exists(m.pub) for m in (A8, B8, C8)), 15)
+        f13 = 13 in fields(open(A8.pub, 'rb').read()) if os.path.exists(A8.pub) else False
+        hd8, hcards8, hc8 = F('head8-hdir'), F('head8-cards'), F('head8.card'); card('make', F('head8.key'), hc8, 0, 'link=' + keys(F('head8.key'))[1])
+        os.makedirs(os.path.join(hd8, 'owner'), exist_ok=True); open(os.path.join(hd8, 'owner', 'devices'), 'wb').write((A8.dev + chr(10)).encode())
+        hp8 = start([BIN, '--udp', '45103', '--ctl', '127.0.0.1:45143', '--device-key', F('head8.key'), '--owner-key', F('owner8.key'), '--dir', hd8, '--dir-cards', hcards8, '--card', hc8,
+                     '--stun', 'none', '--dht-boot', 'off', '--dir-kind', '1', '--dir-dmin', '0', '--dir-revoke-swarm'], F('head8.out'))
+        time.sleep(1.0); ctl(45143, 'dir want %s 0 15' % MODEL)
+        for m in (A8, B8, C8): ctl(45143, 'dir feed %s' % m.pub)
+        t_own = wait(lambda: ctl(45143, 'dir own %s' % A8.dev).startswith('yes'), 10)
+        off_c, off_h = ctl(C8.ctl, 'dir revoke-swarm').strip(), ctl(45143, 'dir revoke-swarm').strip()
+        r8 = ctl(45143, 'dir owner revoke %s' % A8.dev)
+        def rv8(port):   # the REVOKE lines of a node's `dir revoke-swarm`: (device, told, acked)
+            return [(x.split()[1], int(re.search(r'told=(\d+)', x).group(1)), int(re.search(r'acked=(\d+)', x).group(1))) for x in ctl(port, 'dir revoke-swarm').splitlines() if x.startswith('revoke ')]
+        t_told = wait(lambda: any(d == A8.dev and n >= 3 for d, n, _ in rv8(45143)), 5)
+        t_ack = wait(lambda: any(d == A8.dev and a >= 2 for d, _, a in rv8(45143)), 10)
+        got8 = rv8(45143); last_c = ctl(C8.ctl, 'dir revoke-swarm').strip(); alive8 = all(x.poll() is None for x in (A8.p, B8.p, C8.p, hp8))
+        tails = {m.tag: (ctl(m.ctl, 'dir revoke-swarm').strip().splitlines() or [''])[-1] for m in (A8, B8)}
+        check('OW8 kind 6 (5b.5): the head\'s REVOKE of its member, which shows field 13, told to its three sources <= 5 s and acknowledged by the two with the option <= 10 s; the one without says off before and after and runs on (DIR-I135); no other device named',
+              f13 and t_own is not None and off_c == 'off' and off_h.startswith('ok 0') and r8.startswith('ok') and t_told is not None and t_ack is not None and last_c == 'off' and alive8
+              and all(d == A8.dev for d, _, _ in got8) and all(a <= 2 for _, _, a in got8),
+              '(field 13 shown %s; own after %s s; before: the one without %r, the head %r; the revoke %r; told after %s s, acknowledged after %s s more; the head\'s lines (told, acked) %s; the two with the option say %s; the one without %r; all run on %s)'
+              % (f13, t_own, off_c, off_h[:40], r8.strip()[:40], t_told, t_ack, [(n, a) for _, n, a in got8], tails, last_c, alive8))
+    else: print('NOTE OW8 (kind 6, directory-spec 5b.5) needs a binary of round 977 (its selftest names M977)', flush=True)
 finally:
     for p in procs:
         try: p.kill()
