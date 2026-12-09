@@ -93,11 +93,28 @@ inline std::string join_text(const std::string & hd1, const std::string & ptk_he
 // unanswered a STEP is always queued (the member is then `uncounted` rows ahead, under a count's 256)
 inline bool pace_hold(bool counted, uint64_t unanswered, uint64_t uncounted) { return counted && unanswered > 0 && (unanswered >= PACE_ROWS || uncounted >= PACE_ROWS - unanswered); }
 
+// round 972 (block-layer-spec 8l.2): a count's time against the count's OWN epoch, as the ledger settles it: kept from `allow`
+// seconds before the epoch's first second to `allow` seconds after its last (the ledger's WC_TIME_S, 600). The ledger's own
+// check at a member compares the time with the member's clock and the epoch with the member's day, each within ten minutes; near a
+// midnight both can hold for a count whose time lies outside its epoch's own window, which the ledger then drops with its pay.
+inline bool time_in_epoch(uint32_t epoch, uint64_t time, uint64_t allow) {
+    const uint64_t start = (uint64_t) epoch * 86400; return time + allow >= start && time < start + 86400 + allow;
+}
+// round 972 (block-layer-spec 8l.5): a tier's number in a count from its name in the default table (tiers-fairness-spec 7): max 1,
+// fast 2, medium 3, slow 4, in any case; any other name, or none: 0 (no tier). The head's own tier: set once at a plain head's
+// start from its MT_BLOCK_TIER, read where a head opens a channel; 0 in every other process. It is the head's word in its count:
+// nothing computed reads it, and a member of today judges no tier.
+inline uint8_t tier_no(const std::string & name) {
+    std::string n; for (char c : name) n.push_back((char) (c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c));
+    return n == "max" ? 1 : n == "fast" ? 2 : n == "medium" ? 3 : n == "slow" ? 4 : 0;
+}
+inline uint8_t & head_tier_ref() { static uint8_t t = 0; return t; }
+
 // ---- rules.txt
-struct Rules { bool ok = false; std::string why; B cluster, pool, intake; std::map<uint32_t, B> tkey; std::map<std::string, std::vector<uint64_t>> active; int skipped = 0; };
+struct Rules { bool ok = false; std::string why; B cluster, pool, intake, xkey; std::map<uint32_t, B> tkey; std::map<std::string, std::vector<uint64_t>> active; int skipped = 0; };   // xkey: round 972 (8l.9): the node's X25519 key for what a member hands over sealed
 inline Rules rules_parse(const std::string & text) {
     Rules r; if (text.size() > 262144) { r.why = "more than 256 KB"; return r; }
-    size_t i = 0; int nets = 0, intakes = 0;
+    size_t i = 0; int nets = 0, intakes = 0, xkeys = 0;
     while (i < text.size()) {
         size_t j = text.find('\n', i); if (j == std::string::npos) j = text.size();
         std::string l = text.substr(i, j - i); i = j + 1;
@@ -114,6 +131,9 @@ inline Rules rules_parse(const std::string & text) {
         } else if (w[0] == "intake") {
             if (w.size() != 2 || !hex_ok(w[1], 32) || intakes++) { r.why = "its intake line (intake KEY, 64 hex, once)"; return r; }
             r.intake = unhex(w[1]);
+        } else if (w[0] == "xkey") {   // round 972 (block-layer-spec 8l.7, 8l.9)
+            if (w.size() != 2 || !hex_ok(w[1], 32) || xkeys++) { r.why = "its xkey line (xkey KEY, 64 hex, once)"; return r; }
+            r.xkey = unhex(w[1]);
         } else if (w[0] == "active") {
             if (w.size() < 3 || w.size() > 1026 || !hex_ok(w[1], 16) || r.active.count(w[1]) || r.active.size() >= 64) { r.why = "an active line (active MODEL A0 A1 ..., MODEL 32 hex once, 1,024 units and 64 models at most)"; return r; }
             std::vector<uint64_t> a; for (size_t k = 2; k < w.size(); k++) { uint64_t v = 0; if (!num(w[k], v)) { r.why = "an active line with a figure that is not a decimal number"; return r; } a.push_back(v); }
@@ -214,7 +234,7 @@ inline void ticket_back(const B & ticket, const dnecon::PTicket & t) { std::lock
 inline void head_begin(HeadSess & w, const Rules & r, const Slice & sl, const B & head_pk, const B & ticket, const dnecon::PTicket & t, const B & chan16, uint32_t ep) {
     w = HeadSess(); w.net = net_of(r); w.ticket = ticket; w.t = t;
     dnecon::WCount & c = w.ch.c; c.kind = 1; c.epoch = ep; c.channel = chan16; c.receiver = head_pk; c.ticket = t.id; c.model = sl.model; c.first = sl.first; c.units = sl.units; c.A = sl.A;
-    c.tier = 0; c.m = 1000;   // no tier is carried to a block session and no load view is computed yet: tier none, m 1x (block-layer-spec 8l.5)
+    c.tier = head_tier_ref(); c.m = 1000;   // round 972: a plain head's own tier (0: none; head-serve carries none yet); no load view is computed yet: m 1x (block-layer-spec 8l.5)
     w.ptk_hex = hex(ticket); w.chn_hex = hex(chan16); w.pend = true;
 }
 // at a join: true, the HELLO shows w.ptk_hex and w.chn_hex; false with why (empty: the switch is off, say nothing)
@@ -363,6 +383,7 @@ inline int member_msg(MemSess & w, uint16_t type, const B & body, uint64_t now, 
     int code = dnecon::wcount_worker_check(body, w.net, w.s, now, c);
     if (code == 0 && !dnecon::pticket_for_session(w.t, w.s.receiver, c.epoch).empty()) code = 8;   // the ticket's epochs (economy-protocol-spec 4.4)
     if (code) return drop(dnecon::wcount_reason(code));
+    if (!time_in_epoch(c.epoch, c.time, dnecon::WC_TIME_S)) return drop("its time is outside its own epoch (by more than 10 minutes)");   // round 972 (block-layer-spec 8l.2): the ledger would drop it at the epoch's settling
     uint64_t price = 0; if (!dnecon::wu_micro(c.amount, c.A, price)) price = ~0ull;
     dnecon::wbound_count(w.b, c.amount, price); w.s.last_seq = c.seq; w.s.last_amount = c.amount; w.last_price = price; w.kept++; if (c.flags & dnecon::WC_FINAL) w.fin = true;
     const std::string se = store(w, c, body, price, n_seen, eph_sk);
