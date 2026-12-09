@@ -18,12 +18,15 @@
 #          there, served uncounted with its line while it is, counted again once the file is moved away.
 #   WC12   a member under MT_BLOCK_TEST_ID=nokey with the economy on: a raw join with a ticket gets a HELLO_OK with no key and
 #          no "wc", its line; under MT_BLOCK_ECONOMY_REQUIRE=1 (WC12r) ERROR COUNT and no place taken.
-#   python tools/mt-block/suite/test_inlog.py [--exe .../mt-block-r973.exe] [--only LN11,WC11] [--guard-ok]
+#   LN14   (round 975; chain-spec 27.10, LN-I14; WRITTEN, NOT RUN YET) the spill's store on a real file through the test one-shot
+#          `mt-block inlog-check` with a folder: "INLOG check: ok" (six records, two places used again, the end drawn back, a changed
+#          record refused), no file left in the folder; with no folder: exit 1 and its reason. No member, no head, no model.
+#   python tools/mt-block/suite/test_inlog.py [--exe .../mt-block-r975.exe] [--only LN11,WC11] [--guard-ok]
 # A WC case that runs across midnight UTC is void (a ticket's epoch): run it again.
 import os, sys, time, threading
 _HERE = os.path.dirname(os.path.abspath(__file__)); _TREE = os.path.abspath(os.path.join(_HERE, '..', '..', '..'))
-if '--exe' not in sys.argv: sys.argv += ['--exe', os.path.join(_TREE, 'llama.cpp-mt-r952', 'mt-block-r973.exe')]
-if '--out' not in sys.argv: sys.argv += ['--out', os.path.join(_TREE, 'results', 'r973', 'inlog-' + time.strftime('%H%M%S'))]
+if '--exe' not in sys.argv: sys.argv += ['--exe', os.path.join(_TREE, 'llama.cpp-mt-r952', 'mt-block-r975.exe')]   # round 975: LN14 needs v2.241's one-shot
+if '--out' not in sys.argv: sys.argv += ['--out', os.path.join(_TREE, 'results', 'r975', 'inlog-' + time.strftime('%H%M%S'))]
 _src = open(os.path.join(_HERE, 'test_wc.py'), encoding='utf-8').read()
 exec(compile(_src[:_src.index('# ================================================================ the cases')], os.path.join(_HERE, 'test_wc.py'), 'exec'))   # the harness alone: none of its cases
 
@@ -111,6 +114,13 @@ def wc12(case, req):
     result(case, ok, 'ready %s; the answer\'s type %s, code %s; "wc" %s, a key %s; its line %d times' % (a.ready, t1, n1, isinstance(j1, dict) and j1.get('wc'), isinstance(j1, dict) and ('key' in j1), len(nl))); s1.close(); stop(a)
 if want('WC12'): wc12('WC12', False)
 if want('WC12r'): wc12('WC12r', True)
+
+if want('LN14'):   # round 975 (chain-spec 27.10, LN-I14)
+    d14 = F('LN14-spill'); os.makedirs(d14, exist_ok=True)
+    r1 = subprocess.run([ARGS.exe, 'inlog-check'], capture_output=True, text=True, timeout=60, env=clean_env({'MT_BLOCK_INLOG_DIR': d14})); left = spills(d14)
+    r0 = subprocess.run([ARGS.exe, 'inlog-check'], capture_output=True, text=True, timeout=60, env=clean_env())
+    ok = r1.returncode == 0 and 'INLOG check: ok' in r1.stdout and not left and r0.returncode == 1 and 'no folder' in r0.stdout
+    result('LN14', ok, 'with a folder: exit %s, "%s", files left %s; with none: exit %s, "%s"' % (r1.returncode, r1.stdout.strip()[:120], left, r0.returncode, r0.stdout.strip()[:80]))
 
 bad = [n for n, ok in RESULTS if not ok]
 log('%d cases, %d passed%s' % (len(RESULTS), len(RESULTS) - len(bad), (', failed: ' + ' '.join(bad)) if bad else ''))

@@ -5508,6 +5508,66 @@ if want('PV1'):
                rc2, 'the same' if l2 == l1 else 'CHANGED (%d lines)' % len(l2), ([x for x in e2.splitlines() if x.startswith('PROVEN')] or ['NO PROVEN LINE'])[0][:70], bool(j2), same(r2, REF128)))
     stop(a, b)
 
+# --- round 975 (WRITTEN, NOT RUN YET): T4 and LN15
+def t4_case():   # R8, TIER-I10 (tiers-fairness-spec 8 (4b); round 498's rule): a fast request, two candidates known by their cards alone, equal but for one's route through a relay.
+    # 6 conversations: the direct one alone is joined. Then the direct one's four places held: the relayed one is joined (a hop's last resort; R0: one with no free place comes after
+    # every one with room). Premises read in the code and not seen in a run: a candidate known only by its card has a measure before the order (R5 drops one whose measure is unknown:
+    # the line "no member of tier fast can serve" would then say so, and the case fails on its premise, not on R8); the cards outlive seven short conversations (ttl 300 s)
+    tf = tier_table('T4'); d = cards_dir('T4'); ka = key_file('T4-a'); kb = key_file('T4-b')
+    L = Member(port(), 'T4-L'); a = Member(port(), 'T4-a', dict(HOLD_ENV, MT_BLOCK_KEY_FILE=ka)); b = Member(port(), 'T4-b', {'MT_BLOCK_KEY_FILE': kb})
+    made = card_tool(ka, os.path.join(d, 'a.card'), 8, a) == 0 and card_tool(kb, os.path.join(d, 'b.card'), 8, b) == 0
+    route_put(d, 'a', a.port, '10.77', False); route_put(d, 'b', b.port, '10.78', True)
+    env = card_head_env(d, MT_BLOCK_WANT='2', MT_BLOCK_TIER='fast', MT_BLOCK_TIERS=tf, MT_BLOCK_CHECK='never', MT_BLOCK_PROMOTE='0')
+    da = db = bad = 0; none = []
+    for i in range(6):
+        rc, o = head('T4-%d' % i, [L.port], 16, env=env); r = parse(o); jp = joined_ports(r); da += jp.count(a.port); db += jp.count(b.port); bad += 1 if rc != 0 else 0
+        none += [e for e in r['events'] if 'no member of tier fast can serve' in e]
+    free4 = wait_for(lambda: who_free(a) == 4, 20); hx = Holder(a, 4, 'T4h')
+    rc, o = head('T4-full', [L.port], 16, env=env); r = parse(o); held = len(hx.socks); hx.close(); jp = joined_ports(r)
+    result('T4', made and bad == 0 and da == 6 and db == 0 and not none and free4 is not None and held == 4 and jp.count(b.port) >= 1 and jp.count(a.port) == 0 and rc == 0,
+           'cards made %s; in 6 conversations the direct one joined %d times (6 wanted), the relayed one %d (0 wanted), failed runs %d, "no member of tier" lines %d; the direct one held full (%d of 4 places): the relayed one joined %d (1 or more wanted), the direct one %d; exit %s' % (
+               made, da, db, bad, len(none), held, jp.count(b.port), jp.count(a.port), rc))
+    stop(L, a, b)
+if want('T4'): t4_case()
+
+def ln15_case():   # chain-spec 27.10, LN-I15: three blocks, the kept input spilled (a share of a few hundred bytes a block, a folder); past step 20 every byte the spill file holds is
+    # changed; block 2's two members killed at step 40: PAUSED; a new member of block 2 is joined and cannot be fed ("does not read from the spill"); the pause then lets the other
+    # blocks' sessions go AT ONCE (never the line "let go after ... MT_BLOCK_PAUSE_KEEP_S"); a second new member starts the chain replay; the text is the chain's reference.
+    # Premises read and not seen: the head's first read of the file comes after the change (it only wrote before); a member released for the unread input may be barred a while,
+    # which is why a second new member is started; the text after a chain replay is the reference's (NA1's own premise without a let-go). VOID, not failed, when the file was not
+    # changed before step 40 or the first new member was fed all the same
+    tag = 'LN15'; ref = ch_ref(); cd = cards_dir(tag); b1, b2, b3 = na_members(tag, cd); sd = os.path.join(OUT, tag + '-spill'); os.makedirs(sd, exist_ok=True)
+    for n in os.listdir(sd): os.replace(os.path.join(sd, n), os.path.join(OUT, tag + '-old-' + n))
+    hv = card_head_env(cd, MT_BLOCK_CHECK='never', MT_BLOCK_PAUSE_MAX_S='180', MT_BLOCK_INLOG_MB='0.001', MT_BLOCK_INLOG_DIR=sd)
+    p_, o = chain_head_bg(tag, [[b1.port], [m.port for m in b2], [b3.port]], env=fk_env(**hv), faults='%d@40,%d@40' % (b2[0].p.pid, b2[1].p.pid))
+    st = {'done': False, 'n': 0}
+    def spoil():
+        if wait_for(lambda: bool(head_lines(o, 'STEPTIME 20 ')), 300) is None: return
+        for f in [x for x in os.listdir(sd) if x.startswith('inlog-') and x.endswith('.sp')]:
+            try:
+                with open(os.path.join(sd, f), 'r+b') as fh:
+                    bts = fh.read(); fh.seek(0); fh.write(bytes(x ^ 0x55 for x in bts)); st['n'] += len(bts)
+                st['done'] = True
+            except OSError: pass
+    th = threading.Thread(target=spoil, daemon=True); th.start()
+    nw1 = nw2 = None; t_unread = t_let = None
+    if wait_for(lambda: bool(head_lines(o, 'PAUSED: no member for layers 30-34')), 300) is not None:
+        nw1, _ = na_new(tag, cd)
+        t_unread = wait_for(lambda: bool(head_lines(o, 'does not read from the spill')), 60)
+        t_let = wait_for(lambda: bool(head_lines(o, 'sessions let go at once')), 30)
+        if t_let is not None: nw2, _ = na_new(tag + '2', cd)
+    rc = bg_wait(p_); r = cparse(o)
+    late = head_lines(o, 'sessions let go after'); rp = head_lines(o, 'REPLAY step'); fed = [e for e in head_lines(o, 'has caught up') if nw1 and '(port %d)' % nw1.port in e]
+    if not st['done'] or (t_unread is None and fed):
+        log('LN15   VOID  the spill file was not changed before the joiner was fed (changed %s, %d bytes; the first new member caught up: %s): run it again' % (st['done'], st['n'], bool(fed)))
+    else:
+        into = [float(mm.group(1)) for e in head_lines(o, 'sessions let go at once') for mm in [re.search(r'at once \(([0-9.]+) s into the pause\)', e)] if mm]
+        result('LN15', rc == 0 and t_unread is not None and t_let is not None and not late and bool(rp) and r['text'] == ref,
+               'exit %s; the file changed (%d bytes); "does not read" %s; the let-go at once %s (%s s into the pause), a let-go at KEEP_S %d (none wanted); REPLAY lines %d; text %s' % (
+                   rc, st['n'], 'seen' if t_unread is not None else 'NEVER', 'seen' if t_let is not None else 'NEVER', into[:1], len(late), len(rp), same(r, ref)))
+    stop(b1, *b2, b3, nw1, nw2)
+if want('LN15'): ln15_case()
+
 def zero_lines(m): return [ln for ln in open(m.out, encoding='utf-8', errors='replace').read().splitlines() if ln.startswith('ZERO')]
 def zero_audit(ln): mm = re.search(r'audit (-?\d+) nonzero', ln); return int(mm.group(1)) if mm else None
 def zero_cells(ln): mm = re.search(r': (\d+) cells zeroed', ln); return int(mm.group(1)) if mm else None
