@@ -41,7 +41,7 @@ ap.add_argument('--ledger-exe', default=os.path.join(HERE, '..', '..', 'ledger',
 ap.add_argument('--only', default='main,stale,lie,down,replay,direct,held,fwd,recnew,check'); ap.add_argument('--out', default=''); ap.add_argument('--json', default='')
 AR = ap.parse_args()
 ONLY = set(w for w in AR.only.split(',') if w)
-WORDS = ['main', 'stale', 'lie', 'down', 'replay', 'direct', 'held', 'fwd', 'recnew', 'check', 'revoke', 'removed', 'rows']   # (round 965: revoke, PY-R1, outside the default list; round 969: removed PY14, rows PY15, outside it too)
+WORDS = ['main', 'stale', 'lie', 'down', 'replay', 'direct', 'held', 'fwd', 'recnew', 'check', 'revoke', 'removed', 'rows', 'workoff', 'earn', 'tsq']   # (round 965: revoke, PY-R1, outside the default list; round 969: removed PY14, rows PY15, outside it too; round 971: workoff PY16, earn PY17 PY18 PY20 PY21 PY22, tsq PY19, outside it too)
 if ONLY - set(WORDS): sys.exit('--only takes %s: not %s' % (', '.join(WORDS), AR.only))
 BIN = os.path.abspath(AR.bin); CARD = os.path.abspath(AR.card_exe); LED = os.path.abspath(AR.ledger_exe)
 OUT = os.path.abspath(os.path.join(AR.out or HERE, 'pay-' + time.strftime('%H%M%S'))); os.makedirs(OUT, exist_ok=True)
@@ -107,14 +107,16 @@ def rd(f):
 
 # ---- the lab's ledger: a folder, its two key files, its rules, the intake's process, its epochs
 class Ledger:
-    def __init__(s, tag, port, lab=True, fmt=None):   # (round 969: fmt, the rules' credits_leaf_format; None: the key is not written)
+    def __init__(s, tag, port, lab=True, fmt=None, earn=False):   # (round 969: fmt, the rules' credits_leaf_format; None: the key is not written; round 971: earn, tickets and work on with TEST values, the lab's penalty line)
         s.tag, s.port, s.d, s.add, s.p, s.n_out = tag, port, Fp(tag), 0, None, 0
+        s.ticket = Fp(tag + '-ticket.key') if earn else None; s.tkey = ((re.search(r'([0-9a-f]{64})', led('keygen', s.ticket).stdout) or [None, ''])[1]) if earn else ''
         os.makedirs(s.d, exist_ok=True); s.sign, s.open = Fp(tag + '-sign.key'), Fp(tag + '-open.key')
         k = re.search(r'([0-9a-f]{64})', led('keygen', s.sign).stdout); led('keygen', s.open); x = re.search(r'([0-9a-f]{64})', led('xpub', s.open).stdout)
         s.key, s.intake = (k.group(1) if k else ''), (x.group(1) if x else '')
         s.cluster, s.pool, s.dist = (hashlib.blake2b(('test_pay %s %s' % (tag, w)).encode(), digest_size=32).digest() for w in ('cluster', 'pool', 'dist'))
         s.net = R.Net(s.cluster, s.pool, s.dist); s.rules = os.path.join(s.d, 'rules.json')
-        json.dump({'format': 1, 'note': 'test_pay.py: TEST values', 'lab': {'credit': bool(lab)}, **({'ledger': {'credits_leaf_format': fmt}} if fmt else {}), 'network': {'cluster': s.cluster.hex(), 'pool': s.pool.hex(), 'dist': s.dist.hex()},
+        json.dump({'format': 1, 'note': 'test_pay.py: TEST values', 'lab': {'credit': bool(lab), **({'penalty': True} if earn else {})}, **({'ledger': {'credits_leaf_format': fmt}} if fmt else {}),
+                   **({'tickets': {'limit_micro': 2000000, 'key': s.tkey}, 'work': {'confirm_days_test': 1, 'confirm_by_date_alone': True}} if earn else {}),   # (TEST values: none is the economy's) 'network': {'cluster': s.cluster.hex(), 'pool': s.pool.hex(), 'dist': s.dist.hex()},
                    'signers': {'threshold': 1, 'list': [{'key': s.key, 'intake': s.intake, 'addresses': ''}]}, 'parameters_version': 0,
                    'economy': {'stake': None, 'welcome_allowance': None, 'vesting': None, 'penalties': None, 'company_share': None, 'company_start_balance': None, 'transfer': None}}, open(s.rules, 'w'), indent=1)
         s.addr = '127.0.0.1:%d' % port; s.states = {}   # epoch -> its state file, kept
@@ -128,7 +130,7 @@ class Ledger:
     def lines(s, kind=None, e=None): return [l for l in rd(s.stfile(e)).splitlines() if ' ' in l and not l.startswith('epoch') and (kind is None or l.split(' ')[1] == kind)]
     def start(s):
         s.n_out += 1; s.out = Fp('%s-intake-%d.out' % (s.tag, s.n_out))
-        s.p = start([LED, 'intake', s.d, '--listen', s.addr, '--open', s.open, '--sign', s.sign, '--test-clock-add', str(s.add)], s.out)
+        s.p = start([LED, 'intake', s.d, '--listen', s.addr, '--open', s.open, '--sign', s.sign, '--test-clock-add', str(s.add)] + (['--ticket', s.ticket] if s.ticket else []), s.out)
         wait(lambda: 'listening' in rd(s.out), 10, 0.1); return s
     def stop(s):
         p, s.p = s.p, None
@@ -146,7 +148,7 @@ class Ledger:
         if not os.path.exists(s.stfile(e)): open(s.stfile(e), 'w', newline='\n').write('epoch %d\n' % e)
         shutil.copyfile(s.rules, os.path.join(ind, 'rules.json')); prev = os.path.join(s.d, 'state.bin')
         if os.path.exists(prev): shutil.copyfile(prev, os.path.join(ind, 'prev.state'))
-        od = Fp('%s-epoch-%d' % (s.tag, e)); r = led('epoch', ind, od, '--sign', s.sign); st = os.path.join(od, 'state.bin')
+        od = Fp('%s-epoch-%d' % (s.tag, e)); r = led('epoch', ind, od, '--sign', s.sign, *(['--open', s.open] if s.ticket else [])); st = os.path.join(od, 'state.bin')
         if r.returncode != 0 or not os.path.exists(st): raise RuntimeError('the epoch %d was not made: %s' % (e, (r.stderr or r.stdout)[-300:]))
         s.states[e] = st; tmp = os.path.join(s.d, 'state.tmp'); shutil.copyfile(st, tmp); os.replace(tmp, prev)
         s.add += DAY; s.start()
@@ -412,6 +414,79 @@ def rows_chain(L3):   # PY15 (round 969, mt-node v9.8w; 3b.9 "The rows and the r
     check('PY15', t1 is not None and t is not None and word(s0, 'conf-rows') == '0' and c0 == 'ok' and c == want and word(s, 'conf-rows') == '2' and num(s, 'confirming') == 1600 and word(s, 'reserved') == '0' and word(s, 'record') in ('birth', 'current') and b1 > b0,
           'before: `%s`, confirming "%s"; two dated lines of the lab, a day on, asked (%s, %s s): `%s`; `dir pay confirming` %s (wanted %s); the event balance %d -> %d' % (s0[-60:], c0, r, t, s[-80:], c, want, b0, b1))
     D.stop()
+def wline(n): return n.line('WORK ', 'dir pay work')
+def workoff_chain(L, A):   # PY16 (round 971, mt-node v9.8x; directory-spec 3b.13, WK-I1). WRITTEN, NOT RUN
+    # A home with no --pay-work (the main chain's A): the new lines answer "not on", nothing of earning is on its disk, and the
+    # PAY line still ends with the two new words. A node started with --pay-work and no signers file starts all the same (WK-I2).
+    r1, r2 = A.pay('work').strip(), A.pay('counts').strip(); s = A.ps(); wd = os.path.join(A.d, 'pay', 'work'); pn = A.pay('penalties').strip()
+    X = Node('X', 9, pay=['--pay-work', Fp('x-work'), '--pay-tickets', '5,2']); xon = X.on(); xl = 'earning is off' in X.log(); xw = os.path.exists(Fp('x-work')); X.stop()
+    check('PY16', r1 == 'err pay work: not on' and r2 == 'err pay work: not on' and not os.path.exists(wd) and s.split()[-1].startswith('penalties=') and s.split()[-2].startswith('kept-out=') and pn == 'ok' and xon and xl and not xw,
+          'without --pay-work: `dir pay work` "%s", `dir pay counts` "%s", D/pay/work there: %s, the PAY line ends `%s`, penalties "%s"; --pay-work with no signers file: the node runs %s, said %s, the folder made %s' % (r1, r2, os.path.exists(wd), ' '.join(s.split()[-2:]), pn, xon, xl, xw))
+def earn_chain(L4):   # PY17, PY18, PY20, PY21, PY22 (round 971, mt-node v9.8x; directory-spec 3b.13). WRITTEN, NOT RUN
+    # A ledger of its own with tickets and work on (TEST values) and the lab's penalty line; one home W that dials the intake itself
+    # (THE LAB'S SHORTCUT), with --pay-work and --pay-tickets. NOT KNOWN BEFORE A RUN: whether the tool's `keygen` prints the ticket
+    # key's public half as the rules want it; whether an epoch made by the tool names its ticket keys in META (PY17's tkey lines).
+    if re.search(r'-l[1-6]\b', os.path.basename(LED)): print('SKIP PY17-PY22  the ledger %s is before round L7 (--ledger-exe)' % os.path.basename(LED), flush=True); return
+    wd = Fp('w-work'); W = Node('W', 10, owner=owner_key(10), pay=['--pay-signers', L4.signers(False), '--pay-intake-direct', '%s,%s' % (L4.addr, L4.intake), '--pay-work', wd, '--pay-tickets', '1000000,4'])
+    rules = lambda: rd(os.path.join(wd, 'rules.txt')); tix = lambda: [l for l in rd(os.path.join(wd, 'tickets.txt')).split('\n') if len(l) == 230]
+    t0, _ = wait(lambda: len(L4.lines('PAYREG')) >= 1, 60); r0 = rules(); L4.next_day([W]); W.ask()
+    L4.by_hand('LABCREDIT', (bytes.fromhex(W.payee()) + (50000000).to_bytes(8, 'little') + b'\x01').hex()); e1, _ = L4.next_day([W]); W.ask(); time.sleep(35.0); r1 = rules(); w1 = wline(W)
+    nets = [l for l in r1.split('\n') if l.startswith('net ')]; tks = [l for l in r1.split('\n') if l.startswith('tkey ')]; ins = [l for l in r1.split('\n') if l.startswith('intake ')]; xks = [l for l in r1.split('\n') if l.startswith('xkey ')]
+    check('PY17', t0 is not None and nets == ['net %s %s' % (L4.cluster.hex(), L4.pool.hex())] and ins == ['intake ' + L4.intake] and len(xks) == 1 and len(xks[0]) == 69 and 1 <= len(tks) <= 16 and all(l.split()[2] == L4.tkey for l in tks) and 'tkey 0 ' not in r1 and 'active ' not in r1
+          and r0.startswith('#') and 'tkey' not in r0 and word(w1, 'folder') == 'ok' and num(w1, 'tkeys') == len(tks),
+          'rules.txt before any proven answer: %d bytes, no tkey line %s; after two epochs: net %s, intake %s, xkey %d, tkey lines %d (each the ledger\'s ticket key: %s); `%s`' % (len(r0), 'tkey' not in r0, nets == ['net %s %s' % (L4.cluster.hex(), L4.pool.hex())], ins == ['intake ' + L4.intake], len(xks), len(tks), all(l.split()[2] == L4.tkey for l in tks), w1[:150]))
+    # ---- PY18: the stock fills; a ticket shown (used\ID made by hand, as a head does) leaves it; below half it fills again
+    tt, _ = wait(lambda: len(tix()) == 4, 120, 1.0); n1 = len(L4.lines('TREQ')); ev1 = len(W.evs('pay', what='tickets')); t4 = tix(); ids = [bytes.fromhex(l)[9:25].hex() for l in t4]
+    os.makedirs(os.path.join(wd, 'used'), exist_ok=True)
+    for i in ids[:3]: os.makedirs(os.path.join(wd, 'used', i), exist_ok=True)
+    tl, _ = wait(lambda: len(tix()) == 1, 60, 1.0); ctl(W.ctl, 'dir pay test-clock %d' % (L4.add + 660)); tr, _ = wait(lambda: len(tix()) == 4, 200, 1.0); ctl(W.ctl, 'dir pay test-clock %d' % L4.add); n2 = len(L4.lines('TREQ')); L4.next_day([W]); W.ask(); s18 = W.ps(); w18 = wline(W)
+    check('PY18', tt is not None and n1 == 1 and ev1 >= 1 and len(set(ids)) == 4 and tl is not None and tr is not None and n2 == 2 and num(s18, 'reserved') == 7000000 and word(w18, 'treq') == 'none' and num(w18, 'shown') == 3 and num(w18, 'unchecked') == 0,
+          'tickets.txt holds 4 after %s s (TREQ lines %d, the event %d); three shown by hand: 1 left after %s s; filled again to 4 after %s s (TREQ lines %d; NOT KNOWN BEFORE A RUN: the second request waits its 10 minutes by the node\'s own clock, which the pay clock does not move: if so this fails at "filled again" and names it); a day on: reserved=%s (7 tickets of 1,000,000); `%s`' % (tt, n1, ev1, tl, tr, n2, word(s18, 'reserved'), w18[:200]))
+    # ---- PY20: a kept count's file, as the block layer writes one (this test as a head: its own seed, a ticket signed by a TEST key:
+    # the intake's BACK counts the entry by its form, its worker, its epoch and the head's signature; the epoch's close would drop
+    # it as unbacked, which is the ledger's and not checked here)
+    e = L4.epoch(); head = hashlib.blake2b(b'test_pay head', digest_size=32).digest(); chan = os.urandom(16); tid = os.urandom(16); now_s = L4.clock()
+    pt = R.pticket(hashlib.blake2b(b'test_pay ticket', digest_size=32).digest(), L4.net, e, tid, R.head_hash(R.ed_pub(head)), 1000000)
+    wc = R.wcount(head, L4.net, 1, e, chan, 3, bytes.fromhex(W.dev), tid, b'm' * 16, 0, 2, 3000000, 500, 1, 3, now_s)
+    sealed = R.seal(bytes.fromhex(L4.intake), R.centry(wc, pt, 500), os.urandom(32))
+    kc = b'DNKC1' + e.to_bytes(4, 'little') + chan + bytes([1]) + (3).to_bytes(4, 'little') + (500).to_bytes(8, 'little') + (3000000).to_bytes(8, 'little') + (0).to_bytes(8, 'little') + bytes([0]) + len(sealed).to_bytes(2, 'little') + sealed
+    kc += hashlib.blake2b(kc, digest_size=32).digest(); cd = os.path.join(wd, 'counts', str(e)); os.makedirs(cd, exist_ok=True); open(os.path.join(cd, chan.hex() + '.wc.tmp'), 'wb').write(kc); os.replace(os.path.join(cd, chan.hex() + '.wc.tmp'), os.path.join(cd, chan.hex() + '.wc'))
+    cl = lambda: next((l for l in W.pay('counts').splitlines() if l.startswith('COUNTS epoch=%d ' % e)), ''); tk, _ = wait(lambda: num(cl(), 'channels') == 1, 60, 1.0); c_open = cl(); nb0 = len(L4.lines('BUNDLE'))
+    L4.next_day([W]); c_wait = cl(); ctl(W.ctl, 'dir pay test-clock %d' % (L4.add + 22300)); ta, _ = wait(lambda: num(cl(), 'accepted') == 1, 120, 1.0); ctl(W.ctl, 'dir pay test-clock %d' % L4.add); c_done = cl()
+    done = rd(os.path.join(W.d, 'pay', 'work', '%d.done' % e)).split('\n'); al = [l for l in done if l.startswith('a ' + chan.hex() + ' 3 ')]; evw = W.evs('pay', what='work')
+    check('PY20', tk is not None and word(c_open, 'state') == 'open' and word(c_wait, 'state') in ('waiting', 'sending') and ta is not None and word(c_done, 'state') == 'done' and num(c_done, 'refused') == 0 and len(al) == 1 and len(al[0].split()[3]) == 234 and done[0] == 'intake ' + L4.intake
+          and len(L4.lines('BUNDLE')) == nb0 + 1 and len(evw) >= 1 and os.path.exists(os.path.join(cd, chan.hex() + '.wc')),
+          'the count\'s file read after %s s: `%s`; a day on `%s`; with the clock past its wait, accepted after %s s: `%s`; the record\'s lines %d (its first "%s", the BACK kept %s); BUNDLE lines at the ledger %d -> %d; the event work %d; the .wc still there %s' % (
+              tk, c_open[-70:], c_wait[-40:], ta, c_done[-70:], len(done), done[0][:14], len(al) == 1, nb0, len(L4.lines('BUNDLE')), len(evw), os.path.exists(os.path.join(cd, chan.hex() + '.wc'))))
+    # ---- PY21: a penalty made by the lab's line: the PAY line, the PEN line, the event; released: the state's word changes
+    until = L4.epoch() + 5; evp0 = len(W.evs('pay', what='penalty')); L4.by_hand('LABPENALTY', R.labpen_hold(bytes.fromhex(W.payee()), bytes.fromhex(W.dev), 3, until, 0, []).hex()); L4.next_day([W]); W.ask(); s21 = W.ps(); p21 = W.pay('penalties').splitlines(); evp1 = len(W.evs('pay', what='penalty'))
+    want = 'PEN device=%s level=3 state=held withheld=0 until=%d ' % (W.dev, until * DAY); kept = os.path.getsize(os.path.join(W.d, 'pay', 'pens')) if os.path.exists(os.path.join(W.d, 'pay', 'pens')) else 0
+    W.stop(); time.sleep(1.0); W.start(); ctl(W.ctl, 'dir pay test-clock %d' % L4.add); time.sleep(2.0); s21b = W.ps(); p21b = W.pay('penalties').splitlines()
+    check('PY21', num(s21, 'penalties') == 1 and num(s21, 'kept-out') == until and len(p21) == 2 and p21[0].startswith(want) and p21[1] == 'ok' and evp1 == evp0 + 1 and kept > 100 and num(s21b, 'penalties') == 1 and num(s21b, 'kept-out') == until and p21b == p21 and W.on(),
+          'the lab\'s line, a day on: `%s`; `dir pay penalties` %s; the event penalty %d -> %d; D/pay/pens %d bytes; started again with no question: `%s`, the same lines %s (kept-out is SAID: the node refuses nothing by it, WK-I8)' % (' '.join(s21.split()[-2:]), p21, evp0, evp1, kept, ' '.join(s21b.split()[-2:]), p21b == p21))
+    # ---- PY22: the history's floor across a restart (the file written by hand for this owner: no rule of this ledger prunes)
+    q0 = num(W.counts(), 'q'); W.stop(); own = (rd(os.path.join(W.d, 'pay', 'state')).split() + ['', ''])[1]; open(os.path.join(W.d, 'pay', 'floor'), 'w', newline='\n').write('%s 5\n' % own); W.start(); ctl(W.ctl, 'dir pay test-clock %d' % L4.add); time.sleep(1.0)
+    r22 = W.pay('history 3 2').strip(); q1 = num(W.counts(), 'q'); W.stop(); open(os.path.join(W.d, 'pay', 'floor'), 'w', newline='\n').write('%s 5\n' % ('0' * 64)); W.start(); time.sleep(1.0); r22b = W.pay('history 3 2').strip()
+    check('PY22', len(own) == 64 and r22 == 'err pay history: older activity is no longer kept' and q1 == 0 and r22b != r22 and W.on(),
+          'D/pay/floor says entry 5 for this owner: after a start, a page below it "%s" with %d question(s) sent (before the stop %d); the same file under another owner key: "%s"' % (r22, q1, q0, r22b))
+    W.stop()
+def tsq_chain(L5):   # PY19 (round 971, mt-node v9.8x; directory-spec 3b.13 "On a paired computer: the home signs", TS-I1, WK-I4). WRITTEN, NOT RUN
+    # A home H that forwards, with --pay-work and --pay-tickets 1000000,4, and its paired computer P with the same options: P's request
+    # is signed by H over their own session, carried through H to the ledger, and P's tickets.txt fills. Then a second pair whose
+    # home has no --pay-tickets: its computer says treq=refused code=23.
+    if re.search(r'-l[1-6]\b', os.path.basename(LED)): print('SKIP PY19  the ledger %s is before round L7 (--ledger-exe)' % os.path.basename(LED), flush=True); return
+    hw, pw, gw, qw = Fp('h-work'), Fp('p-work'), Fp('g-work'), Fp('q-work')
+    H = Node('H', 11, owner=owner_key(11), pay=['--pay-signers', L5.signers(True), '--pay-forward', '--pay-work', hw, '--pay-tickets', '1000000,4']); P = Node('P', 12, pay=['--pay-signers', L5.signers(False), '--pay-work', pw, '--pay-tickets', '1000000,2']); ENG.extend([H, P])
+    p = pair(H, P, 'tsq%20desk', 'Linux'); t0, _ = wait(lambda: len(L5.lines('PAYREG')) >= 1, 150); L5.next_day([H, P]); H.ask()
+    L5.by_hand('LABCREDIT', (bytes.fromhex(H.payee()) + (50000000).to_bytes(8, 'little') + b'\x01').hex()); L5.next_day([H, P]); H.ask(); P.ask()
+    tix = lambda d: [l for l in rd(os.path.join(d, 'tickets.txt')).split('\n') if len(l) == 230]; tp, _ = wait(lambda: len(tix(pw)) == 2, 200, 1.0); th, _ = wait(lambda: len(tix(hw)) == 4, 120, 1.0); wp, wh = wline(P), wline(H)
+    heads = set(bytes.fromhex(l)[25:41] for l in tix(pw)); mine = R.head_hash(bytes.fromhex(P.dev)); sg = [l for l in rd(os.path.join(H.d, 'pay', 'work', 'signed')).split('\n') if l]
+    check('PY19', p.get('ok') and t0 is not None and tp is not None and th is not None and heads == {mine} and num(wh, 'signed') >= 1 and len(sg) == 1 and sg[0].split()[1] == P.dev and word(wp, 'treq') == 'none' and not os.path.exists(os.path.join(P.d, 'owner.key')),
+          'the pairing %s; the paired computer\'s tickets.txt holds 2 after %s s, each this computer\'s as a head: %s; the home\'s own 4 after %s s; the home signed %s request(s), its file of signed requests %d line(s) for that device; `%s`' % (p, tp, heads == {mine}, th, word(wh, 'signed'), len(sg), wp[:160]))
+    G = Node('G', 13, owner=owner_key(13), pay=['--pay-signers', L5.signers(True), '--pay-forward', '--pay-work', gw]); Q = Node('Q', 14, pay=['--pay-signers', L5.signers(False), '--pay-work', qw, '--pay-tickets', '1000000,2']); ENG.extend([G, Q])
+    p2 = pair(G, Q, 'tsq%20two', 'Linux'); wait(lambda: len(L5.lines('PAYREG')) >= 2, 150); L5.next_day([H, P, G, Q]); G.ask(); Q.ask(); tq, _ = wait(lambda: word(wline(Q), 'treq') == 'refused', 200, 1.0); wq = wline(Q); evq = Q.evs('pay', what='tickets')
+    check('PY19b', p2.get('ok') and tq is not None and num(wq, 'code') == 23 and not tix(qw) and len(evq) >= 1 and G.on() and Q.on(), 'a home with no --pay-tickets: its paired computer says `%s` after %s s; tickets %d; the event tickets %d' % (wq[-150:], tq, len(tix(qw)), len(evq)))
+    for n in (H, P, G, Q): n.stop()
 def recnew_chain(L, Z):   # PY12 (its ledger half)
     new_rec = hashlib.blake2b(b'test_pay new recovery', digest_size=32).digest(); t = L.clock(); orec = R.ownrec(Z.seed, R.ed_pub(new_rec), t)
     signed = R.recnew(Z.rec, orec); rn = signed[:178]
@@ -431,9 +506,10 @@ try:
         try: return fn(*a)
         except Exception as e: check(name, False, 'the test itself failed: %r' % (e,)); return None
     L = Ledger('ledger', LEDP).start(); M = None; Z = Y = None
-    if ONLY & {'main', 'stale', 'lie', 'down', 'held', 'fwd', 'check', 'revoke', 'removed'}: M = guard(main_chain, 'PY main', L)   # (the chains below stand on the main one's two homes)
+    if ONLY & {'main', 'stale', 'lie', 'down', 'held', 'fwd', 'check', 'revoke', 'removed', 'workoff'}: M = guard(main_chain, 'PY main', L)   # (the chains below stand on the main one's two homes)
     if M:
         A, B, A2, e0, e1, e2, ad_a, ad_b = M
+        if 'workoff' in ONLY: guard(workoff_chain, 'PY16', L, A)   # (round 971)
         if 'stale' in ONLY: guard(stale_chain, 'PY3', L, A, e1)
         if 'check' in ONLY: guard(check_chain, 'PY13', L, A, A2, ad_a, ad_b)   # (round 962)
         if 'fwd' in ONLY: guard(fwd_chain, 'PY11', L, A, A2)
@@ -447,6 +523,8 @@ try:
     if 'removed' in ONLY and M: guard(removed_chain, 'PY14', L, M[0], M[2])   # (round 969; after PY-R1 when both are asked: a day on, the removed computer's own answer)
     if 'recnew' in ONLY and Z: guard(recnew_chain, 'PY12', L, Y)   # (Y: Z may be held by now)
     if 'rows' in ONLY: guard(rows_chain, 'PY15', Ledger('ledger3', LEDP + 2, fmt=3).start())   # (round 969)
+    if 'earn' in ONLY: guard(earn_chain, 'PY17-PY22', Ledger('ledger4', LEDP + 3, fmt=5, earn=True).start())   # (round 971)
+    if 'tsq' in ONLY: guard(tsq_chain, 'PY19', Ledger('ledger5', LEDP + 4, fmt=5, earn=True).start())   # (round 971)
     if 'direct' in ONLY: guard(direct_chain, 'PY9', Ledger('ledger2', LEDP + 1).start())
 except SystemExit: pass
 finally:
