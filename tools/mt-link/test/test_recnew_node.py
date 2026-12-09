@@ -32,8 +32,8 @@
 #        due=1, applied once P and R were heard (rule a), long before the 600 s
 #   RC13 the same, and R says no while Q is off (P and R none, the OWNREC unchanged): Q started after the date is cancelled
 #        with its OLD OWNREC, never applied, and holds the RECNO (REC-I7: the case that made v9.8o count running time)
-#   Not emulated: a clock that changes while a node runs (MTD_TEST_CLOCK_OFFSET_S is read once at a start); a v9.8o or v9.8p
-#   computer beside v9.8q ones; a lost frame of an OWNR answer of several frames
+#   Not emulated: a clock that changes while a node runs (MTD_TEST_CLOCK_OFFSET_S is read once at a start); a lost frame of an
+#   OWNR answer of several frames (a v9.8p computer beside newer ones: RC17, round 959)
 #   RC5  C removed on H; unsigned waits on H and N; a RECNO signed by C's key for it in OWNR frames over N's own sessions and over
 #        C's: H and N still wait, H's o_bad up; `dir owner recno` on C refused. Cancelled by N
 #   RC10 forged frames to H over N's own session: a RECNEW of another owner, one whose OWNREC does not check, a RECNO with a wrong
@@ -45,19 +45,53 @@
 #        `ok waiting`; cancelled; WAIT + 3 s after the removal a new one: `ok applied`
 #   RC11 REC-I6: no recovery public key, no RECNEW's hash (its 16 hex either), no signature in any node's output, `status`,
 #        `dir owner status` or `pake status`; every `recnew` event holds ev and what alone
-#   python test_recnew_node.py BIN [--card-exe ..\..\mt-dir\out\mt-card.exe] [--only main,alone,friend,date] [--wait 20] [--out DIR] [--json out.json]
+# Round 959: the cases rounds 957 and 958 left as "code with no emulation case". Each is a chain of its own nodes (127.0.0.154-163)
+# under its own word of --only (`all` is every word); a chain whose older binary is not there is skipped and says so.
+#   RC14 (`oldn`; an older node in an own session) a home P5 and Y5 on BIN, and X5 on mt-node v9.8n (--old-n), all paired and
+#        met. A signed RECNEW on P5: P5 and Y5 hold the new OWNREC; then an unsigned one: `dir owner recno` on X5 is not `ok`
+#        (v9.8n has no such word), P5 and Y5 wait and apply on the date (X5 is never heard and is not in touch: rule b), the
+#        same OWNREC on both; then one more that Y5 stops: both none, unchanged. Through it all X5 runs on, its .owner file is
+#        byte for byte what its pairing wrote (it drops 0x6E-0x70 as unknown), P5's and Y5's o_bad do not move (X5's is shown,
+#        not judged: what v9.8n counts is its own), and at the end a rename signed by P5 still reaches X5 and Y5 (3b.9 whole)
+#   RC15 (`again`; "an unsigned RECNEW with a higher `made` replaces a waiting one, one an hour at most") a home G6 and K6 with
+#        MTL_TEST_REC_WAIT_S=480, so the hour between two unsigned ones is 10 s (3,600 s by the wait's scale). Unsigned on G6;
+#        a second one with a higher made in an OWNR frame from G6 at once: K6 counts it bad and waits for the first (the hash);
+#        past the hour one whose made is below the waiting one's: bad, unchanged; then the second again: K6 waits for it (its
+#        hash, `left` back at the whole wait, a second waiting event) and G6 takes it from K6; a third with a still higher made
+#        at once after: bad, K6 keeps the second (one an hour at most); K6's recno: both none with the first OWNREC
+#   RC16 (`nos`; the cap of 8 RECNOs) a home G7 and K7. Ten RECNOs of K7's device key for ten hashes that wait nowhere, their
+#        times one second apart, in OWNR frames over K7's session: after eight G7 holds eight (D\owner\recnos); the ninth (the
+#        newest): still eight, the oldest gone; one older than all eight: not kept, the eight unchanged; none counted bad; K7
+#        comes level through G7. Then an unsigned RECNEW waits on both and a RECNO for it by K7's key with a time older than
+#        every RECNO held comes in a frame: G7 none and unchanged, eight held, the RECNO that stopped it among them and the
+#        next oldest gone; the same RECNEW again on G7's line `err recnew: not taken`; K7 none with the same eight
+#   RC17 (`oldp`; a v9.8p computer in the same home) a home P8 and Y8 on BIN, X8 on mt-node v9.8p (--old-p). Unsigned waits on
+#        the three; X8 and Y8 stopped 5 s in and started 5 s after the date, Y8 with a listening time of 600 s. X8 (running
+#        time): waiting with the `left` it had when stopped and no due= word, applied after that much running. Y8 (the date):
+#        left 0 and due=1, applied once P8 and X8 were heard (rule a: X8 judged by the `recs` of its meeting), long before the
+#        600 s. Then, the three met again: an unsigned one stopped by X8's recno, and one more stopped by Y8's: each time the
+#        three are none with the OWNREC unchanged and one cancelled event each
+#   python test_recnew_node.py BIN [--card-exe ..\..\mt-dir\out\mt-card.exe] [--old-n ..\out\mt-node-v98n.exe] [--old-p ..\out\mt-node-v98p.exe] [--only main,alone,friend,date,again,nos,oldn,oldp | all] [--wait 20] [--out DIR] [--json out.json]
+# The default is main,alone,friend,date,again,nos; `oldn` (about 3 minutes) and `oldp` (about 5) run when named. --old-n and --old-p
+# default to the files of those names beside BIN.
 # Ports 44400-44499 (no other test uses them). About 8 minutes. Needs mt-node v9.8q (RC7, RC12 and RC13 read due= and the date).
 import argparse, hashlib, json, os, re, socket, subprocess, sys, threading, time
 ap = argparse.ArgumentParser(); ap.add_argument('bin')
 HERE = os.path.dirname(os.path.abspath(__file__))
 ap.add_argument('--card-exe', default=os.path.join(HERE, '..', '..', 'mt-dir', 'out', 'mt-card.exe'))
-ap.add_argument('--only', default='main,alone,friend,date'); ap.add_argument('--wait', type=int, default=20); ap.add_argument('--out', default=''); ap.add_argument('--json', default='')
+ap.add_argument('--only', default='main,alone,friend,date,again,nos'); ap.add_argument('--wait', type=int, default=20); ap.add_argument('--out', default=''); ap.add_argument('--json', default='')
+ap.add_argument('--old-n', default=''); ap.add_argument('--old-p', default='')   # mt-node v9.8n (RC14) and v9.8p (RC17): by default the files beside BIN
 AR = ap.parse_args()
+WORDS = ['main', 'alone', 'friend', 'date', 'again', 'nos', 'oldn', 'oldp']
 ONLY = set(w for w in AR.only.split(',') if w)
-if ONLY - {'main', 'alone', 'friend', 'date'}: sys.exit('--only takes main, alone, friend, date: not %s' % AR.only)
+if 'all' in ONLY: ONLY = set(WORDS)
+if ONLY - set(WORDS): sys.exit('--only takes %s, or all: not %s' % (', '.join(WORDS), AR.only))
 sys.path.insert(0, os.path.join(HERE, '..', '..', 'mt-block', 'suite'))
 import ed25519
 BIN = os.path.abspath(AR.bin); CARD = os.path.abspath(AR.card_exe); WAIT = AR.wait
+EXE = os.path.splitext(BIN)[1]   # (.exe on Windows, nothing on Linux)
+OLDN = os.path.abspath(AR.old_n or os.path.join(os.path.dirname(BIN), 'mt-node-v98n' + EXE)); OLDP = os.path.abspath(AR.old_p or os.path.join(os.path.dirname(BIN), 'mt-node-v98p' + EXE))
+AG_WAIT = 480; AGAIN = 3600.0 * AG_WAIT / 172800   # RC15's own wait, and the hour between two unsigned RECNEWs by its scale: 10 s
 OUT = os.path.abspath(os.path.join(AR.out or HERE, 'recnew-' + time.strftime('%H%M%S'))); os.makedirs(OUT, exist_ok=True)
 DHTP, STUNP, ECHO = 44401, 44410, 44420
 MODEL = '5e' * 16; HELLO_S = 6
@@ -66,6 +100,9 @@ SECRET = set()   # hex strings that no log may hold (RC11): recovery public keys
 def Fp(n): return os.path.join(OUT, n)
 def check(name, ok, detail):
     with LOCK: RES.append((name, bool(ok))); RJ[name] = {'ok': bool(ok), 'detail': str(detail)}; print('%-4s %s  %s' % ('PASS' if ok else 'FAIL', name, detail), flush=True)
+SKIPS = []
+def skip(name, why):   # a case that cannot run here (its older binary is not there): said, never counted as a pass or a fail
+    with LOCK: SKIPS.append(name); RJ[name] = {'skipped': True, 'detail': str(why)}; print('SKIP %s  %s' % (name, why), flush=True)
 def start(args, out, env=None):
     e = dict(os.environ)
     for k in list(e):
@@ -129,8 +166,8 @@ def rd(f):
 def made_of(rec): return int.from_bytes(rec[69:77], 'little')
 
 class Node:
-    def __init__(s, tag, i, owner=None, engine=True, member=None, priv=None, head=False, trust=None, env=None, go=True):
-        s.tag, s.ip, s.udp, s.ctl, s.bin = tag, '127.0.0.%d' % (141 + i), 44430 + 2 * i, 44431 + 2 * i, BIN
+    def __init__(s, tag, i, owner=None, engine=True, member=None, priv=None, head=False, trust=None, env=None, go=True, bin_=None):
+        s.tag, s.ip, s.udp, s.ctl, s.bin = tag, '127.0.0.%d' % (141 + i), 44430 + 2 * i, 44431 + 2 * i, bin_ or BIN
         s.key = Fp(tag + '.key'); card('proof', s.key, 0); s.dev, s.link = keys(s.key)
         s.d = Fp(tag + '-dir'); s.peers = Fp(tag + '.peers'); open(s.peers, 'w').close(); s.fr = Fp(tag + '.fr'); s.trust = set(trust or []); friends(s.fr, s.trust)
         s.owner, s.engine, s.env, s.outs, s.p, s.t_ctl = owner, engine, env, [], None, 0
@@ -446,6 +483,133 @@ def friend_chain():   # RC10's last part: the frames over a session of two owner
     check('RC10 friend', ok, 'two homes of two owners, each in the other\'s friends file (marks after %s s): F\'s 0x6E, 0x6F and 0x70 (a RECNEW of HF\'s own owner, well formed) over %s session(s): HF\'s o_bad %d -> %d, F\'s %d -> %d; HF\'s three over %s: F\'s o_bad %d -> %d, HF\'s %d -> %d; at the end HF %s, F %s; their OWNRECs unchanged %s' % (
         t8, s1, a0['o_bad'], a1['o_bad'], b0['o_bad'], b1['o_bad'], s2, b1['o_bad'], b2['o_bad'], a1['o_bad'], a2['o_bad'], a2, b2, (HF.held(), F.held()) == held0))
 
+# ---- round 959: the cases rounds 957 and 958 left with no emulation
+def met_all(ns, cap=150):   # each of them says each other is up
+    look(*ns); return wait(lambda: all(of(a, b_, 'up') == '1' for a in ns for b_ in ns if a is not b_), cap, 0.5)[0]
+def chain_owner(n):   # an owner of this test: its key file, its seed, its first OWNREC and its recovery seed (never printed)
+    O = owner_key(n); r0 = bytes.fromhex(open(O + '.ownrec').read().split()[0]); SECRET.update([r0[37:69].hex(), r0[77:109].hex()]); return O, seed_of(O), r0, seed_of(Fp('owner%d-recovery.key' % n))
+def nos_of(n): return set(rd(os.path.join(n.d, 'owner', 'recnos')).split())   # the RECNOs a node holds, as its file's hex lines
+def owner_file(n): return rd(n.key + '.owner').split()   # a joined computer's .owner: field 13, then its OWNREC
+
+def oldn_chain():   # RC14: mt-node v9.8n as one computer of the owner, in own sessions with two computers on BIN
+    if not os.path.exists(OLDN): skip('RC14', 'no %s beside the binary under test (--old-n): the case of an older node in an own session did not run' % os.path.basename(OLDN)); return
+    O, s, r0, k0 = chain_owner(13); P = Node('P5', 13, owner=O); X = Node('X5', 14, bin_=OLDN); Y = Node('Y5', 15); ENG.extend([P, X, Y]); EXTRA.extend([P, Y])
+    p = [pair(P, n, nm, 'Linux') for n, nm in ((X, 'walrus'), (Y, 'osprey'))]
+    if not all(x['ok'] for x in p): check('RC14', False, 'the two pairings (X5 is v9.8n): %s' % p); return
+    def up_py(cap=60): look(P, Y); return wait(lambda: of(P, Y, 'up') == '1' and of(Y, P, 'up') == '1', cap, 0.3)[0]
+    tm = met_all([P, X, Y]); xo0 = owner_file(X); xb0 = X.ob(); pb0, yb0 = P.ob(), Y.ob(); mk = made_of(r0)
+    # a signed one: at once on the two that know the frames
+    k1 = os.urandom(32); rec1 = ownrec(s, pk(k1), mk + 7); n1 = recnew(rec1, pk(k0), k0); r1 = line_new(P, rec1, pk(k0), n1[-64:]); t1 = all_held([P, Y], rec1, 45)
+    # an unsigned one: X5 has a say and can say nothing; P5 and Y5 apply on the date (rule b)
+    up_py(); k2 = os.urandom(32); rec2 = ownrec(s, pk(k2), mk + 14); recnew(rec2, pk(k1)); r2 = line_new(P, rec2, pk(k1)); t_h = time.time()
+    ty, _ = wait(lambda: Y.rst()['state'] == 'waiting', 45, 0.1); t_y = time.time(); rx = ctl(X.ctl, 'dir owner recno').strip()
+    tw, ta, l0, lmin, mine, hs = follow([P, Y], rec2, WAIT + 15, {P: t_h, Y: t_y}); span = {n: ta[n] - tw[n] for n in ta if n in tw}; xo1 = owner_file(X)
+    agree = len(ta) == 2 and P.held() == rec2.hex() and Y.held() == rec2.hex()
+    # one more, stopped by Y5: the two still agree
+    up_py(); ev0 = {n: n.nev() for n in (P, Y)}; rec3 = ownrec(s, pk(os.urandom(32)), mk + 21); recnew(rec3, pk(k2)); r3 = line_new(P, rec3, pk(k2)); tws = all_state([P, Y], 'waiting', 45)
+    rn = ctl(Y.ctl, 'dir owner recno').strip(); tn = all_held([P, Y], rec2, 45); ev1 = {n: n.nev() for n in (P, Y)}
+    okev = all(ev1[n][2] - ev0[n][2] == 1 and ev1[n][0] - ev0[n][0] == 1 and ev1[n][1] == ev0[n][1] for n in (P, Y))
+    # 3b.9 still whole with the older node: a rename signed by the home reaches it
+    look(P, X, Y); rnm = ctl(P.ctl, 'dir owner name %s narwhal Linux' % X.dev).strip(); t9, _ = wait(lambda: of(X, X, 'name') == 'narwhal' and of(Y, X, 'name') == 'narwhal', 120, 0.5)
+    xo2 = owner_file(X); xb1 = X.ob(); pb1, yb1 = P.ob(), Y.ob()
+    same = len(xo0) == 2 and xo0[1] == r0.hex() and xo1 == xo0 and xo2 == xo0
+    check('RC14', tm is not None and r1 == 'ok applied' and t1 is not None and r2 == 'ok waiting %d' % WAIT and ty is not None and not rx.startswith('ok') and agree and all(WAIT - 1.5 <= span.get(n, -1) <= WAIT + 6 for n in (P, Y))
+          and r3 == 'ok waiting %d' % WAIT and tws is not None and rn == 'ok' and tn is not None and okev and rnm == 'ok' and t9 is not None and same and X.on() and P.on() and Y.on() and (pb1, yb1) == (pb0, yb0),
+          'P5 and Y5 on the binary under test, X5 on v9.8n, the three met after %s s; signed "%s": P5 and Y5 hold it after %s s (45); unsigned "%s": Y5 waits after %s s, X5\'s recno "%s" (not ok); from first seen waiting to applied %s s (%.1f to %d), the same OWNREC on both %s; '
+          'one more "%s" stopped by Y5\'s recno "%s": both none and unchanged after %s s, one waiting and one cancelled event each %s; a rename by P5 "%s" shown by X5 and Y5 after %s s (120); X5\'s .owner unchanged through it all %s, X5 still runs %s; o_bad P5 %d -> %d, Y5 %d -> %d (unchanged), X5 %d -> %d (shown)' % (
+              tm, r1, t1, r2, ty, rx[:40], fmt([P, Y], span), WAIT - 1.5, WAIT + 6, agree, r3, rn, tn, okev, rnm, t9, same, X.on(), pb0, pb1, yb0, yb1, xb0, xb1))
+
+def again_chain():   # RC15: an unsigned RECNEW with a higher made replaces a waiting one, one an hour at most (the hour AGAIN s here)
+    O, s, r0, k0 = chain_owner(14); env = {'MTL_TEST_REC_WAIT_S': str(AG_WAIT)}
+    G = Node('G6', 16, owner=O, env=env); K = Node('K6', 17, env=env); ENG.extend([G, K]); EXTRA.extend([G, K])
+    p = pair(G, K, 'tapir', 'Linux')
+    if not p['ok']: check('RC15', False, 'the pairing: %s' % p); return
+    look(G, K); tm, _ = wait(lambda: of(G, K, 'up') == '1' and of(K, G, 'up') == '1', 150, 0.3)
+    mk = made_of(r0); recs = [ownrec(s, pk(os.urandom(32)), mk + 7 * (j + 1)) for j in range(3)]; nw = [recnew(r, pk(k0)) for r in recs]; hh = [rhash(n)[:8].hex() for n in nw]
+    nlow = recnew(ownrec(s, pk(os.urandom(32)), mk + 3), pk(k0))   # above the OWNREC held, below the one that waits
+    def shot(body):   # an OWNR frame from G6 over its session with K6: (the sessions it went over, K6's o_bad before and after, K6's state after)
+        b0 = K.ob(); f = frame(G, 0x70, body); time.sleep(0.8); return sent(f), b0, K.ob(), K.rst()
+    ev0 = K.nev(); r1 = line_new(G, recs[0], pk(k0)); tk, _ = wait(lambda: K.rst()['state'] == 'waiting', 45, 0.1); t_k = time.time()
+    e1 = shot(ownr(waiting=nw[1])); dt1 = time.time() - t_k   # within the hour of K6's first sight: refused
+    time.sleep(max(0.0, t_k + AGAIN + 1.5 - time.time()))
+    e2 = shot(ownr(waiting=nlow))   # past the hour, a lower made: refused
+    l3 = int(K.rst().get('left', -1)); f3 = sent(frame(G, 0x70, ownr(waiting=nw[1]))); t3, _ = wait(lambda: K.rst().get('hash') == hh[1], 5, 0.1); k3 = K.rst()   # past the hour, a higher made: it replaces
+    e4 = shot(ownr(waiting=nw[2]))   # at once after: a still higher made refused (one an hour at most)
+    tg, _ = wait(lambda: G.rst().get('hash') == hh[1], 45); ev1 = K.nev()
+    rn = ctl(K.ctl, 'dir owner recno').strip(); tn = all_held([G, K], r0, 45); ev2 = K.nev()
+    def refused(e, h): return e[0] >= 1 and e[2] - e[1] == e[0] and e[3]['state'] == 'waiting' and e[3].get('hash') == h
+    check('RC15', tm is not None and r1 == 'ok waiting %d' % AG_WAIT and tk is not None and dt1 < AGAIN - 1 and refused(e1, hh[0]) and refused(e2, hh[0]) and f3 >= 1 and t3 is not None and int(k3.get('left', -1)) >= AG_WAIT - 3 and int(k3.get('left', -1)) > l3 >= 0
+          and refused(e4, hh[1]) and tg is not None and ev1[0] - ev0[0] == 2 and ev1[1] == ev0[1] and ev1[2] == ev0[2] and rn == 'ok' and tn is not None and ev2[2] - ev0[2] == 1 and ev2[1] == ev0[1],
+          'the wait %d s, so the hour between two unsigned ones %.0f s; unsigned on G6 "%s", K6 waits after %s s; a higher made in an OWNR frame %.1f s after K6 first waited: over %d session(s), K6\'s o_bad %d -> %d, it waits for the first %s; '
+          'past the hour a made below the waiting one\'s: o_bad %d -> %d, the first still %s; the higher made again: K6 waits for it after %s s (5), left %s (was %d; the whole wait again); a still higher made at once after: o_bad %d -> %d, K6 keeps the second %s; '
+          'G6 took the second from K6 after %s s (45); K6\'s waiting events +%d (2), applied +%d (0); K6\'s recno "%s": both none with the first OWNREC after %s s (45), cancelled +%d' % (
+              AG_WAIT, AGAIN, r1, tk, dt1, e1[0], e1[1], e1[2], e1[3].get('hash') == hh[0], e2[1], e2[2], e2[3].get('hash') == hh[0], t3, k3.get('left'), l3, e4[1], e4[2], e4[3].get('hash') == hh[1], tg, ev1[0] - ev0[0], ev1[1] - ev0[1], rn, tn, ev2[2] - ev0[2]))
+
+def nos_chain():   # RC16: 8 RECNOs held at most, the oldest goes; never the one that stopped the RECNEW waiting here
+    O, s, r0, k0 = chain_owner(15); G = Node('G7', 18, owner=O); K = Node('K7', 19); ENG.extend([G, K]); EXTRA.extend([G, K])
+    p = pair(G, K, 'ocelot', 'Linux')
+    if not p['ok']: check('RC16', False, 'the pairing: %s' % p); return
+    def up(cap=150): look(G, K); return wait(lambda: of(G, K, 'up') == '1' and of(K, G, 'up') == '1', cap, 0.3)[0]
+    tm = up(); OPK = pk(s); ks = seed_of(K.key); T0 = int(time.time()) - 1000
+    no = [recno(ks, OPK, os.urandom(32), T0 + j) for j in range(10)]; hx = [x.hex() for x in no]   # ten of K7's key for hashes that wait nowhere: no[0] the oldest, no[9] the newest
+    gb0 = G.ob(); f8 = [sent(frame(K, 0x70, ownr(nos=[no[j], no[j + 1]]))) for j in (1, 3, 5, 7)]
+    t8, _ = wait(lambda: nos_of(G) == set(hx[1:9]), 10); n8 = num(G.ost(), 'recnos')
+    f9 = sent(frame(K, 0x70, ownr(nos=[no[9]]))); t9, _ = wait(lambda: nos_of(G) == set(hx[2:10]), 10); n9 = num(G.ost(), 'recnos')   # the ninth, the newest: the oldest goes
+    f0 = sent(frame(K, 0x70, ownr(nos=[no[0]]))); time.sleep(1.5); s0 = nos_of(G); n0 = num(G.ost(), 'recnos'); gb1 = G.ob(); g0 = G.rst()   # one older than all eight: it is the oldest, not kept
+    tk, _ = wait(lambda: nos_of(K) == set(hx[2:10]), 45)   # K7 holds what G7 holds (it sent them by the test's switch and took them from G7)
+    check('RC16 cap', tm is not None and min(f8) >= 1 and t8 is not None and n8 == 8 and f9 >= 1 and t9 is not None and n9 == 8 and f0 >= 1 and s0 == set(hx[2:10]) and n0 == 8 and gb1 == gb0 and g0['state'] == 'none' and g0['ownrec'] == r0.hex() and tk is not None,
+          'eight RECNOs of K7\'s key in four OWNR frames (over %s session(s)): G7\'s file holds those eight after %s s (10), recnos=%d; the ninth, the newest: the eight newest held after %s s (10), the oldest gone, recnos=%d; one older than all: the file unchanged %s, recnos=%d; '
+          'G7\'s o_bad %d -> %d (none counted bad), its state %s with the first OWNREC %s; K7 holds the same eight after %s s (45)' % (f8, t8, n8, t9, n9, s0 == set(hx[2:10]), n0, gb0, gb1, g0['state'], g0['ownrec'] == r0.hex(), tk))
+    if t9 is None or tk is None: return
+    # the one that stops the RECNEW waiting here stays, whatever its time
+    up(60); rec = ownrec(s, pk(os.urandom(32)), made_of(r0) + 7); nwx = recnew(rec, pk(k0)); ev0 = {n: n.nev() for n in (G, K)}; r = line_new(G, rec, pk(k0)); tws = all_state([G, K], 'waiting', 45)
+    stop = recno(ks, OPK, rhash(nwx), T0 - 5); want = set([stop.hex()] + hx[3:10])   # older than every RECNO held: by its time it would be the one to go
+    fs = sent(frame(K, 0x70, ownr(nos=[stop]))); tg, _ = wait(lambda: G.rst()['state'] == 'none', 10); g = G.rst(); sg = nos_of(G); ng = num(G.ost(), 'recnos')
+    again = line_new(G, rec, pk(k0)); tkk, _ = wait(lambda: K.rst()['state'] == 'none' and nos_of(K) == want, 45); kk = K.rst(); ev1 = {n: n.nev() for n in (G, K)}; gb2 = G.ob()
+    okev = all(ev1[n][0] - ev0[n][0] == 1 and ev1[n][2] - ev0[n][2] == 1 and ev1[n][1] == ev0[n][1] for n in (G, K))
+    check('RC16 stop', r == 'ok waiting %d' % WAIT and tws is not None and fs >= 1 and tg is not None and g['ownrec'] == r0.hex() and sg == want and ng == 8 and again == 'err recnew: not taken' and tkk is not None and kk['ownrec'] == r0.hex() and okev and gb2 == gb0,
+          'unsigned "%s", both wait after %s s (45); a RECNO for it by K7\'s key, its time older than the eight held, over %d session(s): G7 none after %s s (10) with the first OWNREC %s; its file holds that RECNO and the seven newest, the next oldest gone %s, recnos=%d; '
+          'the same RECNEW again on G7\'s line "%s"; K7 none with the same eight after %s s (45), its OWNREC unchanged %s; one waiting and one cancelled event each, none applied %s; G7\'s o_bad %d -> %d' % (
+              r, tws, fs, tg, g['ownrec'] == r0.hex(), sg == want, ng, again, tkk, kk['ownrec'] == r0.hex(), okev, gb0, gb2))
+
+def oldp_chain():   # RC17: mt-node v9.8p (the wait as running time) in the same home as computers on BIN (the wait by the date)
+    if not os.path.exists(OLDP): skip('RC17', 'no %s beside the binary under test (--old-p): the case of a v9.8p computer in the same home did not run' % os.path.basename(OLDP)); return
+    O, s, r0, k0 = chain_owner(16); P = Node('P8', 20, owner=O); X = Node('X8', 21, bin_=OLDP); Y = Node('Y8', 22); ENG.extend([P, X, Y]); EXTRA.extend([P, X, Y])
+    p = [pair(P, n, nm, 'Linux') for n, nm in ((X, 'marten'), (Y, 'plover'))]
+    if not all(x['ok'] for x in p): check('RC17 date', False, 'the two pairings (X8 is v9.8p): %s' % p); return
+    mk = [made_of(r0)]; cur = r0; HEAR = 600
+    def new_rec(): mk.append(mk[-1] + 7); return ownrec(s, pk(os.urandom(32)), mk[-1])
+    tm = met_all([P, X, Y])
+    if tm is None: check('RC17 date', False, 'P8, X8 and Y8 do not all say each other up after 150 s'); return
+    # ---- each by its own rule across the date
+    rec = new_rec(); recnew(rec, pk(k0)); r = line_new(P, rec, pk(k0)); tws = all_state([P, X, Y], 'waiting', 45); t_w = time.time()
+    time.sleep(5.0); lx = int(X.rst().get('left', -1)); ly = int(Y.rst().get('left', -1)); X.stop(); Y.stop(); tp = all_held([P], rec, WAIT + 10)
+    time.sleep(max(0.0, t_w + WAIT + 5 - time.time()))
+    X.start(); x0 = X.rst(); Y.start({'MTL_TEST_REC_HEAR_S': str(HEAR)}); y0 = Y.rst(); look(P, X, Y); tx = ty = None; t_end = time.time() + 150
+    while time.time() < t_end and (tx is None or ty is None):   # (both followed in one loop: each time is its own, from when its control port answered)
+        if tx is None and X.rst()['state'] == 'none' and X.held() == rec.hex(): tx = round(time.time() - X.t_ctl, 1)
+        if ty is None and Y.rst()['state'] == 'none' and Y.held() == rec.hex(): ty = round(time.time() - Y.t_ctl, 1)
+        time.sleep(0.15)
+    xl = int(x0.get('left', -1))
+    okx = x0['state'] == 'waiting' and 'due' not in x0 and x0['ownrec'] == cur.hex() and xl >= 1 and lx - 3 <= xl <= lx + 1 and tx is not None and xl - 3 <= tx <= xl + 6
+    oky = y0['state'] == 'waiting' and y0.get('left') == '0' and y0.get('due') == '1' and y0['ownrec'] == cur.hex() and ty is not None
+    check('RC17 date', r == 'ok waiting %d' % WAIT and tws is not None and tp is not None and okx and oky,
+          'P8 and Y8 on the binary under test, X8 on v9.8p, met after %s s; unsigned "%s", the three wait after %s s (45); X8 and Y8 stopped with left %d and %d; P8 holds the new OWNREC %s s after (the date); both started %d s after the date, Y8 with a listening time of %d s. '
+          'X8 (running time): %s left %s (%d to %d: what it had), a due= word %s, applied %s s after its start (%d to %d). Y8 (the date): %s left %s due %s hear %s, applied %s s after its start (150: P8 and X8 heard, rule a)' % (
+              tm, r, tws, lx, ly, tp, 5, HEAR, x0['state'], x0.get('left'), lx - 3, lx + 1, 'due' in x0, tx, xl - 3, xl + 6, y0['state'], y0.get('left'), y0.get('due'), y0.get('hear'), ty))
+    if tx is None or ty is None: return
+    cur = rec
+    # ---- a no from either stops the three
+    res = []
+    for who in (X, Y):
+        tm2 = met_all([P, X, Y]); ev0 = {n: n.nev() for n in (P, X, Y)}; rec = new_rec(); recnew(rec, pk(k0)); r = line_new(P, rec, pk(k0)); tws = all_state([P, X, Y], 'waiting', 45)
+        rn = ctl(who.ctl, 'dir owner recno').strip(); tn = all_held([P, X, Y], cur, 45); ev1 = {n: n.nev() for n in (P, X, Y)}
+        okev = all(ev1[n][2] - ev0[n][2] == 1 and ev1[n][0] - ev0[n][0] == 1 and ev1[n][1] == ev0[n][1] for n in (P, X, Y))
+        res.append((tm2 is not None and r == 'ok waiting %d' % WAIT and tws is not None and rn == 'ok' and tn is not None and okev,
+                    'met again after %s s, unsigned "%s", the three wait after %s s (45); %s\'s recno "%s": the three none with the OWNREC unchanged after %s s (45), one waiting and one cancelled event each and none applied %s' % (tm2, r, tws, who.tag, rn, tn, okev)))
+        if not res[-1][0]: break
+    check('RC17 no', len(res) == 2 and all(x[0] for x in res), 'a no said on the v9.8p computer, then one said on the newer one: %s' % ' | '.join(x[1] for x in res))
+
 if not os.path.exists(BIN) or not os.path.exists(CARD): sys.exit('test_recnew_node: %s or %s missing' % (BIN, CARD))
 start([sys.executable, os.path.join(HERE, 'fake_dht.py'), '%d,%d,%d' % (DHTP, DHTP + 1, DHTP + 2)], Fp('dht.out'))
 start([sys.executable, os.path.join(HERE, 'stun_fake.py'), str(STUNP), '127.0.0.1'], Fp('stun1.out'))
@@ -458,17 +622,18 @@ try:
             try: fn()
             except Exception as e: check(name, False, 'the test itself failed: %r' % (e,))
         return run
-    side = [threading.Thread(target=guard(fn, nm), daemon=True) for key, fn, nm in (('alone', alone_chain, 'RC6'), ('friend', friend_chain, 'RC10 friend'), ('date', date_chain, 'RC12 and RC13')) if key in ONLY]
+    side = [threading.Thread(target=guard(fn, nm), daemon=True) for key, fn, nm in (('alone', alone_chain, 'RC6'), ('friend', friend_chain, 'RC10 friend'), ('date', date_chain, 'RC12 and RC13'),
+                                                                                              ('again', again_chain, 'RC15'), ('nos', nos_chain, 'RC16'), ('oldn', oldn_chain, 'RC14'), ('oldp', oldp_chain, 'RC17')) if key in ONLY]
     for th in side: th.start(); time.sleep(0.5)
     if 'main' in ONLY: guard(main_chain, 'RC main')()
-    for th in side: th.join(600)
+    for th in side: th.join(900)
 except SystemExit: pass
 finally:
     ENG_STOP = True
     for p in procs:
         try: p.kill()
         except Exception: pass
-k = sum(1 for _, ok in RES if ok); print('== %d of %d pass (out: %s)' % (k, len(RES), OUT), flush=True)
+k = sum(1 for _, ok in RES if ok); print('== %d of %d pass%s (out: %s)' % (k, len(RES), (', %d skipped: %s' % (len(SKIPS), ', '.join(SKIPS))) if SKIPS else '', OUT), flush=True)
 if AR.json: json.dump(RJ, open(AR.json, 'w'), indent=1)
 if RES and k == len(RES): print('ALL PASS')
-sys.exit(0 if RES and k == len(RES) else 1)
+sys.exit(0 if (RES or SKIPS) and k == len(RES) else 1)

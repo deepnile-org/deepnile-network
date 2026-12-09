@@ -1,5 +1,5 @@
 # mt-node v9.8m (round 955; docs\directory-spec.md 3b.9; link-pake-spec 12.8 rule 4): every computer of an owner knows the others.
-# test_friends.py's frame (lone nodes on 127.0.0.81-100 outside every home, MTL_TEST_PUBLIC; fake_dht.py on 127.0.0.1:45801-45803,
+# test_friends.py's frame (lone nodes on 127.0.0.81-111 outside every home, MTL_TEST_PUBLIC; fake_dht.py on 127.0.0.1:45801-45803,
 # two STUN fakes on 127.0.0.1 and 127.0.0.2:45810) with test_pake.py's own pairing (`pake show NAME own`, `pake enter ... own`,
 # `pake approve yes`), found through the fake DHT's meeting point. Every computer runs as the release's profile starts it: --dir,
 # --card D\day.card, --friends, --peers, --open; the home alone --owner-key. The engine's part (program-spec 132: the friends file
@@ -40,23 +40,53 @@
 #        of DHT queries; v9.8m's met=0 and sum_out=0 (ODV-I11)
 #   ODL  ODV-I6: no other computer's device key and no name of a record in any node's output or `status` (the PAKE confirm's
 #        own event, which shows the owner what he approves, aside)
-#   python test_owndev.py BIN [--old-bin ..\out\mt-node-v98l.exe] [--card-exe ..\..\mt-dir\out\mt-card.exe] [--only main,friend,old,max,lone] [--out DIR] [--json out.json]
-# Ports 45800-45899 (no other test uses them). About 12 minutes. The key files are the test's own throwaway keys in its folder: never printed.
+# Round 959: the cases rounds 955-958 left as "code with no emulation case". Each is a chain of its own nodes under its own word of
+# --only (`all` is every word). OD15 and OD16 read the node's test counters (`dir owner test-counts`, under MTL_TEST alone, mt-node
+# v9.8r: `TESTC ask_out=N tell_out=N tell_max=N`, and `meets=N` when the node says it).
+#   OD15 (`ask`; ODV-I9 "one OWND_ASK a meeting") a home HA that answers no OWND to an OWND_ASK (MTL_TEST_ODV_NO_OWND) and one
+#        computer NA paired to it; NA renamed on HA, so NA's records differ from HA's and can never come level: each meeting NA
+#        asks again (and HA asks NA, whose answer brings nothing newer). Both look (30 s meetings). Read every half second until
+#        NA has had four more meetings: neither node's ask_out is ever above its count of meetings (meets=, or met= of `dir owner
+#        status` when the node says no meets=), NA asked three times more at least, and at the end NA still holds seq 1 of its
+#        own record where HA holds seq 2 (the records did keep differing)
+#   OD16 (`tell`; ODV-I9 "a REVOKE 10 times a session to tell") a home HT and one computer CT that answers no OWN_GONE when
+#        removed (MTL_TEST_ODV_NO_GONE); with a session up, CT removed on HT. CT says REVOKED (it was told) and HT never holds
+#        its GONE; HT's tell_max reaches 10, eight seconds or more after its first REVOKE to tell (once a second), and is never
+#        above 10 in the 40 s that follow while HT looks (a later session to tell begins its own ten)
+#   OD17 (`succeed`; a SUCCEED's change of owner) a home HS of owner A whose D\owner\devices names one more key, NS paired to it:
+#        NS lists three records of A. A SUCCEED of A by another owner B (mt-card `owner succeed`, by A's recovery key) given to
+#        NS (`dir owner succeed`): kept (succeeds=1) and, as built, nothing dropped yet: NS still lists A's three records and
+#        says paired to A (whether a record A's home signs after that is still taken is shown, not judged). NS then paired to
+#        H2, the home of B: NS lists exactly two records, H2's with home=1 and its own with seq 1 and the name entered now,
+#        none of A's; `dir owner status` says paired to B, devrecs=2, gones=0; its D\owner\devrecs holds two lines, its .owner
+#        B's OWNREC; a `devices` event; the same 8 s later while HS still looks for it; HS's own three records unchanged.
+#        (A pairing to another owner with no SUCCEED held is refused: test_pake.py's case.)
+#   OD18 (`never`; two computers that are never on together learn of each other through the home) a home HN, N4 and C4; C4 is
+#        first started after N4 was stopped, and from then on one of the two is always off. C4 lists N4's record from its
+#        pairing's step; N4 started alone lists C4 with its name within 90 s; both renamed on HN while C4 is off: N4 shows both
+#        new names, and C4 started alone shows both within 90 s; N4 removed on HN while it is off: C4 shows it removed; N4
+#        started alone says REVOKED and HN holds its GONE; C4 started alone shows gone=1 for N4 within 90 s. At every reading
+#        each one's line for the other says up=0 and seen=-1: they never met
+#   python test_owndev.py BIN [--old-bin ..\out\mt-node-v98l.exe] [--card-exe ..\..\mt-dir\out\mt-card.exe] [--only main,friend,old,max,lone,tell,succeed,ask,never | all] [--out DIR] [--json out.json]
+# The default is main,friend,old,max,lone,tell,succeed; `ask` (about 4 minutes of meetings) and `never` (about 5) run when named.
+# Ports 45800-45899 (no other test uses them). About 12 minutes. The new chains need mt-node v9.8r (the test counters and switches). The key files are the test's own throwaway keys in its folder: never printed.
 import argparse, json, os, re, socket, subprocess, sys, threading, time
 ap = argparse.ArgumentParser(); ap.add_argument('bin')
 HERE = os.path.dirname(os.path.abspath(__file__))
 ap.add_argument('--old-bin', default=os.path.join(HERE, '..', 'out', 'mt-node-v98l.exe'))
 ap.add_argument('--card-exe', default=os.path.join(HERE, '..', '..', 'mt-dir', 'out', 'mt-card.exe'))
-ap.add_argument('--only', default='main,friend,old,max,lone'); ap.add_argument('--out', default=''); ap.add_argument('--json', default='')
+ap.add_argument('--only', default='main,friend,old,max,lone,tell,succeed'); ap.add_argument('--out', default=''); ap.add_argument('--json', default='')
 AR = ap.parse_args()
+WORDS = ['main', 'friend', 'old', 'max', 'lone', 'tell', 'succeed', 'ask', 'never']
 ONLY = set(w for w in AR.only.split(',') if w)
-if ONLY - {'main', 'friend', 'old', 'max', 'lone'}: sys.exit('--only takes main, friend, old, max, lone: not %s' % AR.only)
+if 'all' in ONLY: ONLY = set(WORDS)
+if ONLY - set(WORDS): sys.exit('--only takes %s, or all: not %s' % (', '.join(WORDS), AR.only))
 BIN = os.path.abspath(AR.bin); OLD = os.path.abspath(AR.old_bin); CARD = os.path.abspath(AR.card_exe)
 OUT = os.path.abspath(os.path.join(AR.out or HERE, 'owndev-' + time.strftime('%H%M%S'))); os.makedirs(OUT, exist_ok=True)
 DHTP, STUNP, ECHO = 45801, 45810, 45820
 MODEL, MODEL2 = '5f' * 16, '6a' * 16; HELLO_S = 6
 NAME_N = '%D9%84%D8%A7%D8%A8%D8%AA%D9%88%D8%A8'; SYS_N = 'Windows%2011'   # a name in Arabic letters, percent-encoded as the engine sends it
-NAME_C, SYS_C = 'zebra%20desk', 'Linux'; NAME_D, SYS_D = 'quokka', 'macOS%2015'; NAME_2, SYS_2 = 'okapi%20room', 'Windows%2012'
+NAME_C, SYS_C = 'zebra%20desk', 'Linux'; NAME_D, SYS_D = 'quokka', 'macOS%2015'; NAME_2, SYS_2 = 'okapi%20room', 'Windows%2012'; NAME_3, SYS_3 = 'heron%20loft', 'Linux%206'
 procs = []; RES = []; RJ = {}; LOCK = threading.Lock()
 def Fp(n): return os.path.join(OUT, n)
 def check(name, ok, detail):
@@ -103,6 +133,9 @@ def owner_key(n):   # an owner key file and its .ownrec (mt-card's `owner new`)
     return k
 def friends(path, devs):   # the engine's friends file: one 64-hex key a line, written by a rename
     tmp = path + '.tmp'; open(tmp, 'w').write(''.join(d + '\n' for d in sorted(devs))); os.replace(tmp, path)
+def rd_lines(f):   # a file's words (its hex lines), [] when it is not there
+    try: return open(f).read().split()
+    except OSError: return []
 def offer(path, seq, pub):
     t = json.dumps({'v': 1, 'seq': seq, 'stop_now': False, 'places': 2, 'public': pub}); tmp = path + '.tmp'; open(tmp, 'w').write(t); os.replace(tmp, path)
 
@@ -192,6 +225,8 @@ def dht_q():   # the fake DHT's queries by source address: {ip: {query: count}} 
     return c
 def frame(n, ty, body): return ctl(n.ctl, 'dir owner test-frame %02x %s' % (ty, body.hex() if body else '-')).strip()   # the test switch: over every session that is up
 def sent(r): m = re.match(r'ok (\d+)$', r); return int(m.group(1)) if m else 0
+def testc(n):   # the node's test counters (`dir owner test-counts`, under MTL_TEST alone): -1 for a word the node does not say
+    l = n.line('TESTC ', 'dir owner test-counts'); return dict((k, num(l, k)) for k in ('ask_out', 'tell_out', 'tell_max', 'meets'))
 
 def main_chain():
     O = owner_key(1)
@@ -331,6 +366,106 @@ def lone_chain():   # OD13
           'a home with no other computer, 40 s: v9.8m part=%d puts=%d gets=%d hello_out=%d, v9.8l part=%d puts=%d gets=%d hello_out=%d; the DHT\'s queries v9.8m %s, v9.8l %s; v9.8m met=%d sum_out=%d devrecs=%d' % (
               num(fa, 'part'), num(fa, 'puts'), num(fa, 'gets'), num(fa, 'hello_out'), num(fb, 'part'), num(fb, 'puts'), num(fb, 'gets'), num(fb, 'hello_out'), sorted(qa.items()), sorted(qb.items()), num(oa, 'met'), num(oa, 'sum_out'), num(oa, 'devrecs')))
 
+def ask_chain():   # OD15 (ODV-I9: one OWND_ASK a meeting)
+    HA = Node('HA', 20, owner=owner_key(8), env={'MTL_TEST_ODV_NO_OWND': '1'}); NA = Node('NA', 21); ENG.extend([HA, NA])
+    p = pair(HA, NA, NAME_C, SYS_C)
+    if not p['ok']: check('OD15', False, 'the pairing: %s' % p); return
+    look(HA, NA); tm, _ = wait(lambda: (of(HA, NA, 'seen') or '-1') != '-1' and (of(NA, HA, 'seen') or '-1') != '-1', 120)
+    kind = 'meets' if testc(NA)['meets'] >= 0 else 'met'
+    def cnt(n):   # (the asks are read before the meetings and both only rise: a reading never shows an ask ahead of its meeting)
+        c = testc(n); c['m'] = c['meets'] if kind == 'meets' else num(n.ost(), 'met'); return c
+    b0 = cnt(NA); r = ctl(HA.ctl, 'dir owner name %s %s %s' % (NA.dev, NAME_2, SYS_2)).strip()   # from here NA's records differ and HA never answers its ask
+    over = []; last = {HA: cnt(HA), NA: b0}; t0 = time.time(); t_look = 0.0; reads = 0
+    while time.time() - t0 < 240:
+        if time.time() - t_look >= 20: look(HA, NA); t_look = time.time()
+        for n in (HA, NA):
+            c = cnt(n); last[n] = c; reads += 1
+            if c['ask_out'] < 0 or c['ask_out'] > c['m']: over.append((n.tag, c['ask_out'], c['m']))
+        if last[NA]['m'] - b0['m'] >= 4 and last[NA]['ask_out'] - b0['ask_out'] >= 3: break
+        time.sleep(0.5)
+    dm, da = last[NA]['m'] - b0['m'], last[NA]['ask_out'] - b0['ask_out']; sn, sh = of(NA, NA, 'seq'), of(HA, NA, 'seq')
+    check('OD15', tm is not None and r == 'ok' and not over and dm >= 4 and da >= 3 and sn == '1' and sh == '2',
+          'HA answers no OWND; they met after %s s; NA renamed on HA "%s"; %d readings in %.0f s, the meetings counted by %s=: NA had %d more meetings and sent %d more OWND_ASK (4 and 3 at least); at the end NA ask_out=%d of %d meetings, HA ask_out=%d of %d; readings with more asks than meetings: %d %s; NA holds seq %s of its own record, HA seq %s (the records kept differing)' % (
+              tm, r, reads, time.time() - t0, kind, dm, da, last[NA]['ask_out'], last[NA]['m'], last[HA]['ask_out'], last[HA]['m'], len(over), over[:3], sn, sh))
+
+def tell_chain():   # OD16 (ODV-I9: a REVOKE 10 times a session to tell)
+    HT = Node('HT', 22, owner=owner_key(9)); CT = Node('CT', 23, env={'MTL_TEST_ODV_NO_GONE': '1'}); ENG.extend([HT, CT])
+    p = pair(HT, CT, NAME_C, SYS_C)
+    if not p['ok']: check('OD16', False, 'the pairing: %s' % p); return
+    look(HT, CT); tm, _ = wait(lambda: of(HT, CT, 'up') == '1' and of(CT, HT, 'up') == '1', 120, 0.2)   # (a session up: the telling begins at the removal)
+    c0 = testc(HT); r = ctl(HT.ctl, 'dir owner revoke ' + CT.dev).strip(); t0 = time.time(); t1 = t10 = None; mx = -1; c = c0; t_look = t0; gone = set()
+    while time.time() - t0 < 200:
+        if time.time() - t_look >= 20: look(HT); t_look = time.time()
+        c = testc(HT); mx = max(mx, c['tell_max']); t = time.time(); g = of(HT, CT, 'gone')
+        if g is not None: gone.add(g)
+        if t1 is None and c['tell_out'] >= 1: t1 = t
+        if t10 is None and c['tell_max'] >= 10: t10 = t
+        if t10 is not None and t - t10 >= 40: break
+        time.sleep(0.2)
+    evc = [e for e in CT.evs('revoked') if e.get('self') is True]; rvc = CT.devs()[0]
+    check('OD16', r == 'ok' and c0['tell_out'] == 0 and t1 is not None and t10 is not None and t10 - t1 >= 8.0 and mx == 10 and c['tell_out'] >= 10 and gone == {'0'} and rvc is not None and len(evc) >= 1 and CT.on(),
+          'CT answers no OWN_GONE; a session up after %s s; revoke "%s"; HT\'s first REVOKE to tell %s s after, tell_max 10 %s s after (8 s or more apart: once a second); the highest tell_max in %.0f s: %d (10, never above); tell_out at the end %d (before the removal %d); HT\'s gone for CT over all readings %s; CT says REVOKED %s, its revoked events with self true %d' % (
+              tm, r, None if t1 is None else round(t1 - t0, 1), None if t10 is None else round(t10 - t0, 1), time.time() - t0, mx, c['tell_out'], c0['tell_out'], sorted(str(g) for g in gone), rvc is not None, len(evc)))
+
+def succeed_chain():   # OD17 (a SUCCEED's change of owner: the old owner's records dropped when the new owner's OWNSIG is taken)
+    OA, OB = owner_key(10), owner_key(11); ra = open(OA + '.ownrec').read().split()[0]; rb = open(OB + '.ownrec').read().split()[0]; A, B = ra[10:74], rb[10:74]   # (an OWNREC: "DNOK1", then the owner key)
+    HS = Node('HS', 24, owner=OA, go=False); os.makedirs(os.path.join(HS.d, 'owner'), exist_ok=True); ghost = os.urandom(32).hex()
+    open(os.path.join(HS.d, 'owner', 'devices'), 'w').write(ghost + '\n'); HS.start()   # (a third record of A with no node behind it)
+    NS = Node('NS', 25); ENG.extend([HS, NS]); p1 = pair(HS, NS, NAME_C, SYS_C); time.sleep(1.0)
+    if not p1['ok']: check('OD17', False, 'the pairing to the first home: %s' % p1); return
+    old3 = {HS.dev, NS.dev, ghost}; d1 = NS.devs(); s1 = NS.ost()
+    sf = 'od17-succeed.txt'; mk = card('owner', 'succeed', Fp('owner10-recovery.key'), A, B, Fp(sf)); rs = ctl(NS.ctl, 'dir owner succeed ' + sf).strip(); time.sleep(0.5)   # (the nodes run in OUT: the bare name)
+    d2 = NS.devs(); s2 = NS.ost()
+    look(HS, NS); rn = ctl(HS.ctl, 'dir owner name %s %s %s' % (NS.dev, NAME_2, SYS_2)).strip(); tb, _ = wait(lambda: of(NS, NS, 'seq') == '2', 45)   # shown, not judged: a record A's home signs after the SUCCEED is held
+    H2 = Node('H2', 26, owner=OB); ENG.append(H2); ev0 = len(NS.evs('devices')); p2 = pair(H2, NS, NAME_D, SYS_D); time.sleep(1.0)
+    d3 = NS.devs(); s3 = NS.ost(); dh2 = H2.devs()[1]
+    recs = rd_lines(os.path.join(NS.d, 'owner', 'devrecs')); own = rd_lines(NS.key + '.owner'); gl = rd_lines(os.path.join(NS.d, 'owner', 'gones'))
+    look(HS, NS, H2); time.sleep(8.0); d4 = NS.devs(); s4 = NS.ost(); dhs = HS.devs(); ev1 = len(NS.evs('devices'))
+    me, hm = d3[1].get(NS.dev, {}), d3[1].get(H2.dev, {})
+    before = set(d1[1]) == old3 and d1[2] == 'ok 3' and ('paired=' + A[:16]) in s1
+    kept = mk.returncode == 0 and rs == 'ok' and set(d2[1]) == old3 and ('paired=' + A[:16]) in s2 and num(s2, 'succeeds') == 1 and num(s2, 'devrecs') == 3
+    after = p2['ok'] and set(d3[1]) == {H2.dev, NS.dev} and d3[2] == 'ok 2' and d3[0] is None and hm.get('home') == '1' and hm.get('self') == '0' and me.get('home') == '0' and me.get('self') == '1' and me.get('seq') == '1' \
+        and me.get('name') == NAME_D and me.get('system') == SYS_D and static(d3[1]) == static(dh2) and ('paired=' + B[:16]) in s3 and num(s3, 'devrecs') == 2 and num(s3, 'gones') == 0 and num(s3, 'succeeds') == 1 \
+        and len(recs) == 2 and len(gl) == 0 and len(own) == 2 and own[1] == rb and ev1 > ev0
+    later = set(d4[1]) == {H2.dev, NS.dev} and num(s4, 'devrecs') == 2 and ('paired=' + B[:16]) in s4 and set(dhs[1]) == old3 and NS.on() and HS.on()
+    check('OD17', before and kept and after and later,
+          'NS paired to the home of A lists %d records (%s), paired to A %s; the SUCCEED made %s and given to NS "%s": succeeds=%d, still A\'s %d records and paired to A %s (as built: dropped at the new owner\'s OWNSIG, not here); '
+          'a rename signed by A\'s home after that ("%s") taken by NS: %s (shown, not judged); NS paired to the home of B %s: it lists %d (%s), exactly B\'s home and itself %s, home=1 on the home\'s %s, its own seq %s with the name and system entered now %s, '
+          'the same as the new home\'s %s; status paired to B %s devrecs=%d gones=%d; devrecs file %d line(s), gones file %d, .owner\'s OWNREC B\'s %s; devices events %d -> %d; 8 s later still those two %s; the old home still lists its %d' % (
+              len(d1[1]), d1[2], ('paired=' + A[:16]) in s1, mk.returncode == 0, rs, num(s2, 'succeeds'), len(d2[1]), ('paired=' + A[:16]) in s2, rn, ('after %s s' % tb) if tb is not None else 'not in 45 s',
+              {k: v for k, v in p2.items() if k in ('ok', 'n', 'h')}, len(d3[1]), d3[2], set(d3[1]) == {H2.dev, NS.dev}, hm.get('home') == '1', me.get('seq'), me.get('name') == NAME_D and me.get('system') == SYS_D,
+              static(d3[1]) == static(dh2), ('paired=' + B[:16]) in s3, num(s3, 'devrecs'), num(s3, 'gones'), len(recs), len(gl), len(own) == 2 and own[1] == rb, ev0, ev1, set(d4[1]) == {H2.dev, NS.dev}, len(dhs[1])))
+
+def never_chain():   # OD18 (two computers of an owner that are never on together: each learns of the other through the home)
+    HN = Node('HN', 27, owner=owner_key(12)); N4 = Node('N4', 28); ENG.extend([HN, N4]); apart = []   # apart: each one's (up, seen) for the other, at every reading
+    def sees(a, b): apart.append((a.tag, of(a, b, 'up'), of(a, b, 'seen')))
+    def met(X): look(HN, X); return wait(lambda: (of(HN, X, 'seen') or '-1') != '-1' and (of(X, HN, 'seen') or '-1') != '-1', 120)[0]
+    p1 = pair(HN, N4, NAME_N, SYS_N); m1 = met(N4) if p1['ok'] else None; N4.stop()
+    C4 = Node('C4', 29); ENG.append(C4); p2 = pair(HN, C4, NAME_C, SYS_C) if p1['ok'] else dict(ok=False); time.sleep(1.0)   # (C4's first start: N4 is off, and one of the two is off from here on)
+    if not p2['ok']: check('OD18 record', False, 'the pairings: %s; %s' % (p1, p2)); return
+    c_n = of(C4, N4, 'name'); sees(C4, N4); m2 = met(C4); C4.stop()
+    N4.start(); look(HN, N4); t3, _ = wait(lambda: of(N4, C4, 'name') == NAME_C and of(N4, C4, 'system') == SYS_C, 90); t3 = None if t3 is None else round(time.time() - N4.t_ctl, 1); sees(N4, C4)
+    check('OD18 record', m1 is not None and m2 is not None and c_n == NAME_N and t3 is not None and static(N4.devs()[1]) == static(HN.devs()[1]) and len(N4.devs()[1]) == 3,
+          'N4 paired and met the home (%s s), then stopped; C4 first started then, paired: it lists N4 with its name from its pairing\'s step %s, met the home (%s s), stopped; N4 started alone lists C4 with its name and system %s s after its control port answered (90); N4 and the home list the same %d records %s' % (
+              m1, c_n == NAME_N, m2, t3, len(N4.devs()[1]), static(N4.devs()[1]) == static(HN.devs()[1])))
+    if t3 is None: return
+    # a rename of each, signed while C4 is off
+    look(HN, N4); r1 = ctl(HN.ctl, 'dir owner name %s %s %s' % (C4.dev, NAME_2, SYS_2)).strip(); r2 = ctl(HN.ctl, 'dir owner name %s %s %s' % (N4.dev, NAME_3, SYS_3)).strip()
+    t4, _ = wait(lambda: of(N4, C4, 'name') == NAME_2 and of(N4, C4, 'seq') == '2' and of(N4, N4, 'name') == NAME_3 and of(N4, N4, 'seq') == '2', 90); sees(N4, C4); N4.stop()
+    C4.start(); look(HN, C4); t5, _ = wait(lambda: of(C4, C4, 'name') == NAME_2 and of(C4, C4, 'seq') == '2' and of(C4, N4, 'name') == NAME_3 and of(C4, N4, 'system') == SYS_3 and of(C4, N4, 'seq') == '2', 90)
+    t5 = None if t5 is None else round(time.time() - C4.t_ctl, 1); sees(C4, N4)
+    check('OD18 rename', r1 == 'ok' and r2 == 'ok' and t4 is not None and t5 is not None, 'both renamed on the home while C4 is off ("%s", "%s"): N4 shows both new names, seq 2, after %s s (90); N4 stopped, C4 started alone: it shows its own new name and N4\'s %s s after its control port answered (90)' % (r1, r2, t4, t5))
+    if t5 is None: return
+    # a removal, signed while the removed one is off
+    look(HN, C4); r6 = ctl(HN.ctl, 'dir owner revoke ' + N4.dev).strip(); t6, _ = wait(lambda: (of(C4, N4, 'revoked') or '0') != '0', 90); g6 = of(C4, N4, 'gone'); sees(C4, N4); C4.stop()
+    N4.start(); look(HN, N4); t7, _ = wait(lambda: N4.devs()[0] is not None and of(HN, N4, 'gone') == '1', 90, 0.2); t7 = None if t7 is None else round(time.time() - N4.t_ctl, 1); sees(N4, C4)
+    evn = [e for e in N4.evs('revoked') if e.get('self') is True]; N4.stop()
+    C4.start(); look(HN, C4); t8, _ = wait(lambda: of(C4, N4, 'gone') == '1', 90); t8 = None if t8 is None else round(time.time() - C4.t_ctl, 1); sees(C4, N4)
+    check('OD18 removal', r6 == 'ok' and t6 is not None and g6 == '0' and t7 is not None and len(evn) >= 1 and t8 is not None and static(C4.devs()[1]) == static(HN.devs()[1]),
+          'N4 removed on the home while it is off ("%s"): C4 shows it removed after %s s (90), gone=%s; C4 stopped, N4 started alone: it says REVOKED and the home holds its GONE %s s after its control port answered (90), self true %d; N4 stopped, C4 started alone: gone=1 for N4 %s s after its control port answered (90); C4 and the home list the same %s' % (
+              r6, t6, g6, t7, len(evn), t8, static(C4.devs()[1]) == static(HN.devs()[1])))
+    check('OD18 apart', len(apart) == 7 and all(u == '0' and sn == '-1' for _, u, sn in apart), 'each one\'s line for the other at the %d readings (who, up, seen): %s (up=0 and seen=-1 at each: the two never met)' % (len(apart), apart))
+
 if not os.path.exists(BIN) or not os.path.exists(CARD) or not os.path.exists(OLD): sys.exit('test_owndev: %s, %s or %s missing' % (BIN, CARD, OLD))
 start([sys.executable, os.path.join(HERE, 'fake_dht.py'), '%d,%d,%d' % (DHTP, DHTP + 1, DHTP + 2)], Fp('dht.out'))
 start([sys.executable, os.path.join(HERE, 'stun_fake.py'), str(STUNP), '127.0.0.1'], Fp('stun1.out'))
@@ -343,10 +478,11 @@ try:
             try: fn()
             except Exception as e: check(name, False, 'the test itself failed: %r' % (e,))
         return run
-    side = [threading.Thread(target=guard(fn, nm), daemon=True) for key, fn, nm in (('friend', friend_chain, 'OD8-OD9'), ('old', old_chain, 'OD10'), ('max', max_chain, 'OD11'), ('lone', lone_chain, 'OD13')) if key in ONLY]
+    side = [threading.Thread(target=guard(fn, nm), daemon=True) for key, fn, nm in (('friend', friend_chain, 'OD8-OD9'), ('old', old_chain, 'OD10'), ('max', max_chain, 'OD11'), ('lone', lone_chain, 'OD13'),
+                                                                                              ('tell', tell_chain, 'OD16'), ('succeed', succeed_chain, 'OD17'), ('ask', ask_chain, 'OD15'), ('never', never_chain, 'OD18')) if key in ONLY]
     for th in side: th.start(); time.sleep(0.5)
     if 'main' in ONLY: guard(main_chain, 'OD main')()
-    for th in side: th.join(400)
+    for th in side: th.join(900)
 except SystemExit: pass
 finally:
     ENG_STOP = True
