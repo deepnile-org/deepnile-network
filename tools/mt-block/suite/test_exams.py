@@ -72,6 +72,8 @@
 #   (round 978: SX19a-SX19c, HS3.5a's wiring behind MT_BLOCK_EXAM_OUTCOME: a drawn decoy's verdicts, its record's outcome part,
 #    its claim; SX14a-SX14d, HS3.4b and HS3.4c's take behind MT_BLOCK_EXAM_CHOOSE: a decoy's own members, the host's take;
 #    WRITTEN, NOT RUN)
+#   (round 979: SX19d-SX19g, the outcome's resume states behind MT_BLOCK_EXAM_OUTCOME: the state file outcome.keep, a later
+#    process that takes up a KEPT, a RECORDED and an OPEN outcome; WRITTEN, NOT RUN)
 #   (round 848: SX41a's and SX41b's plain runs send T2 one second after T1 and read his first words of T2 as the decoy runs: their result
 #         lines carry both times and the difference, read, not judged; tests owed 313)
 #   (round 849: SX41a's and SX41b's result lines carry the abandon's times from the decoy's log (8q HS3.3e2a), read, not judged)
@@ -1595,6 +1597,54 @@ def case_sx19c():   # round 978: SX19a with the economy's switch and a folder: i
               and ('OUTCOME: no claim: MT_BLOCK_ECONOMY is off' in p['ot'] or 'no claim: this form has no pay path' in p['ot']) and r['rc'] == 0 and p['rc'] == 0)
     result('SX19c', ok, 'ready %s and %s; D_DONE seen %s and %s; its claim\'s line %s (the form without the pay path: %s); with the economy off: %s; exits %s and %s' % (
         r['rdy'], p['rdy'], r['done'], p['done'], cm and cm.group(0)[:160], nopay, [l for l in p['ot'].splitlines() if 'no claim' in l][:1], r['rc'], p['rc']))
+def dd979(r): ds = dks46(r['w']); return ds[0][2] if len(ds) == 1 else ''   # round 979: the one decoy's folder of a run978
+def kread979(dd):   # round 979 (8q "The outcome's resume states" (1)): outcome.keep read: (its state or None, its head line's words, its session lines, its w line or None, its last line's hash holds)
+    p = os.path.join(dd, 'outcome.keep') if dd else ''
+    if not p or not os.path.exists(p): return None, [], [], None, False
+    b = open(p, 'rb').read(); e = b.rfind(b'end '); ls = b[:max(e, 0)].decode('utf-8', 'replace').split('\n'); hd = ls[0].split(' ') if ls else []
+    good = e > 0 and b[e + 4:].strip().decode('ascii', 'replace') == hashlib.blake2b(b[:e], digest_size=32).hexdigest()
+    st = int(hd[1]) if len(hd) == 11 and hd[0] == 'DNXK1' and hd[1].isdigit() else None
+    return st, hd, [l for l in ls if l.startswith('s ')], next((l[2:] for l in ls if l.startswith('w ')), None), good
+def keep979(dd, state, drawn_at=None):   # the file as another process would have left it in `state`: another process's mark, written 1,000 s ago, no w line, its last line made again
+    st, hd, ss, wl, good = kread979(dd)
+    if st is None or not good: return False
+    hd[1] = str(state); hd[9] = '00000000000000aa'; hd[10] = str(int(time.time()) - 1000)
+    if drawn_at is not None: hd[8] = str(int(drawn_at))
+    b = (' '.join(hd) + '\n' + ''.join(l + '\n' for l in ss)).encode('utf-8')
+    open(os.path.join(dd, 'outcome.keep'), 'wb').write(b + b'end ' + hashlib.blake2b(b, digest_size=32).hexdigest().encode('ascii') + b'\n'); return True
+def later979(r, tag, env=None):   # a later process on the same folder with the same key: one member, one turn (its first pause starts the resume), a close (run_head joins its helper before it returns)
+    w = r['w']; m = mem978(w, 'n-' + tag); fp = os.path.join(w.d, 'figures.txt')
+    e = dict(SX15_ENV); e.update({'MT_BLOCK_EXAM_SHARE': None, 'MT_BLOCK_EXAM_FIGURES': fp, 'MT_BLOCK_EXAM_SEED_FILE': SEEDF, 'MT_BLOCK_EXAM_SEED': '7', 'MT_BLOCK_KEY_FILE': os.path.join(w.d, 'head.key')}); e.update(OUT978); e.update(env or {})
+    h = w.head(tag, e); h.send(open_msg([m.addr()])); rdy = h.wait(evk('ready'), 240)[1] is not None; end = turn(h, T1, mw=24, limit=300) if rdy else None
+    if rdy: time.sleep(3.0)
+    rc = h.close(); time.sleep(0.5); w.stop()
+    return {'rdy': rdy, 'end': end, 'rc': rc, 'tx': h.text()}
+def case_sx19d():   # round 979 (8q "The outcome's resume states" (9)): SX19a's run: the decoy's folder holds outcome.keep in the state DONE, two session lines, its w line, its last line's hash
+    r = run978('SX19d', 2, OUT978); dd = dd979(r); st, hd, ss, wl, good = kread979(dd)
+    ok = bool(r['pend'] == 1 and r['rdy'] and r['done'] and st == 4 and good and len(ss) == 2 and wl and 'no claim' in wl and 'OUTCOME: its record\'s outcome part written: ' in r['ot'] and 'EXAM OUTCOME resume: ' in r['tx'] and r['rc'] == 0)
+    result('SX19d', ok, 'pending entries %s; ready %s; D_DONE seen %s; the state file: state %s, %d session lines, its reason %r, its hash holds %s; the resume\'s line in his log %s; exit %s' % (
+        r['pend'], r['rdy'], r['done'], st, len(ss), wl, good, 'EXAM OUTCOME resume: ' in r['tx'], r['rc']))
+def case_sx19e():   # round 979: the state set back to KEPT (a process that ended between its record and its state): a later process takes it up, finds its part in the record, writes no second part (OUT-I3), ends at DONE
+    r = run978('SX19e', 2, OUT978); dd = dd979(r); rec = r['recs'][0] if len(r['recs']) == 1 else None; b0 = open(rec, 'rb').read() if rec else b''
+    set_ = keep979(dd, 1); l = later979(r, 'h3') if set_ else {'rdy': False, 'rc': None, 'tx': ''}; ot = out978(dd); st, hd, ss, wl, good = kread979(dd); b1 = open(rec, 'rb').read() if rec else b''
+    j = r['w'].judge(rec) if rec else (None,) * 6
+    ok = bool(r['done'] and set_ and l['rdy'] and 'OUTCOME: taken up by a later process from its state KEPT' in ot and 'holds this outcome part already' in ot and st == 4 and good and b0 and b0 == b1 and j[0] == 0
+              and ot.count('OUTCOME: its record\'s outcome part written: ') == 1 and l['rc'] == 0)
+    result('SX19e', ok, 'D_DONE seen %s; the file set to KEPT %s; the later process ready %s, exit %s; taken up %s; "holds this outcome part already" %s; the state now %s (hash holds %s); the record\'s bytes %s (%d); draw-verify exit %s; outcome.txt\'s end: %s' % (
+        r['done'], set_, l['rdy'], l['rc'], 'from its state KEPT' in ot, 'holds this outcome part already' in ot, st, good, 'UNCHANGED' if b0 == b1 else 'CHANGED', len(b1), j[0], ot[-400:].replace('\n', ' / ')))
+def case_sx19f():   # round 979: SX19c's run, the state set back to RECORDED (a process that ended before its claim): a later process with the economy on writes the claim's file again (the same name: its content's hash)
+    d = os.path.join(ARGS.out, 'SX19f-econ'); os.makedirs(d, exist_ok=True); ec = {'MT_BLOCK_ECONOMY': '1', 'MT_BLOCK_ECONOMY_DIR': d}
+    r = run978('SX19f', 2, dict(OUT978, **ec)); dd = dd979(r); set_ = keep979(dd, 3); l = later979(r, 'h3', ec) if set_ else {'rdy': False, 'rc': None, 'tx': ''}; ot = out978(dd); st = kread979(dd)[0]
+    cm = re.findall(r'^OUTCOME: its claim written: (.*?)(?: \(|$)', ot, re.M); nopay = ot.count('no claim: this form has no pay path') == 2
+    ok = bool(r['done'] and set_ and l['rdy'] and 'OUTCOME: taken up by a later process from its state RECORDED' in ot and st == 4 and ((len(cm) == 2 and cm[0] == cm[1] and os.path.exists(cm[0].strip())) or nopay) and l['rc'] == 0)
+    result('SX19f', ok, 'D_DONE seen %s; the file set to RECORDED %s; the later process ready %s, exit %s; taken up %s; its claim\'s lines %s (the form without the pay path: %s); the state now %s' % (
+        r['done'], set_, l['rdy'], l['rc'], 'from its state RECORDED' in ot, [c[-60:] for c in cm], nopay, st))
+def case_sx19g():   # round 979: an OPEN outcome: within its decoy's life a later process writes nothing (OUT-I9); past it, judged on what was answered and ended at DONE
+    r = run978('SX19g', 2, OUT978); dd = dd979(r); ot0 = out978(dd); s1 = keep979(dd, 2, drawn_at=time.time() * 1000); l1 = later979(r, 'h3') if s1 else {'rdy': False, 'rc': None, 'tx': ''}; ot1 = out978(dd); st1 = kread979(dd)[0]
+    s2 = keep979(dd, 2, drawn_at=(time.time() - 8 * 86400) * 1000); l2 = later979(r, 'h4') if s2 else {'rdy': False, 'rc': None, 'tx': ''}; ot2 = out978(dd); st2 = kread979(dd)[0]
+    ok = bool(r['done'] and s1 and s2 and l1['rdy'] and l2['rdy'] and ot1 == ot0 and st1 == 2 and 'OUTCOME: OPEN past its decoy\'s life and not resumed' in ot2 and st2 == 4 and l1['rc'] == 0 and l2['rc'] == 0)
+    result('SX19g', ok, 'D_DONE seen %s; OPEN with a draw of now: the later process ready %s, outcome.txt %s, the state %s; OPEN with a draw 8 days back: ready %s, "OPEN past its decoy\'s life" %s, the state %s; exits %s and %s' % (
+        r['done'], l1['rdy'], 'UNCHANGED' if ot1 == ot0 else 'CHANGED', st1, l2['rdy'], 'OPEN past its decoy\'s life' in ot2, st2, l1['rc'], l2['rc']))
 CH978 = {'MT_BLOCK_EXAM_CHOOSE': '1'}
 def run14(name, extra, env=None, kill=False):   # round 978 (8q "HS3.4a's keeping, HS3.4b and HS3.4c's take" (10)): run41b's two blocks with key files, `extra` more candidates a block in a candidates file (each its own network), a forced decoy
     w = World(name); m1 = mem978(w, 'm1', dict(SX25F_MEM, LLAMA_MT_PART='4:25:32'), 25, 32); m2 = mem978(w, 'm2', dict(SX25F_MEM, LLAMA_MT_PART='4:32'), 32); xs = []
@@ -1981,7 +2031,8 @@ CASES = [('SX6a', case_sx6a), ('SX6b', case_sx6b), ('SX6c', case_sx6c), ('SX6d',
          ('SX46h', case_sx46h), ('SX18e', case_sx18e), ('SX13a', case_sx13a),   # round 917
          ('SX48a', case_sx48a), ('SX48b', case_sx48b), ('SX49', case_sx49), ('SX41k', case_sx41k), ('SX41r', case_sx41r),   # round 966 (written, not run)
          ('SX21f', case_sx21f), ('SX21g', case_sx21g),   # round 976 (written, not run)
-         ('SX19a', case_sx19a), ('SX19b', case_sx19b), ('SX19c', case_sx19c), ('SX14a', case_sx14a), ('SX14b', case_sx14b), ('SX14c', case_sx14c), ('SX14d', case_sx14d)]   # round 978 (written, not run)
+         ('SX19a', case_sx19a), ('SX19b', case_sx19b), ('SX19c', case_sx19c), ('SX14a', case_sx14a), ('SX14b', case_sx14b), ('SX14c', case_sx14c), ('SX14d', case_sx14d),   # round 978 (written, not run)
+         ('SX19d', case_sx19d), ('SX19e', case_sx19e), ('SX19f', case_sx19f), ('SX19g', case_sx19g)]   # round 979 (written, not run)
 log('test_exams.py (round 673): %s, %s' % (ARGS.exe, time.strftime('%Y-%m-%d %H:%M:%S')))
 for name, fn in CASES:
     if not want(name): continue
