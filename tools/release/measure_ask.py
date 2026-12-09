@@ -42,7 +42,7 @@ DRY_RE = re.compile(r"HEAD room: its contexts \d+ MB by llama\.cpp's dry run \(\
 NAMED_RE = re.compile(r"HEAD room: its contexts named at [^\r\n]*")
 REFUSAL_RE = re.compile(r"HEAD cannot start: not enough memory: [^\r\n]*")
 FILLED = {'data', 'bin', 'logs', 'ctl', 'ctl_token_file', 'status_file', 'log_file', 'friends_file', 'cpu_only', 'head_ngl',
-          'exam_share', 'local_cards', 'own_keys_file', 'key_ages_file', 'proven_file'}   # key_ages_file (program-spec 157): nothing, the step starts no member; proven_file: the head's own file in the step's data folder   # the placeholders the step fills (release-profile-spec 4.2); any other: refused. own_keys_file (program-spec 146, 153.1): filled with nothing, the measuring computer has no owner in this step
+          'exam_share', 'local_cards', 'own_keys_file', 'key_ages_file', 'proven_file', 'inlog_dir'}   # inlog_dir (program-spec 162.2): filled with nothing, so the step's head spills nothing   # key_ages_file (program-spec 157): nothing, the step starts no member; proven_file: the head's own file in the step's data folder   # the placeholders the step fills (release-profile-spec 4.2); any other: refused. own_keys_file (program-spec 146, 153.1): filled with nothing, the measuring computer has no owner in this step
 
 
 class Refused(Exception):
@@ -453,7 +453,7 @@ def main(argv, start=None):
             P = {'data': data, 'bin': bin_dir, 'logs': logd, 'ctl': '127.0.0.1:%d' % free_port(), 'ctl_token_file': tok,
                  'status_file': os.path.join(data, 'run', 'head-%d.status' % (n + 1)), 'log_file': log, 'friends_file': friends,
                  'cpu_only': cpu_only, 'head_ngl': ngl, 'exam_share': sv, 'local_cards': os.path.join(data, 'D', 'local'), 'own_keys_file': '',
-                 'key_ages_file': '', 'proven_file': os.path.join(data, 'D', 'proven-head.txt')}
+                 'key_ages_file': '', 'proven_file': os.path.join(data, 'D', 'proven-head.txt'), 'inlog_dir': ''}
             try:
                 env = child_env(prof, E, P, dict([SWITCH]))
                 fill(E['argv'][1], P, 'head-serve argv')

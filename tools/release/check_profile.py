@@ -29,6 +29,7 @@ PLACEHOLDERS = {'data', 'bin', 'logs', 'udp_port', 'ctl', 'ctl_token_file', 'own
                 'modelhex',   # rounds 480-481 (E.17 (a)): the member's MT_BLOCK_UNITS_MODEL
                 'exam_share', 'local_cards',
                 'own_keys_file',   # program-spec 146 (round P146): the member's MT_BLOCK_OWN_KEYS (block-layer-spec 8s)
+                'inlog_dir',   # program-spec 162.2 (round P149): head-serve's MT_BLOCK_INLOG_DIR (chain-spec 27.10 (2)); no row uses it yet
                 'key_ages_file', 'proven_file',   # program-spec 157 (round P148): the member's MT_BLOCK_KEY_AGES, head-serve's MT_BLOCK_PROVEN_FILE
                 'files'}   # program-spec 98.2 (round P98): the release's data files' folder (a Mac bundle's Contents/Resources)   # program-spec 81 (P69; G.36 (c)): head-serve's exam share, the local cards' folder
 ACTIONS = {'again', 'refused', 'repair', 'stop', 'end', 'end-failed', 'end-unavailable'}   # section 3.6
