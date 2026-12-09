@@ -2,6 +2,7 @@
 # (section 11, plan 04's 04.11): a refusal (exit_ok) and an mt-block fake member under the runner. R1a, R1b (section 12, plan
 # 05.8): the flight recorder's bounds (24 files a server, 20 MB in all), with an hour of a few seconds (MT_RUN_TEST_HOUR_S).
 # RN12, RN12b (section 11c, the audit's finding 10): a part on disk loaded on an ask, only under the owner's load_on_ask 1.
+# MC1-MC4 (section 13, open item A.18): a memory cap a server (MC1, MC2 on Windows), the hold, and nothing without an entry.
 #   python test_run.py      (RN9 needs DN_RUN_TEST_MTBLOCK=<an mt-block with 04.2's fake engine> and DN_RUN_TEST_MODEL=<the
 #                           mini's GGUF>; without them it says SKIP)
 import json, os, re, shutil, socket, subprocess, sys, tempfile, time, urllib.request
@@ -217,6 +218,32 @@ try:
         t0 = time.time(); back = until(lambda: (lambda x: x if x and x != first else None)(pids(cp).get('member-25-30')), 5); dt = time.time() - t0; up = until(door, 5)
         check('RN9 an mt-block fake member killed hard: started again within 2 s, its door answers', bool(first) and bool(back) and dt <= 2.0 and bool(up), '(started again after %.2f s)' % dt)
         ctl(cp, 'stop'); p.wait(30)
+    # MC1-MC4 (runner-spec 13; open item A.18; round 967: written, not run): a memory cap a server. The stand-in's "alloc MB"
+    # takes and touches that many MB before it listens. MC1 and MC2 are Windows' (the job's limit); MC3 and MC4 every system's.
+    if os.name == 'nt':
+        a = free_port(); c1 = server('s', a, 'alloc', '512'); c1['mem_cap_mb'] = 256
+        p, cp, lf, cfg, d = runner('mc1', [c1]); procs.append(p)
+        until(lambda: logtxt(lf).count('START s') >= 2, 20); L = logtxt(lf); ctl(cp, 'stop'); p.wait(30)
+        mm = re.search(r'MEM s : its job\'s peak (-?\d+) MB of its cap 256 MB', L)
+        check('MC1 a server capped at 256 MB that takes 512 MB: it exits, the MEM line, started again', 'CAP s : 256 MB' in L and bool(mm) and 0 <= int(mm.group(1)) <= 256 and L.count('START s') >= 2,
+              '(starts %d, %s)' % (L.count('START s'), mm.group(0) if mm else 'no MEM line'))
+        a = free_port(); c2 = server('s', a, 'alloc', '64'); c2['mem_cap_mb'] = 256
+        p, cp, lf, cfg, d = runner('mc2', [c2]); procs.append(p)
+        up = until(lambda: pids(cp).get('s') and door_at(a), 15); time.sleep(2.0); L = logtxt(lf)
+        check('MC2 the same cap, 64 MB taken: it stays up', bool(up) and 'CAP s : 256 MB' in L and L.count('START s') == 1 and 'EXIT s' not in L, '(starts %d)' % L.count('START s'))
+        ctl(cp, 'stop'); p.wait(30)
+    a = free_port(); af = os.path.join(T, 'avail.txt'); open(af, 'w').write('8000'); c3 = server('s', a, 'normal'); c3['mem_need_mb'] = 4000
+    ENV['DN_RUN_TEST_AVAIL_MB'] = '@' + af
+    try: p, cp, lf, cfg, d = runner('mc3', [c3]); procs.append(p)
+    finally: del ENV['DN_RUN_TEST_AVAIL_MB']
+    until(lambda: 'HELD s' in logtxt(lf), 10); time.sleep(8.0); L1 = logtxt(lf)   # (over one 30 s x 0.2 wait: a second look, still held, said once)
+    open(af, 'w').write('20000'); up = until(lambda: pids(cp).get('s'), 15); L2 = logtxt(lf)
+    check('MC3 a need over what is available less the margin: HELD once, no start; started when there is room', L1.count('HELD s : memory') == 1 and 'START s' not in L1 and bool(up) and L2.count('START s') == 1
+          and 'CRASH LOOP' not in L2, '(held lines %d, starts before %d, after %d)' % (L1.count('HELD s'), L1.count('START s'), L2.count('START s')))
+    ctl(cp, 'stop'); p.wait(30)
+    a = free_port(); p, cp, lf, cfg, d = runner('mc4', [server('s', a, 'exit', '1')]); procs.append(p)
+    until(lambda: logtxt(lf).count('START s') >= 2, 15); L = logtxt(lf); ctl(cp, 'stop'); p.wait(30)
+    check('MC4 a config with no memory entry: no CAP, MEM, HELD or NOTE line (R-M2)', L.count('START s') >= 2 and not re.search(r'^\S+ (CAP|MEM|HELD|NOTE) ', L, re.M), '(starts %d)' % L.count('START s'))
 finally:
     for p in procs:
         try: p.kill()

@@ -31,7 +31,15 @@ are its defaults. What it models:
     over at once; without one, a cold replacement (the journal replayed: REPLAY_S) or a wait.
   python capsim.py [--members 100000] [--hours 3] [--seed 1] [--variant base] [--json out.json]
   variants: base, fastest, topk, nod1 (followers always), pressure, noa8, hoard (10% hoarders, 25 s), hoard9 (9 s),
-            hoard-noa8
+            hoard-noa8, pressure-local, pressure-local-own
+Round 967 (open item G.41; written, not run): 'pressure' reads the swarm (any member of it refused a join in the last 60 s,
+by the snapshot). The code's reading is local (block-layer-spec 7, mt-block r201): 'pressure-local' gives each head only
+what the candidates it greeted said: it greets the cards of every view it draws and, while it holds a follower in a block,
+greets again every SNAP_S the candidates it holds there (its probe: an assumption); a greeted candidate that refused a join
+less than 60 s before says so, and the head is under pressure in that block for 120 s after it last heard it. A follower is
+taken with ROOM >= 2 and no pressure of the head's own, and released after ROOM 0 or its own pressure lasted 30 s.
+'pressure-local-own' also counts a refusal of the head's own join as heard at once. 'selfcheck-local' (with
+'pressure-local', a few members) drives the local reading's pure parts by hand and exits.
 """
 import argparse, heapq, json, math, random, statistics as st, time
 from collections import deque
@@ -66,6 +74,10 @@ A6 = 'fastest' not in FL
 TOPK = 'topk' in FL
 D1 = 'nod1' not in FL
 PRESSURE = 'pressure' in FL
+LOCAL_OWN = 'pressure-local-own' in FL       # round 967 (G.41): and the head's own refused join counts as heard
+LOCAL = 'pressure-local' in FL or LOCAL_OWN  # round 967 (G.41): the code's local reading of pressure, in place of the swarm-wide one
+LOCAL_HEARD_S = 120.0                        # a greeted candidate's word counts this long at the head (block-layer-spec 7)
+if LOCAL and PRESSURE: raise SystemExit("capsim: 'pressure' and 'pressure-local' are two readings of one rule: give one of them")
 A8 = 'noa8' not in FL
 if 'idle60' in FL: IDLE_FULL_S = 60.0
 if 'idle120' in FL: IDLE_FULL_S = 120.0
@@ -139,7 +151,8 @@ def view(key):
 
 # ---- conversations ----
 class Conv:
-    __slots__ = ('id', 'region', 'ident', 'contrib', 'hoarder', 'new', 'answers', 'places', 't_arr', 'est', 'state', 'fifo', 'waited', 'stalls')
+    __slots__ = ('id', 'region', 'ident', 'contrib', 'hoarder', 'new', 'answers', 'places', 't_arr', 'est', 'state', 'fifo', 'waited', 'stalls',
+                 'cands', 'heard', 'tight_t', 'probe_t')   # round 967 (pressure-local): by block, the candidates its head holds, when it last heard a refusal, since when it is tight, its last probe
 CONVS = []
 queue = {r: deque() for r in regions}
 admitted_n = {r: 0 for r in regions}
@@ -165,8 +178,33 @@ def note_free(m, t):
 
 def score(c): return 1.0 if c.contrib else 0.0
 
+# ---- round 967 (G.41): the local reading of pressure. Pure but for the members' and the conversation's own fields; no draw.
+def local_init(c):
+    c.cands = [[] for _ in range(BLOCKS)]; c.heard = [-1e9] * BLOCKS; c.tight_t = [-1.0] * BLOCKS; c.probe_t = [-1.0] * BLOCKS
+def hear(c, b, ms, t):   # the head greets these members for block b: one that refused a join less than FULL_WINDOW_S before says so
+    for m in ms:
+        if m.online and t - m.refused_at < FULL_WINDOW_S: c.heard[b] = t; return True
+    return False
+def greet(c, b, ms, t):   # a view drawn for a join: its cards are the candidates the head holds for b from now on, each greeted
+    c.cands[b] = ms; hear(c, b, ms, t)
+def local_pressure(c, b, t): return t - c.heard[b] < LOCAL_HEARD_S
+def local_releases(t):   # D1's release, each head by its own reading: at its probe (every SNAP_S, with the snapshot) a head that holds a
+    # follower greets again the candidates it holds for that block; ROOM 0 in the snapshot or its own pressure for NOROOM_S releases it
+    for key, sn in snap.items():
+        b = key[1]
+        for m in swarm[key]:
+            for p in list(m.sess):
+                if p.role != 'follow': continue
+                c = p.conv
+                if c.probe_t[b] != t:
+                    c.probe_t[b] = t; hear(c, b, c.cands[b], t)
+                    if not (sn['room'] == 0 or local_pressure(c, b, t)): c.tight_t[b] = -1.0
+                    elif c.tight_t[b] < 0: c.tight_t[b] = t
+                if c.tight_t[b] >= 0 and t - c.tight_t[b] >= NOROOM_S: drop_place(p, t); S['released'] += 1
+
 def try_place(c, b, t, role, fifo):   # the head's choice for one block; True when a place is taken
     key = (c.region, b); vw = view(key)
+    if LOCAL and not c.hoarder: greet(c, b, [m for m, _ in vw], t)   # round 967: the head greets the cards of the view it drew
     have = {p.mem.id for p in c.places[b]}
     vw = [(m, f) for m, f in vw if m.online and m.id not in have]
     for attempt in range(4):
@@ -185,7 +223,9 @@ def try_place(c, b, t, role, fifo):   # the head's choice for one block; True wh
                 m.sess.remove(v); v.conv.places[b] = [q for q in v.conv.places[b] if q is not v]; S['preempt'] += 1
         pool_full = A9 and c.new and t - m.refused_at < FULL_WINDOW_S and sum(1 for p in m.sess if p.conv.new) + 1 > m.places // 4
         if m.free() <= 0 or pool_full or any(p.conv.ident == c.ident for p in m.sess):   # full in truth, the new pool (A9), or over the share (A2)
-            m.refused_at = t; S['refusals'] += 1; vw = [x for x in vw if x[0] is not m]; continue
+            m.refused_at = t; S['refusals'] += 1; vw = [x for x in vw if x[0] is not m]
+            if LOCAL_OWN and not c.hoarder: c.heard[b] = t   # round 967 (the second reading): its own refused join, heard at once
+            continue
         p = Place(c, m, b, role, t, fifo); m.sess.append(p); c.places[b].append(p); return True
     return False
 
@@ -194,6 +234,10 @@ def want_follower(c, b, t):
     s = snap[(c.region, b)]
     if s['room'] < 2: return False
     if PRESSURE and s['refusing']: return False
+    if LOCAL:   # round 967: the head's own reading; the swarm-wide one beside it only as a figure
+        lp = local_pressure(c, b, t); k = ('both' if s['refusing'] else 'local_only') if lp else ('swarm_only' if s['refusing'] else 'neither')
+        S['lp_' + k] = S.get('lp_' + k, 0) + 1
+        if lp: return False
     return True
 
 def chain(c, t):   # a lead in every block (all or none), then followers where D1 allows
@@ -240,6 +284,7 @@ def arrive(t):
     c.new = (c.hoarder and not AGED_HOARD) or (not c.hoarder and not c.contrib and rng.random() < NEW_SHARE)
     c.answers = max(1, int(rng.expovariate(1 / ANSWERS_MEAN)) + 1)
     c.places = [[] for _ in range(BLOCKS)]; c.t_arr = t; c.state = 'wait'; c.waited = 0; c.stalls = 0
+    if LOCAL: local_init(c)
     admitted_n[r] += 1; c.fifo = admitted_n[r] % 4 == 0
     S['arrived'] += 1
     if chain(c, t): start(c, t, 0.0)
@@ -288,7 +333,8 @@ def member_leaves(m, t):
 
 def tick(t):   # every SNAP_S: the snapshot, D1's releases, the queue, the measures
     refresh(t)
-    if D1:
+    if D1 and LOCAL: local_releases(t)   # round 967: each head by its own reading
+    elif D1:
         for key, s in snap.items():
             tight = s['room'] == 0 or (PRESSURE and s['refusing'])   # pressure: a join refused in the swarm in the last 60 s
             if tight and t - noroom.get(key, t) >= NOROOM_S:
@@ -310,6 +356,23 @@ def tick(t):   # every SNAP_S: the snapshot, D1's releases, the queue, the measu
     at(t + SNAP_S, 'tick')
 
 noroom = {}
+if LOCAL and 'selfcheck-local' in FL:   # round 967: the local reading's pure parts, driven by hand; no event runs (give a few members)
+    bad = []; c = Conv(); c.hoarder = False; local_init(c); a, o = mems[0], mems[1]; a.online = o.online = True; a.refused_at = o.refused_at = -1e9
+    hear(c, 0, [a, o], 100.0)
+    if local_pressure(c, 0, 100.0): bad.append('pressure with no refusal heard')
+    o.refused_at = 70.0; greet(c, 0, [a, o], 100.0)   # o refused 30 s before the greeting
+    if not (local_pressure(c, 0, 100.0) and local_pressure(c, 0, 219.9) and not local_pressure(c, 0, 220.0)): bad.append('a refusal heard holds 120 s')
+    if local_pressure(c, 1, 100.0): bad.append('another block took it')
+    if c.cands[0] != [a, o]: bad.append('the candidates held')
+    c.heard[0] = -1e9; o.refused_at = 30.0; hear(c, 0, [a, o], 100.0)   # refused 70 s before: not "lately"
+    if local_pressure(c, 0, 100.0): bad.append('an old refusal heard')
+    o.refused_at = 99.0; o.online = False; hear(c, 0, [a, o], 100.0)   # an offline candidate says nothing
+    if local_pressure(c, 0, 100.0): bad.append('an offline candidate heard')
+    o.online = True; hear(c, 0, [a, o], 100.0)
+    if not local_pressure(c, 0, 100.0): bad.append('a fresh refusal not heard')
+    print('selfcheck (round 967): the local reading of pressure (nothing heard, 120 s held, by block, the candidates kept, an old refusal, an offline candidate): %s%s' % (
+        'ok' if not bad else 'WRONG', ''.join('; ' + x for x in bad)))
+    raise SystemExit(0 if not bad else 1)
 refresh(0.0)
 at(rng.expovariate(demand_rate(0)), 'arrive')
 at(SNAP_S, 'tick')
@@ -371,5 +434,8 @@ R = {'variant': V, 'members': A.members, 'hours': A.hours, 'seed': A.seed, 'sim_
      'honest_places_peak': max(S['honest_places']) if S['honest_places'] else 0,
      'wait_p50_by_class': {k: pct(S.get('waits_' + k, []), 0.5) for k in ('re', 'contrib', 'other')},
      'wait_p95_by_class': {k: pct(S.get('waits_' + k, []), 0.95) for k in ('re', 'contrib', 'other')}}
+if LOCAL:   # round 967: the local reading against the swarm-wide one, each time a follower was wanted with room
+    R['pressure_local'] = {k: S.get('lp_' + k, 0) for k in ('both', 'local_only', 'swarm_only', 'neither')}
+    R['followers_refused_by_local_pressure'] = S.get('lp_both', 0) + S.get('lp_local_only', 0)
 print(json.dumps(R, indent=1))
 if A.json: json.dump(R, open(A.json, 'w'), indent=1)

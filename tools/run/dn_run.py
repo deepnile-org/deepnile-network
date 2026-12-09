@@ -24,6 +24,12 @@
 # "offer": OFFERFILE, "parts": [{"model", "first", "last", "file"}], "member": {"cmd": [... "{file}" "{first}" "{port}"
 # "{end}" ...], "port_base", "max", ...}}: an "asked" entry of mt-node's advice starts a member only while the owner's offer
 # says "load_on_ask": 1 and the part is on this device's own list (RA-I1-RA-I3).
+# A memory cap a server (runner-spec 13; open item A.18; round 967): CONFIG's optional "mem_cap": {"margin_mb": 6144,
+# "min_mb": 1024} caps every server at the MB available at its start less the margin; a server's own "mem_cap_mb": N | 0 |
+# "avail" and "mem_need_mb": N (the hold before a start). On Windows the cap is the server's job's committed memory in all
+# (JOB_OBJECT_LIMIT_JOB_MEMORY); elsewhere the hold alone (named). With none of these entries nothing changes.
+# Test switch (named): DN_RUN_TEST_AVAIL_MB (the MB available: a number, or @FILE read at each start).
+#   python dn_run.py --selftest      (the cap's pure parts: no process, no job made)
 import json, os, re, shutil, signal, socket, subprocess, sys, tempfile, threading, time, urllib.parse, urllib.request
 from collections import deque
 
@@ -147,6 +153,56 @@ class Means:
         except OSError as x: log('NOTE', 'agg.in could not be written (%s)' % x)
 MEANS = [None]
 
+# ---- a memory cap a server (runner-spec 13; open item A.18; round 967). The pure parts first.
+MEMCAP = [None]   # the config's top-level "mem_cap" (a dict), or None: no cap unless a server names its own
+MEM_MARGIN_MB, MEM_MIN_MB = 6144, 1024
+def _mem_num(v): return isinstance(v, (int, float)) and not isinstance(v, bool)
+def mem_cfg_error(cfg):   # pure: the first bad value of a config's memory entries as a sentence, or '' (the runner refuses the config)
+    top = cfg.get('mem_cap')
+    if top is not None:
+        if not isinstance(top, dict): return '"mem_cap" is not an object'
+        for k in ('margin_mb', 'min_mb'):
+            if k in top and (not _mem_num(top[k]) or top[k] < 0): return '"mem_cap": its %s is not a number of 0 or more' % k
+    for c in cfg.get('servers', []):
+        v = c.get('mem_cap_mb')
+        if v is not None and v != 'avail' and (not _mem_num(v) or v < 0): return 'the server %s: its mem_cap_mb is not a number of 0 or more, nor "avail"' % c.get('name')
+        n = c.get('mem_need_mb')
+        if n is not None and (not _mem_num(n) or n < 0): return 'the server %s: its mem_need_mb is not a number of 0 or more' % c.get('name')
+    return ''
+def mem_plan(c, top, avail):   # pure: a server's entry, the top-level entry (or None), the MB available -> ('none', 0, '') | ('cap', MB, way) | ('hold', 0, why)
+    margin = (top or {}).get('margin_mb', MEM_MARGIN_MB); least = (top or {}).get('min_mb', MEM_MIN_MB)
+    need = c.get('mem_need_mb') or 0; own = c.get('mem_cap_mb')
+    if need > 0 and avail - need < margin:
+        return ('hold', 0, '%d MB available, it needs %d MB and the margin is %d MB' % (avail, need, margin))
+    if own == 0 or (own is None and top is None): return ('none', 0, '')
+    if own == 'avail' or own is None:
+        cap = int(avail - margin)
+        if cap < least: return ('hold', 0, '%d MB available less the margin of %d MB is under %d MB' % (avail, margin, least))
+        return ('cap', cap, '%d MB available less the margin of %d MB' % (avail, margin))
+    return ('cap', int(own), 'its own mem_cap_mb')
+def job_flags(limit_mb):   # pure: the job's limit flags: the tie (JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE), and with a cap JOB_OBJECT_LIMIT_JOB_MEMORY
+    return 0x2000 | (0x200 if limit_mb and limit_mb > 0 else 0)
+def avail_mb():   # the MB of physical memory available now (-1 unread: then no hold and no "avail" cap can be reckoned: a hold, said)
+    t = os.environ.get('DN_RUN_TEST_AVAIL_MB', '')   # a test switch (named)
+    if t:
+        try: return int(float(open(t[1:]).read().strip() if t.startswith('@') else t))
+        except (OSError, ValueError): return -1
+    try:
+        if IS_WIN:
+            class MS(ctypes.Structure):
+                _fields_ = [('dwLength', ctypes.c_ulong), ('dwMemoryLoad', ctypes.c_ulong)] + [(n, ctypes.c_ulonglong) for n in (
+                    'ullTotalPhys', 'ullAvailPhys', 'ullTotalPageFile', 'ullAvailPageFile', 'ullTotalVirtual', 'ullAvailVirtual', 'ullAvailExtendedVirtual')]
+            m = MS(); m.dwLength = ctypes.sizeof(MS)
+            return int(m.ullAvailPhys >> 20) if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m)) else -1
+        if sys.platform == 'darwin':
+            o = subprocess.run(['vm_stat'], capture_output=True, text=True, timeout=5).stdout
+            ps = int(re.search(r'page size of (\d+)', o).group(1)); f = sum(int(re.search(r'%s:\s+(\d+)' % k, o).group(1)) for k in ('Pages free', 'Pages inactive'))
+            return int(f * ps >> 20)
+        for line in open('/proc/meminfo'):
+            if line.startswith('MemAvailable:'): return int(line.split()[1]) >> 10
+    except Exception: pass
+    return -1
+
 # ---- the tie (section 3)
 if IS_WIN:
     import ctypes, ctypes.wintypes as wt
@@ -165,12 +221,18 @@ if IS_WIN:
     k32.TerminateJobObject.argtypes = [wt.HANDLE, wt.UINT]
     k32.CloseHandle.argtypes = [wt.HANDLE]
     ntdll.NtResumeProcess.argtypes = [wt.HANDLE]
-    def new_job():   # a job whose processes all end when its last handle closes (the runner's end, however it ends)
+    k32.QueryInformationJobObject.argtypes = [wt.HANDLE, ctypes.c_int, ctypes.c_void_p, wt.DWORD, ctypes.c_void_p]
+    def new_job(limit_mb=0):   # a job whose processes all end when its last handle closes (the runner's end, however it ends); runner-spec 13: and whose committed memory in all may not pass limit_mb
         j = k32.CreateJobObjectW(None, None)
         if not j: raise OSError('CreateJobObject failed: %d' % ctypes.get_last_error())
-        info = _EXT(); info.Basic.LimitFlags = 0x2000   # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-        if not k32.SetInformationJobObject(j, 9, ctypes.byref(info), ctypes.sizeof(info)): raise OSError('SetInformationJobObject failed: %d' % ctypes.get_last_error())
+        info = _EXT(); info.Basic.LimitFlags = job_flags(limit_mb)   # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, and JOB_OBJECT_LIMIT_JOB_MEMORY with a cap
+        if limit_mb and limit_mb > 0: info.JobMemoryLimit = int(limit_mb) << 20
+        if not k32.SetInformationJobObject(j, 9, ctypes.byref(info), ctypes.sizeof(info)):
+            e = ctypes.get_last_error(); k32.CloseHandle(j); raise OSError('SetInformationJobObject failed: %d' % e)
         return j
+    def job_peak_mb(j):   # the job's peak committed memory in MB (-1 unread)
+        info = _EXT()
+        return int(info.PeakJobMemoryUsed >> 20) if k32.QueryInformationJobObject(j, 9, ctypes.byref(info), ctypes.sizeof(info), None) else -1
 
 def watch(ppid, cmd):   # macOS and Linux: a server under its watcher, ended when the runner is gone (section 3)
     if sys.platform.startswith('linux'):
@@ -201,6 +263,8 @@ class Server:
         s.c = c; s.name = c['name']; s.p = None; s.job = None; s.t_start = 0; s.fails = 0; s.backoff = 1.0
         s.starts = deque(); s.next_start = 0; s.paused_until = 0; s.t_check = 0; s.n_starts = 0; s.why_held = False
         s.t_nowipe = None; s.repair_p = None; s.t_repair = 0   # runner-spec 11b (decision 131): exit 7, its repair
+        s.cap_mb = 0; s.why_mem = False; s.mem_noted = False   # runner-spec 13: this start's cap (0: none), a hold said, the "no cap on this system" note said
+        s.mem_asked = MEMCAP[0] is not None or c.get('mem_cap_mb') is not None or c.get('mem_need_mb') is not None   # (R-M2: no entry, nothing of 13 acts)
     def nowipe(s, why):   # 11b: stopped until the runner's next start (the program tells its owner)
         s.paused_until = float('inf'); log('NOWIPE', s.name, ': %s: stopped until the runner starts again (decision 131)' % why)
     def repair_tick(s, now):   # 11b: the repair command running apart (the runner never blocks on it); True while it runs
@@ -235,12 +299,28 @@ class Server:
             if not s.why_held: log('HELD', s.name, ': its port is held by another program: not started (checked again in 30 s)')
             s.why_held = True; s.next_start = now + 30 * SCALE; return
         s.why_held = False
+        s.cap_mb = 0
+        if s.mem_asked:   # runner-spec 13: the hold before a start, and this start's cap
+            kind, mb, why = mem_plan(s.c, MEMCAP[0], avail_mb())
+            if kind == 'hold':   # R-M3: nothing started, nothing killed; never a crash
+                if not s.why_mem: log('HELD', s.name, ': memory: %s: not started (checked again in 30 s)' % why)
+                s.why_mem = True; s.next_start = now + 30 * SCALE; return
+            s.why_mem = False
+            if kind == 'cap':
+                if IS_WIN: s.cap_mb = mb; log('CAP', s.name, ': %d MB committed in all (%s)' % (mb, why))
+                elif not s.mem_noted: s.mem_noted = True; log('NOTE', s.name, ': no memory cap on this system: the hold alone')   # a shortcut, named (13)
         rec = FLIGHT[0] is not None and s.c.get('flight', True)   # (B4.1: the recorder reads its output through a pipe; 'out' kept beside it)
         out = subprocess.PIPE if rec else (open(s.c['out'], 'ab') if s.c.get('out') else subprocess.DEVNULL)
         env = dict(os.environ); env.update(s.c.get('env', {}))
         cmd = [x.replace('{release}', s.c.get('release_dir', '')) for x in s.c['cmd']]
         if IS_WIN:
-            s.job = new_job()
+            if s.cap_mb:   # R-M1: a cap asked for is never silently dropped: no job with the limit, no start
+                try: s.job = new_job(s.cap_mb)
+                except OSError as x:
+                    log('ERROR', s.name, ': its job could not take the memory cap (%s): not started' % x); s.job = None; s.cap_mb = 0; s.next_start = now + 60 * SCALE
+                    if out not in (subprocess.PIPE, subprocess.DEVNULL): out.close()
+                    return
+            else: s.job = new_job()
             s.p = subprocess.Popen(cmd, cwd=(s.c.get('cwd') or '').replace('{release}', s.c.get('release_dir', '')) or None, env=env, stdout=out, stderr=subprocess.STDOUT, creationflags=0x4 | 0x200)   # suspended, its own group
             if not k32.AssignProcessToJobObject(s.job, int(s.p._handle)):
                 log('ERROR', s.name, ': could not tie it to the runner (%d): stopped' % ctypes.get_last_error()); s.p.kill(); k32.CloseHandle(s.job); s.job = None; s.p = None
@@ -291,7 +371,9 @@ class Server:
             return
         r = s.p.poll()
         if r is not None:
-            log('EXIT', s.name, 'code', r, 'after %.1f s' % (now - s.t_start)); s.reap()
+            log('EXIT', s.name, 'code', r, 'after %.1f s' % (now - s.t_start))
+            if IS_WIN and s.job and s.cap_mb: log('MEM', s.name, ': its job\'s peak %d MB of its cap %d MB' % (job_peak_mb(s.job), s.cap_mb))   # runner-spec 13: a fact, no verdict
+            s.reap()
             if r == 7:   # runner-spec 11b (decision 131): a member whose backends cannot wipe: a refusal, never a crash
                 if s.starts: s.starts.pop()
                 rep = s.c.get('repair')
@@ -461,7 +543,43 @@ class Asked:   # runner-spec 11c (the audit's finding 10, the runner's half; mem
             s = Server(c); s.slot = slot; a.mine[k] = s; a.servers.append(s)
             log('ASKED', c['name'], ': started for %d askers (member-offer-spec 17)' % e['asked'])
 
+def selftest():   # runner-spec 13's pure parts (round 967): no process started, no job made, nothing written
+    bad = []
+    def chk(name, ok):
+        if not ok: bad.append(name)
+    T = {'margin_mb': 6144, 'min_mb': 1024}
+    chk('no entry: none', mem_plan({}, None, 500) == ('none', 0, ''))
+    chk('the top entry: available less the margin', mem_plan({}, T, 20000)[:2] == ('cap', 13856))
+    chk('the top entry with defaults', mem_plan({}, {}, 20000)[:2] == ('cap', 20000 - MEM_MARGIN_MB))
+    chk('under the minimum: a hold', mem_plan({}, T, 7000)[0] == 'hold' and mem_plan({}, T, 7168)[:2] == ('cap', 1024))
+    chk('its own number, whatever is available', mem_plan({'mem_cap_mb': 256}, None, 100)[:2] == ('cap', 256) and mem_plan({'mem_cap_mb': 256}, T, 100)[:2] == ('cap', 256))
+    chk('its own 0 under a top entry: none', mem_plan({'mem_cap_mb': 0}, T, 20000) == ('none', 0, ''))
+    chk('its own "avail" with no top entry', mem_plan({'mem_cap_mb': 'avail'}, None, 10000)[:2] == ('cap', 10000 - MEM_MARGIN_MB))
+    chk('the need: a hold before any cap', mem_plan({'mem_need_mb': 15000, 'mem_cap_mb': 256}, None, 20000)[0] == 'hold' and mem_plan({'mem_need_mb': 13856}, None, 20000) == ('none', 0, ''))
+    chk('the need at the margin exactly: started', mem_plan({'mem_need_mb': 13856}, T, 20000)[0] == 'cap' and mem_plan({'mem_need_mb': 13857}, T, 20000)[0] == 'hold')
+    chk('memory unread: a hold where it is needed, none where it is not', mem_plan({}, T, -1)[0] == 'hold' and mem_plan({'mem_need_mb': 1}, None, -1)[0] == 'hold' and mem_plan({'mem_cap_mb': 256}, None, -1)[:2] == ('cap', 256))
+    ok_cfg = {'mem_cap': {'margin_mb': 0}, 'servers': [{'name': 'a', 'mem_cap_mb': 'avail', 'mem_need_mb': 10}, {'name': 'b', 'mem_cap_mb': 0}, {'name': 'c'}]}
+    chk('a good config', mem_cfg_error(ok_cfg) == '' and mem_cfg_error({'servers': [{'name': 'a'}]}) == '')
+    for name, cfg in (('the top entry a number', {'mem_cap': 5, 'servers': []}), ('a margin under 0', {'mem_cap': {'margin_mb': -1}, 'servers': []}),
+                      ('a minimum that is a word', {'mem_cap': {'min_mb': 'x'}, 'servers': []}), ('a cap under 0', {'servers': [{'name': 'a', 'mem_cap_mb': -5}]}),
+                      ('a cap that is another word', {'servers': [{'name': 'a', 'mem_cap_mb': 'all'}]}), ('a cap that is true', {'servers': [{'name': 'a', 'mem_cap_mb': True}]}),
+                      ('a need that is a word', {'servers': [{'name': 'a', 'mem_need_mb': '10'}]})):
+        chk('refused: ' + name, mem_cfg_error(cfg) != '')
+    chk('the job\'s flags', job_flags(0) == 0x2000 and job_flags(None) == 0x2000 and job_flags(256) == 0x2200)
+    if IS_WIN and ctypes.sizeof(ctypes.c_void_p) == 8: chk('the limit structure\'s size', ctypes.sizeof(_EXT) == 144 and ctypes.sizeof(_BASIC) == 64)
+    old = os.environ.get('DN_RUN_TEST_AVAIL_MB')
+    try:
+        os.environ['DN_RUN_TEST_AVAIL_MB'] = '12345'; chk('the test switch read', avail_mb() == 12345)
+        os.environ['DN_RUN_TEST_AVAIL_MB'] = '@' + os.path.join(os.path.dirname(os.path.abspath(__file__)), 'no-such-file'); chk('the test switch\'s missing file: unread', avail_mb() == -1)
+        del os.environ['DN_RUN_TEST_AVAIL_MB']; chk('the system\'s figure read', avail_mb() > 0)
+    finally:
+        if old is not None: os.environ['DN_RUN_TEST_AVAIL_MB'] = old
+    print('selftest (round 967): a memory cap a server (runner-spec 13: the plan from the two entries and the MB available, the config\'s bad values, the job\'s flags, the limit structure, the MB available): %s%s' % (
+        'ok' if not bad else 'WRONG', ''.join('; ' + b for b in bad)))
+    return 0 if not bad else 1
+
 def main():
+    if len(sys.argv) > 1 and sys.argv[1] == '--selftest': return selftest()
     if len(sys.argv) > 2 and sys.argv[1] == '--watch':
         i = sys.argv.index('--'); watch(int(sys.argv[2]), sys.argv[i + 1:]); return 0
     import argparse
@@ -472,6 +590,9 @@ def main():
     if lock is None: log('REFUSED: another runner holds this device\'s lock'); return 2
     cfg = json.load(open(A.config))
     if any(c.get('name') == 'runner' for c in cfg['servers']): log('REFUSED: a server may not be named "runner" (the flight recorder\'s own log; runner-spec 12)'); return 2
+    me = mem_cfg_error(cfg)   # runner-spec 13 (open item A.18): the memory entries, before any server starts
+    if me: log('REFUSED: %s (runner-spec 13)' % me); return 2
+    MEMCAP[0] = cfg.get('mem_cap')
     if cfg.get('flight', {}).get('dir'): FLIGHT[0] = Flight(cfg['flight']['dir'])   # B4.1: the flight recorder
     servers = [Server(c) for c in cfg['servers'] if not c.get('off')]   # "off": true keeps an entry written but not run (lab-mac.json's member)
     rel = Release(cfg['release'], servers, cfg.get('install_check')) if cfg.get('release') else None
