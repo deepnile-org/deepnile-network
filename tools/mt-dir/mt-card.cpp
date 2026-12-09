@@ -43,7 +43,7 @@
 #include "../mt-block/mt-minver.h"   // round 288: the network's minimum-version statement
 
 using namespace mtcard;
-static const char * const MT_CARD_VERSION = "mt-card r974";   // round 521 (open item G.6): the version, the round of its build (a new binary, a new name and a new version)
+static const char * const MT_CARD_VERSION = "mt-card r984 (mt-id.h E.9 (e))";   // round 984: built on tools\crypto's one random source (dn-random.h) through mt-id.h, whose bounded Linux keyring calls (E.9 (e), open item G.49 (c)) the version now names; nothing of the tool itself changed     // round 521 (open item G.6): the version, the round of its build (a new binary, a new name and a new version)
 
 static std::string read_file(const char * p) { std::string s; if (FILE * f = fopen(p, "rb")) { char b[4096]; size_t n; while ((n = fread(b, 1, sizeof b, f)) > 0) s.append(b, n); fclose(f); } return s; }
 static bool write_file(const char * p, const std::string & s) { FILE * f = fopen(p, "wb"); if (!f) return false; const bool ok = fwrite(s.data(), 1, s.size(), f) == s.size(); fclose(f); return ok; }

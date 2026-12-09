@@ -618,6 +618,13 @@
 //       (inside the pass, no copy and no wait), directory answers by neighbour inside the core (dir-proto.h); said by `dir pay
 //       kinds relay` and `dir pay kinds directory`; no count of those two kinds is signed. The selftest's NEW line M983. With
 //       neither option a node is v9.8zc's, but that the five-word `dir holders` says "the look is not on".
+// v9.8ze (round 984; link-security-spec's CR-I2 and CR-I3, written before the code; BUILT, NOT RUN but the self check): no new
+//       option, line or byte. SHA-256 and os_random are no longer written here: they are tools\crypto\dn-sha256.h's and
+//       dn-random.h's (namespace dncrypto), the one copy mt-block, mt-card and the shared headers use too; HMAC stays
+//       here. The removed text is kept in tools\mt-link\old (r984-mt-node-*.inc), compiled by nothing. Built on round
+//       984's mt-id.h (the Mac's Keychain reader with the keychain's own interaction off; nothing of it on Windows or
+//       Linux). The selftest's NEW line M984: the one copy against digests made outside the code, the random
+//       source's form.
 //
 // The environment names this file reads, in one list (round 965; open item E.8 (a); tools\mt-link\test\lint_switches.py
 // checks it: a name of the two families read anywhere below and not here, or here and read nowhere, is a finding).
@@ -880,6 +887,13 @@ static bool would_block(int e) { return e == EAGAIN || e == EWOULDBLOCK || e == 
 #include "../crypto/dn-sign.h"   // v9.3i (round 308, plan 08.3): SHA-512 and Ed25519, the one copy mt-block and mt-card use too
 #else
 #include "dn-sign.h"   // (the Mac's flat package carries it beside mt-node.cpp)
+#endif
+#if __has_include("../crypto/dn-sha256.h")
+#include "../crypto/dn-sha256.h"   // v9.8ze (round 984): SHA-256, the one copy mt-block and the shared headers use too
+#include "../crypto/dn-random.h"   // v9.8ze (round 984): the system's random source, the one copy
+#else
+#include "dn-sha256.h"   // (a flat package carries the two beside mt-node.cpp)
+#include "dn-random.h"
 #endif
 // v9.8s (round 960 / L3; economy-protocol-spec 15): the path to the ledger of credits. Its bytes are one header's, which
 // is not in the published tree: without that file, or with MT_NO_PAY, the whole path is left out of the build
@@ -1287,44 +1301,9 @@ static std::string as_std(const zstring & s) { return std::string(s.data(), s.si
 static uint32_t get32(const char * p) { const unsigned char * u = (const unsigned char *) p; return (uint32_t) u[0] << 24 | (uint32_t) u[1] << 16 | (uint32_t) u[2] << 8 | u[3]; }
 
 // ---- SHA-256 (FIPS 180-4) and HMAC (RFC 2104): the hellos' proof and the DHT names (v3)
-struct Sha256 {
-    uint32_t h[8] = { 0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19 };
-    uint64_t len = 0; unsigned char b[64]; size_t n = 0;
-    static uint32_t ror(uint32_t x, int r) { return (x >> r) | (x << (32 - r)); }
-    void block(const unsigned char * p) {
-        static const uint32_t k[64] = {
-            0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3,
-            0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
-            0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13,
-            0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
-            0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208,
-            0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2 };
-        uint32_t w[64];
-        for (int i = 0; i < 16; i++) w[i] = (uint32_t) p[4 * i] << 24 | (uint32_t) p[4 * i + 1] << 16 | (uint32_t) p[4 * i + 2] << 8 | p[4 * i + 3];
-        for (int i = 16; i < 64; i++) {
-            uint32_t s0 = ror(w[i - 15], 7) ^ ror(w[i - 15], 18) ^ (w[i - 15] >> 3), s1 = ror(w[i - 2], 17) ^ ror(w[i - 2], 19) ^ (w[i - 2] >> 10);
-            w[i] = w[i - 16] + s0 + w[i - 7] + s1;
-        }
-        uint32_t a = h[0], bb = h[1], c = h[2], d = h[3], e = h[4], f = h[5], g = h[6], hh = h[7];
-        for (int i = 0; i < 64; i++) {
-            uint32_t S1 = ror(e, 6) ^ ror(e, 11) ^ ror(e, 25), ch = (e & f) ^ (~e & g), t1 = hh + S1 + ch + k[i] + w[i];
-            uint32_t S0 = ror(a, 2) ^ ror(a, 13) ^ ror(a, 22), mj = (a & bb) ^ (a & c) ^ (bb & c), t2 = S0 + mj;
-            hh = g; g = f; f = e; e = d + t1; d = c; c = bb; bb = a; a = t1 + t2;
-        }
-        h[0] += a; h[1] += bb; h[2] += c; h[3] += d; h[4] += e; h[5] += f; h[6] += g; h[7] += hh;
-    }
-    void add(const void * d, size_t m) {
-        const unsigned char * p = (const unsigned char *) d; len += m;
-        while (m) { size_t k = 64 - n < m ? 64 - n : m; memcpy(b + n, p, k); n += k; p += k; m -= k; if (n == 64) { block(b); n = 0; } }
-    }
-    std::string done() {
-        uint64_t bits = len * 8; unsigned char x = 0x80; add(&x, 1); x = 0; while (n != 56) add(&x, 1);
-        unsigned char L[8]; for (int i = 0; i < 8; i++) L[i] = (unsigned char) (bits >> (56 - 8 * i)); add(L, 8);
-        std::string out(32, '\0'); for (int i = 0; i < 8; i++) for (int j = 0; j < 4; j++) out[4 * i + j] = (char) (h[i] >> (24 - 8 * j));
-        return out;
-    }
-};
-static std::string sha256(const std::string & m) { Sha256 s; s.add(m.data(), m.size()); return s.done(); }
+// v9.8ze (round 984; link-security-spec's CR-I2): SHA-256 is tools\crypto\dn-sha256.h's, the one copy every program uses; the
+// struct written here until v9.8zd is kept in tools\mt-link\old\r984-mt-node-sha256.inc. HMAC stays here, on it
+using dncrypto::sha256;
 static std::string hmac256(const std::string & key, const std::string & m) {
     std::string k = key.size() > 64 ? sha256(key) : key; k.resize(64, '\0');
     std::string ip(64, '\0'), op(64, '\0'); for (int i = 0; i < 64; i++) { ip[i] = (char) (k[i] ^ 0x36); op[i] = (char) (k[i] ^ 0x5c); }
@@ -1355,21 +1334,19 @@ static std::string sha1(const std::string & m) {
     std::string o; for (int i = 0; i < 5; i++) for (int j = 3; j >= 0; j--) o.push_back((char) (h[i] >> (8 * j))); return o;
 }
 // v7 (docs\link-security-spec.md): keys only from the system's own random source (never the program's rng)
-#ifdef _WIN32
-#include <bcrypt.h>
-#pragma comment(lib, "bcrypt.lib")
-static bool os_random(uint8_t * p, size_t n) { return BCryptGenRandom(nullptr, p, (ULONG) n, BCRYPT_USE_SYSTEM_PREFERRED_RNG) == 0; }
-#else
-#include <sys/random.h>
+// v9.8ze (round 984; link-security-spec's CR-I3): os_random is tools\crypto\dn-random.h's, the one copy every program uses (the
+// same calls: BCryptGenRandom on Windows, getentropy elsewhere); the text written here until v9.8zd is kept in
+// tools\mt-link\old\r984-mt-node-os_random.inc
+#ifndef _WIN32
 #include <sys/stat.h>
-static bool os_random(uint8_t * p, size_t n) { while (n > 0) { const size_t k = n > 256 ? 256 : n; if (getentropy(p, k) != 0) return false; p += k; n -= k; } return true; }
 #endif
+using dncrypto::os_random;
 // v7: this device's static key and its peers' public keys (--keys, --peers): every packet to a partner sealed (MTL3),
 // nothing in clear taken (S6). Relays and introducers are off with keys in v7.0 (their cards are proven by the shared
 // secret; signed cards come with the directory)
 static bool v7 = false; static uint8_t my_sk[32], my_pk[32]; static std::map<std::string, std::string> peer_pk;   // role -> 32 bytes
 static const char V7_PROLOGUE[] = "MTL3 lab";
-static const char * const MT_NODE_VERSION = "mt-node v9.8zd" " (round 983; mt-id.h E.9 (e))";   // v9.0: the one version string (the start line and the selftest)
+static const char * const MT_NODE_VERSION = "mt-node v9.8ze" " (round 984; mt-id.h E.9 (e))";   // v9.0: the one version string (the start line and the selftest)
 static uint64_t own_echo = 0;   // v9.3l (link-security-spec 8b, SEC-I1): our own broadcast come back, dropped before any check
 static uint64_t v7_hs_ok = 0, v7_hs_bad = 0, v7_drops = 0, v7_plain_refused = 0, v7_replays = 0, v7_stale = 0, v7_glare = 0;   // v8.0: sealed packets of an old session number, dropped; v8.1: crossing first messages left unanswered
 // v8.8 (docs\link-security-spec.md 9a): WireGuard's cookie under load. First messages 'J' carry mac1 (keyed with the
@@ -1383,7 +1360,6 @@ static bool ck_under_load(double t) {   // this first message counted too, befor
     ck_hs_times.push_back(t); while (!ck_hs_times.empty() && t - ck_hs_times.front() > 1.0) ck_hs_times.pop_front();
     static const int lim = getenv("MTL_HS_LOAD") ? atoi(getenv("MTL_HS_LOAD")) : 20; return (int) ck_hs_times.size() > lim;
 }
-static bool os_random(uint8_t * p, size_t n);
 static void ck_rotate(double t) {   // a new secret every 120 s; the previous one still accepted
     if (t - ck_t_rot < 120) return;
     const bool first = ck_t_rot < -1e17; memcpy(ck_secret[1], ck_secret[0], 32); os_random(ck_secret[0], 32); if (first) memcpy(ck_secret[1], ck_secret[0], 32); ck_t_rot = t;
@@ -18124,6 +18100,9 @@ int main(int argc, char ** argv) {
               st_line("selftest: earning EARN not in this build (MT_NO_PAY, or no ledger header beside the tree: directory-spec 3b.13)\n");
 #endif
             }
+            { const std::string w984 = dncrypto::sha256_selftest(); const bool rs984 = dncrypto::os_random_selftest();   // v9.8ze (round 984): pure (no socket, no file, no wait)
+              st_line("selftest: round 984's pieces M984 %s%s\n", w984.empty() && rs984 ? "ok (link-security-spec CR-I2: SHA-256 is tools/crypto/dn-sha256.h's, the one copy: FIPS 180-4's examples, every length from 0 to 300 bytes whole and in pieces against a digest folded outside this code, both call forms alike; CR-I3: the system's random source is tools/crypto/dn-random.h's, the one copy: a draw of 32 bytes and one of 600 answer true and fill their buffers and nothing past them, two draws differ; no option, line or byte of v9.8zd changed)" : "WRONG at ",
+                      w984.empty() && rs984 ? "" : !w984.empty() ? w984.c_str() : "the random source's form"); }
             { std::string w983; const bool ok983 = r983_selftest(w983);   // v9.8zd (round 983): pure (no socket, no file, no wait)
               st_line("selftest: round 983's pieces M983 %s%s\n", !ok983 ? "WRONG at " : "ok (directory-spec 10.17.5, DIR-I153 to DIR-I156: --dir-look off by default and its line then refused, the looks' table: two looks, four cores, 600 s after the last asking, an ended look frees only its own cores; a look's file named with the model, its row, the block's cards told from another's; 3b.13e, WK-I28 to WK-I31: --pay-kinds' two sums off by default, a relayed pair's bytes by the sender's id and folded by its two ids, the rows, directory answers told from pushes at the answerer and at the asker, a counting core sends what its twin sends)", ok983 ? "" : w983.c_str()); }
             { std::string w982; const bool ok982 = r982_selftest(w982);   // v9.8zc (round 982): pure (no socket, no file, no wait)
