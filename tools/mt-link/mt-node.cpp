@@ -484,6 +484,15 @@
 // --pay-intake-direct ADDRESS,KEY (the node dials the intake itself; never the design). The whole path is left out of a
 // build with MT_NO_PAY or with no ../ledger/dn-econ.h beside the tree (the published tree has none): `dir pay` then
 // answers "not in this build" and the two datagrams stay unknown. Built, the self check alone ran.
+// v9.8t (round 961; directory-spec 3b.11 "Which record each computer holds", 3b.9's DEVICE line): which owner's record each
+// computer of the owner holds. v9.8s said nothing of it per computer: `recs` (0x6E) is one hash over the held OWNREC, the
+// waiting RECNEW and the RECNOs together, and every own-session frame is taken at its exact length only, so no field could be
+// added to one. NEW directory datagram OWN_HELD 0x73 (v9.8s drops it as unknown): the made time of the OWNREC held now, 8
+// bytes, and up to 56 more that a later version may add (ignored here); over an own session alone, with each OWN_SUM and when
+// the held OWNREC changes. The hearer keeps, in memory, the value and when it came, by the device key the session proved.
+// `dir owner devices`: each DEVICE line ends with rec=<made, 0 not known> rec-heard=<seconds ago, -1 never>; this computer's
+// own line carries its own. Nothing else reads the value (REC-I9); never guessed, never relayed (REC-I8). The selftest's NEW
+// line ORH. Built, the self check alone ran.
 // v9.8r (round 959; docs\directory-spec.md 3b.12; link-pake-spec 9's invite link): a friendship from an invite. The invite is
 //       link-pairing-spec 2's: the inviting home's link key, 32 random bytes and its end (24 hours), 75 bytes with a check, as the
 //       letter k and 120 base32 characters. `dir friend invite-new NAME` makes one (kept in D\owner\invite until spent, cancelled
@@ -1097,7 +1106,7 @@ static bool os_random(uint8_t * p, size_t n) { while (n > 0) { const size_t k = 
 // secret; signed cards come with the directory)
 static bool v7 = false; static uint8_t my_sk[32], my_pk[32]; static std::map<std::string, std::string> peer_pk;   // role -> 32 bytes
 static const char V7_PROLOGUE[] = "MTL3 lab";
-static const char * const MT_NODE_VERSION = "mt-node v9.8s";   // v9.0: the one version string (the start line and the selftest)
+static const char * const MT_NODE_VERSION = "mt-node v9.8t";   // v9.0: the one version string (the start line and the selftest)
 static uint64_t own_echo = 0;   // v9.3l (link-security-spec 8b, SEC-I1): our own broadcast come back, dropped before any check
 static uint64_t v7_hs_ok = 0, v7_hs_bad = 0, v7_drops = 0, v7_plain_refused = 0, v7_replays = 0, v7_stale = 0, v7_glare = 0;   // v8.0: sealed packets of an old session number, dropped; v8.1: crossing first messages left unanswered
 // v8.8 (docs\link-security-spec.md 9a): WireGuard's cookie under load. First messages 'J' carry mac1 (keyed with the
@@ -7196,7 +7205,7 @@ static std::map<std::string, OdvRec> odv_recs;        // the DEVRECs of this dev
 static std::map<std::string, std::string> odv_gones;  // the GONEs held, by device key
 struct OdvRev { uint64_t from = 0; std::string raw; };
 static std::map<std::string, OdvRev> odv_revd; static size_t odv_revd_n = (size_t) -1; static std::string odv_revd_owner;   // the held REVOKEs of our owner by device (read again when the list grows)
-struct OdvPeer { double t_seen = -1e18, t_gets0 = -1e18; bool up = false, fresh = false, stat_have = false; int fails = 0; uint32_t stat_seq = 0; std::string stat; };
+struct OdvPeer { double t_seen = -1e18, t_gets0 = -1e18; bool up = false, fresh = false, stat_have = false; int fails = 0; uint32_t stat_seq = 0; std::string stat; uint64_t rec_made = 0; double t_rec = -1e18; };   // (v9.8t: rec_made the made time of the OWNREC it said it holds, t_rec when it said so)
 static std::map<std::string, OdvPeer> odv_peers;      // what this node knows of each other computer: its last sign of life, its session, the engine's words (memory only)
 static std::string odv_stat; static uint32_t odv_stat_seq = 0;   // rule 7: our engine's own words for the owner's other computers
 static double odv_t_look = -1e18, odv_t_ev = -1e18; static bool odv_ev_due = false;
@@ -7281,7 +7290,7 @@ static double odv_period(int misses, double since_gets, bool looking) {   // rul
 // the real date, not its running time) and is shown, and a RECNO of any computer of the owner drops it (REC-I1). The home's node replaces its OWNREC in memory and
 // its engine writes the two files; a joined computer's node writes <device key file>.owner again. No recovery key, signature or
 // hash goes to a log, a status line or an event (REC-I6)
-enum : uint8_t { OWN_RECS = 0x6E, OWNR_ASK = 0x6F, OWNR = 0x70 };   // the directory's datagrams (user 1): type | 8 zero bytes | body, over an own session alone (v9.8n drops them as unknown)
+enum : uint8_t { OWN_RECS = 0x6E, OWNR_ASK = 0x6F, OWNR = 0x70, OWN_HELD = 0x73 };   // (v9.8t: OWN_HELD, which v9.8s drops as unknown; 0x71 and 0x72 are the credits path's)   // the directory's datagrams (user 1): type | 8 zero bytes | body, over an own session alone (v9.8n drops them as unknown)
 static const size_t REC_NOS_MAX = 8; static const double REC_WAIT_S = 172800, REC_WRITE_S = 600, REC_AGAIN_S = 3600, REC_HEAR_S = 3600, REC_ASK_S = 60, REC_REASK_S = 1.5, REC_DUE_WRITE_S = 60;   // (v9.8q: the listening time of the return rule, the wait for the computers in touch, the ask said again, the line written while due)
 static double rec_wait_s() { static const double v = getenv("MTL_TEST") && getenv("MTL_TEST_REC_WAIT_S") && atof(getenv("MTL_TEST_REC_WAIT_S")) >= 1 ? atof(getenv("MTL_TEST_REC_WAIT_S")) : REC_WAIT_S; return v; }   // a test switch (named, 3b.11's RC2-RC9): the two days as that many seconds; the 10 minutes between writes and the hour between two unsigned ones by the same scale
 static double rec_write_s() { return std::max(0.5, REC_WRITE_S * rec_wait_s() / REC_WAIT_S); }
@@ -7295,6 +7304,24 @@ static double rec_t_start = now(), rec_clock_test = -1;   // (when this run bega
 static uint64_t rec_gen = 0, rec_n_in = 0, rec_n_out = 0, rec_n_applied = 0, rec_n_cancelled = 0;
 static void rec_in(Session & s, uint8_t ty, const std::string & body);   // (below, with the own sessions)
 static const std::string & rec_held() { return dir_owner_ok ? dir_ownrec_mine : dir_my_ownrec; }   // the OWNREC held now
+// ---- v9.8t (round 961; directory-spec 3b.11 "Which record each computer holds"): what a computer says of the OWNREC it holds
+static const size_t REC_HELD_B = 8, REC_HELD_MAX = 64;   // an OWN_HELD's body: the made time, then what a later version may add
+static uint64_t rec_held_made() { return mtcard::ownrec_made(rec_held()); }   // 0: none held
+static std::string rec_held_body(uint64_t made) { std::string b; mtcard::put(b, made, 8); return b; }   // (pure) an OWN_HELD's body as this version sends it
+static bool rec_held_read(const std::string & body, uint64_t & made) {   // (pure) 8 to 64 bytes: the first 8 taken, the rest a later version's; a made of 0 says nothing: refused
+    made = 0; if (body.size() < REC_HELD_B || body.size() > REC_HELD_MAX) return false; made = mtcard::get(body, 0, 8); return made != 0;
+}
+// (pure) what the hearer keeps of a computer: the newest word replaces the older whatever its value; over one session a made
+// below one that session already gave is two datagrams that crossed. 1 another value kept, 0 the same heard again, -1 dropped
+static int rec_held_keep(uint64_t made, uint64_t & sess_in, uint64_t & kept, double & t_kept, double t) {
+    if (made < sess_in) return -1; sess_in = made; const bool ch = kept != made; kept = made; t_kept = t; return ch ? 1 : 0;
+}
+// (pure) the DEVICE line's two last fields. This computer's own: its record's made and 0; another's: what it said and how long
+// ago in whole seconds; nothing heard in this run (REC-I8): rec=0 rec-heard=-1
+static std::string rec_held_words(bool me, uint64_t own_made, uint64_t peer_made, double t_heard, double t) {
+    const uint64_t m = me ? own_made : t_heard < -1e17 ? 0 : peer_made; const long long h = !m ? -1 : me ? 0 : (long long) std::max(0.0, t - t_heard);
+    return " rec=" + std::to_string((unsigned long long) m) + " rec-heard=" + std::to_string(h);
+}
 static std::string rec_held_rk() { std::string o, k; return mtcard::ownrec_check(rec_held(), o, k).empty() ? k : std::string(); }
 static double rec_clock() { return rec_clock_test >= 0 ? rec_clock_test : (double) dir_unix_us() / 1e6; }   // the directory's clock, in seconds
 // REC-I5 (pure, v9.8q): the seconds to the date: the smaller of the date less the clock and the whole wait less what this computer
@@ -7668,7 +7695,7 @@ namespace pk { static void own_frame(Session & s, uint8_t ty, const std::string 
 static void dir_own_in(Session & s, const std::string & b) {   // an OWN frame from a session
     if (b.size() < 9) return; const uint8_t ty = (uint8_t) b[0]; const std::string body = b.substr(9), from_link = dc_link_of(s);
     if (ty >= FR_OFFER && ty <= OWN_FLIST) { if (s.keys_only || ty <= FR_DONE) pk::fr_frame(s, ty, body); else frc_in(s, ty, body); return; }   // v9.8n (3b.10, FRC-I9): the friend's step's frames over its pairing's keys-only session alone; the others over a friends' session or an own session
-    if (ty >= OWN_RECS && ty <= OWNR) { if (s.keys_only) odv_n_bad++; else rec_in(s, ty, body); return; }   // v9.8o (3b.11, REC-I3): the recovery change's frames: an own session's alone; any other dropped and counted
+    if ((ty >= OWN_RECS && ty <= OWNR) || ty == OWN_HELD) { if (s.keys_only) odv_n_bad++; else rec_in(s, ty, body); return; }   // (v9.8t: and OWN_HELD)   // v9.8o (3b.11, REC-I3): the recovery change's frames: an own session's alone; any other dropped and counted
     if (!s.keys_only && ty >= OWN_SUM && ty <= OWN_STAT) { odv_in(s, ty, body); return; }   // v9.8m (3b.9, ODV-I5): the device records' frames: an own session's, a session to tell's GONE; any other dropped and counted
     if (s.keys_only || ty >= OWN_OFFER) { pk::own_frame(s, ty, body); return; }   // v9.8j (3b.8, OWS-I1): a keys-only session's OWN frames, and the step's three (v9.8m: and OWN_DEV), the own pairing's alone
     switch (ty) {
@@ -8218,7 +8245,8 @@ static std::string dir_own_control(const std::vector<std::string> & w) {
             const std::string st = me ? odv_stat : have && p->second.stat_have ? p->second.stat : std::string();
             o += "DEVICE " + dir_hexs(kv.first) + " seq=" + std::to_string(r.seq) + " since=" + std::to_string((unsigned long long) r.since) + " home=" + ((r.flags & mtcard::DEVREC_HOME) ? "1" : "0") + " self=" + (me ? "1" : "0")
                + " revoked=" + (rv ? std::to_string((unsigned long long) rf) : std::string("0")) + " gone=" + (odv_gones.count(kv.first) ? "1" : "0") + " up=" + (up ? "1" : "0") + " seen=" + std::to_string(seen)
-               + " name=" + odv_pct(r.name) + " system=" + odv_pct(r.system) + " stat=" + (st.empty() ? std::string("-") : dir_hexs(st)) + "\n"; n++; }
+               + " name=" + odv_pct(r.name) + " system=" + odv_pct(r.system) + " stat=" + (st.empty() ? std::string("-") : dir_hexs(st))
+               + rec_held_words(me, rec_held_made(), have ? p->second.rec_made : 0, have ? p->second.t_rec : -1e18, t) + "\n"; n++; }   // v9.8t (3b.11): rec= and rec-heard=
         return o + "ok " + std::to_string(n) + "\n";
     }
     if (w.size() >= 3 && w[1] == "owner" && w[2] == "name") {   // v9.8m (3b.9 rule 1): the owner's node signs a new name (the program's rename; the home's own name at its engine's first start)
@@ -9187,13 +9215,14 @@ static std::string fr_status() {
 // OWNL_ASK and OWNL. A session to tell: its FHELLO checked under a removed computer's key; it carries that computer's REVOKE (at
 // the FHELLO and once a second, 10 times at most) and the OWN_GONE that answers it, nothing else. Every other session: dropped and
 // counted (o_bad), nothing answered (ODV-I5, PRV-I6)
-struct OdvSess { double t_up = 0, t_meet = 0; std::string key, sum_out; bool asked = false, echoed = false; uint32_t stat_out = 0; double t_asked_in = -1e18; std::string rec_out; bool rec_asked = false; uint64_t rec_gen = 0; double t_rasked_in = -1e18; std::string rec_peer; double t_rheard = -1e18, t_rdue = -2, t_rdue_ask = -1e18; int rdue_n = 0; };   // (v9.8o, 3b.11: rec_*; v9.8q: rec_peer the `recs` it sent last, t_rheard when an OWNR of it last came, t_rdue, t_rdue_ask and rdue_n the asks of the date that has come)
+struct OdvSess { double t_up = 0, t_meet = 0; std::string key, sum_out; bool asked = false, echoed = false; uint32_t stat_out = 0; double t_asked_in = -1e18; std::string rec_out; bool rec_asked = false; uint64_t rec_gen = 0; double t_rasked_in = -1e18; std::string rec_peer; double t_rheard = -1e18, t_rdue = -2, t_rdue_ask = -1e18; int rdue_n = 0; uint64_t held_out = 0, held_in = 0; };   // (v9.8t: held_out the made time last sent over it, held_in the highest it gave)   // (v9.8o, 3b.11: rec_*; v9.8q: rec_peer the `recs` it sent last, t_rheard when an OWNR of it last came, t_rdue, t_rdue_ask and rdue_n the asks of the date that has come)
 static std::map<const void *, OdvSess> odv_sess;   // the own sessions (a session's address, checked against its t_up)
 struct OdvTell { double t_up = 0, t_last = -1e18; std::string key; int n = 0; };
 static std::map<const void *, OdvTell> odv_tells;   // the sessions to tell
 static void odv_seen(const std::string & k, double t) { OdvPeer & p = odv_peers[k]; p.t_seen = t; p.fails = 0; auto f = fr_peers.find(k); if (f != fr_peers.end()) f->second.t_life = t; }   // a sign of life: an FHELLO that checked, or a frame of this section taken over its own session
+static void rec_held_to(Session & s, OdvSess & o) { const uint64_t m = rec_held_made(); if (!m) return; dir_own_send(s, OWN_HELD, rec_held_body(m)); o.held_out = m; }   // v9.8t (3b.11): the OWNREC this computer holds now, by its made time
 static void odv_sum_to(Session & s, OdvSess & o) { o.sum_out = odv_devs() + mtcard::revokes_hash(dir_revokes); dir_own_send(s, OWN_SUM, o.sum_out); odv_n_sum_out++;
-    o.rec_out = rec_recs(); dir_own_send(s, OWN_RECS, o.rec_out); }   // v9.8o (3b.11): `recs` with each OWN_SUM (the session's count of changes is not touched here: the OWNR's push in odv_tick alone marks it level)
+    o.rec_out = rec_recs(); dir_own_send(s, OWN_RECS, o.rec_out); rec_held_to(s, o); }   // v9.8t: and OWN_HELD   // v9.8o (3b.11): `recs` with each OWN_SUM (the session's count of changes is not touched here: the OWNR's push in odv_tick alone marks it level)
 static void odv_stat_to(Session & s, OdvSess & o) { std::string b; put32le(b, odv_stat_seq); b += odv_stat; dir_own_send(s, OWN_STAT, b); o.stat_out = odv_stat_seq; }
 static void odv_meet(Session & s, OdvSess & o, double t) { odv_tc_meets++; o.asked = o.echoed = o.rec_asked = false; o.t_meet = t; odv_sum_to(s, o); if (odv_stat_seq) odv_stat_to(s, o); }   // what a meeting says first: OWN_SUM, and OWN_STAT when there is one
 static void odv_tell_send(Session & s, OdvTell & x, double t) {   // the removed computer's REVOKE alone (0x56, one REVOKE)
@@ -9269,6 +9298,11 @@ static void rec_in(Session & s, uint8_t ty, const std::string & body) {   // 0x6
     const double t = now(); std::string key; { auto m = fr_marks.find(&s); if (m != fr_marks.end() && m->second.t_up == s.t_up && odv_own_key(m->second.key)) key = m->second.key; }
     if (key.empty()) { odv_n_bad++; return; }   // REC-I3: a stranger, another owner's device, a removed computer: dropped, counted, nothing answered
     OdvSess & o = odv_sess[&s]; if (o.t_up != s.t_up || o.key != key) { o = OdvSess(); o.t_up = s.t_up; o.key = key; o.t_meet = t; o.rec_gen = rec_gen; odv_tc_meets++; }
+    if (ty == OWN_HELD) {   // v9.8t (3b.11): the made time of the OWNREC that computer holds now: kept for `dir owner devices` alone (REC-I9)
+        uint64_t made = 0; if (!rec_held_read(body, made)) { odv_n_bad++; return; } odv_seen(key, t);
+        OdvPeer & pr = odv_peers[key]; if (rec_held_keep(made, o.held_in, pr.rec_made, pr.t_rec, t) == 1) odv_ev_due = true;   // (another value: the engine asks the list again; no key and no time in the event)
+        return;
+    }
     if (ty == OWN_RECS) { if (body.size() != 16) { odv_n_bad++; return; } odv_seen(key, t); o.rec_peer = body; if (body != rec_recs() && !o.rec_asked) { o.rec_asked = true; dir_own_send(s, OWNR_ASK, std::string()); } return; }
     if (ty == OWNR_ASK) { if (!body.empty()) { odv_n_bad++; return; } odv_seen(key, t); if (t - o.t_rasked_in < 1.0) return; o.t_rasked_in = t; rec_ownr_to(s); o.rec_out = rec_recs(); dir_own_send(s, OWN_RECS, o.rec_out); return; }   // (answered once a second a session at most)
     if (body.size() < 2 || ((uint8_t) body[0] & ~3)) { odv_n_bad++; return; }
@@ -9317,6 +9351,7 @@ static void odv_tick(double t) {   // every 0.5 s: the own sessions' meetings, t
         if (o.sum_out != odv_devs() + mtcard::revokes_hash(dir_revokes)) odv_sum_to(s, o);   // OWN_SUM again whenever our lists change while the session is up
         if (odv_stat_seq && o.stat_out != odv_stat_seq) odv_stat_to(s, o);   // and the engine's words when they change
         if (o.rec_gen != rec_gen) { o.rec_gen = rec_gen; rec_ownr_to(s); o.rec_out = rec_recs(); dir_own_send(s, OWN_RECS, o.rec_out); }   // v9.8o (3b.11): a RECNEW or a RECNO made or taken: sent at once over every open own session
+        if (o.held_out != rec_held_made()) rec_held_to(s, o);   // v9.8t (3b.11): the OWNREC held here is another than the one this session was told
         if (!rec_wait.empty() && rec_t_due >= 0) {   // v9.8q (3b.11, REC-I7): the date has come: this session asked, and twice more while no OWNR came (an answer is given once a second at most)
             if (o.t_rdue != rec_t_due) { o.t_rdue = rec_t_due; o.rdue_n = 0; o.t_rdue_ask = -1e18; }
             if (o.t_rheard < rec_t_due && o.rdue_n < 3 && t - o.t_rdue_ask >= REC_REASK_S) { o.rdue_n++; o.t_rdue_ask = t; dir_own_send(s, OWNR_ASK, std::string()); } }
@@ -9666,6 +9701,30 @@ static bool rec_selftest(std::string & why) {
     if (rline("dir owner recnew " + dir_hexs(r9) + " " + std::string(64, '0') + " -") != "ok applied\n" || dir_ownrec_mine != r9) return done(false, "rule 3: the home alone, unsigned: not at once");
     if (OWN_RECS != 0x6E || OWNR_ASK != 0x6F || OWNR != 0x70 || mtcard::RECNEW_B != 242 || mtcard::RECNO_B != 173 || REC_NOS_MAX != 8 || REC_WAIT_S != 172800 || REC_WRITE_S != 600 || REC_AGAIN_S != 3600 || REC_HEAR_S != 3600 || REC_ASK_S != 60 || 1 + 2 * mtcard::RECNEW_B + 1 + 2 * mtcard::RECNO_B != 832) return done(false, "the frames' numbers, the sizes and the bounds");
     return done(true, "");
+}
+// v9.8t (round 961; directory-spec 3b.11 "Which record each computer holds"): the frame's body, what a hearer keeps, the line's fields
+static bool orh_selftest(std::string & why) {
+    auto bad = [&](const char * w) { why = w; return false; };
+    if (OWN_HELD != 0x73 || REC_HELD_B != 8 || REC_HELD_MAX != 64) return bad("the frame's number and its bounds");
+    const uint64_t m1 = 1796817600ull, m2 = m1 + 86400; uint64_t g = 7;
+    const std::string b1 = rec_held_body(m1);
+    if (b1.size() != 8 || (uint8_t) b1[0] != (uint8_t) (m1 & 0xFF) || !rec_held_read(b1, g) || g != m1) return bad("the body made is not the body read (8 bytes, the low byte first)");
+    if (rec_held_read(b1.substr(0, 7), g) || g != 0 || rec_held_read(std::string(), g)) return bad("7 bytes, or none, taken");
+    if (!rec_held_read(b1 + std::string(56, '\x5a'), g) || g != m1) return bad("64 bytes not taken by their first 8 (a later version's tail)");
+    if (rec_held_read(b1 + std::string(57, '\x5a'), g)) return bad("65 bytes taken");
+    if (rec_held_read(rec_held_body(0), g)) return bad("a made of 0 taken");
+    uint64_t in = 0, kept = 0; double tk = -1e18;
+    if (rec_held_keep(m1, in, kept, tk, 100.0) != 1 || kept != m1 || tk != 100.0 || in != m1) return bad("a first word not kept as another value");
+    if (rec_held_keep(m1, in, kept, tk, 130.0) != 0 || kept != m1 || tk != 130.0) return bad("the same word heard again: not 0, or its time not moved");
+    if (rec_held_keep(m2, in, kept, tk, 140.0) != 1 || kept != m2 || in != m2) return bad("a higher made not kept");
+    if (rec_held_keep(m1, in, kept, tk, 150.0) != -1 || kept != m2 || tk != 140.0) return bad("a lower made over the same session (two datagrams that crossed) kept");
+    in = 0; if (rec_held_keep(m1, in, kept, tk, 160.0) != 1 || kept != m1 || tk != 160.0) return bad("a new session's first word, lower than the one kept, not taken as it is");
+    if (rec_held_words(true, m2, 0, -1e18, 500.0) != " rec=" + std::to_string((unsigned long long) m2) + " rec-heard=0") return bad("this computer's own fields");
+    if (rec_held_words(false, m2, 0, -1e18, 500.0) != " rec=0 rec-heard=-1" || rec_held_words(false, m2, m1, -1e18, 500.0) != " rec=0 rec-heard=-1") return bad("REC-I8: a computer never heard is not rec=0 rec-heard=-1");
+    if (rec_held_words(false, m2, m1, 487.1, 500.0) != " rec=" + std::to_string((unsigned long long) m1) + " rec-heard=12") return bad("a computer heard 12.9 s ago (whole seconds, rounded down)");
+    if (rec_held_words(false, m2, m1, 500.0, 499.0) != " rec=" + std::to_string((unsigned long long) m1) + " rec-heard=0") return bad("a time heard after now is not 0 s ago");
+    if (rec_held_words(true, 0, m1, 400.0, 500.0) != " rec=0 rec-heard=-1") return bad("this computer with no OWNREC is not rec=0 rec-heard=-1");
+    return true;
 }
 // round 390 (directory-spec 10.12a): FRP, the gets' periods (FR-I10) and the known nodes' drop (DHT-K1), every rule found broken listed
 static bool frp_selftest(std::string & why) {
@@ -10287,7 +10346,7 @@ static bool gb_selftest(std::string & why) {
 static bool dir_dgram_in(Session & s, const char * p, size_t n) {   // user 1 (DC-I5: in-process only): by the frame's swarm id; a WHO by the block it names
     if (!dir_on) return false;
     if (n < dir::HDR) { dir_n_dg_unknown++; return true; }
-    if (((uint8_t) p[0] >= OWN_ASK && (uint8_t) p[0] <= OWN_REV) || ((uint8_t) p[0] >= OWN_OFFER && (uint8_t) p[0] <= OWN_DEV) || ((uint8_t) p[0] >= OWN_SUM && (uint8_t) p[0] <= OWN_FLIST) || ((uint8_t) p[0] >= OWN_RECS && (uint8_t) p[0] <= OWNR)) { dir_own_in(s, std::string(p, n)); return true; }   // (v9.8o: and 3b.11's three)   // (v9.8n: and 3b.10's seven)   // v9.5j (3b): the owner key's frames (v9.8j: and 3b.8's three; v9.8m: and 3b.9's six)
+    if (((uint8_t) p[0] >= OWN_ASK && (uint8_t) p[0] <= OWN_REV) || ((uint8_t) p[0] >= OWN_OFFER && (uint8_t) p[0] <= OWN_DEV) || ((uint8_t) p[0] >= OWN_SUM && (uint8_t) p[0] <= OWN_FLIST) || ((uint8_t) p[0] >= OWN_RECS && (uint8_t) p[0] <= OWNR) || (uint8_t) p[0] == OWN_HELD) { dir_own_in(s, std::string(p, n)); return true; }   // (v9.8t: and OWN_HELD)   // (v9.8o: and 3b.11's three)   // (v9.8n: and 3b.10's seven)   // v9.5j (3b): the owner key's frames (v9.8j: and 3b.8's three; v9.8m: and 3b.9's six)
 #ifdef MT_PAY
     if ((uint8_t) p[0] == PAY_FWD || (uint8_t) p[0] == PAY_FWDA) { pay_dgram_in(s, std::string(p, n)); return true; }   // v9.8s (economy-protocol-spec 15.2): a sealed input for an intake, and its answer's parts
 #endif
@@ -14686,6 +14745,8 @@ int main(int argc, char ** argv) {
             st_line("selftest: recovery words REC %s%s\n", recok ? "ok (3b.11: a RECNEW signed by the recovery key held replaces the OWNREC at once; unsigned, with a wrong signature or signed by a key not held, it waits the two days from when this device first held it and is applied at their end; one waits at most, replaced only by a higher made after an hour; a RECNO of the owner's computer drops it and the same RECNEW is refused after; a RECNO of another owner, of a device no record names, of a removed computer or with a wrong signature refused; one of another RECNEW kept, nothing changed; 8 RECNOs held; a SUCCEED held drops them; v9.8q: the wait by the real date: the date is the clock when first held + two days, written once; a node stopped during the wait and started after the date finds it past; the clock set back: one whole wait of this computer's running at most, never shorter; the clock set forward ends it early (named); off across the date: not applied before every other computer was heard or 3,600 s were listened, a RECNO that comes meanwhile stops it; a forward clock set right waits again; a removed computer applies nothing; the line of 7 words, a v9.8o line read as the date; the home: unsigned at once only alone or two days after the others were removed, one waits, a signature that does not check refused)" : "WRONG at ", recok ? "" : recwhy.c_str());
             st_line("selftest: friendships FRC %s%s\n", frcok ? "ok (3b.10: a FRIEND of two other owners or with one signature refused; U's kept as unconfirmed with its one known device, trusting no key and told to no computer; confirmed, mutual; a friend's device only by his FRDEV and the friends file; an FRDEV of 33 devices or a lower seq leaves the older list; an FRLAB of another owner, or over a friends' session, refused; an UNFRIEND by neither key refused, by either ends at once, an older FRIEND never revives, a newer one does; our owner's ending told to each device until it answers, 30 days; only the home makes an FRDEV, a name, an ending; the 257th friend refused; a friend's session ends 2 s after its step)" : "WRONG at ", frcok ? "" : frcwhy.c_str());
             st_line("selftest: device records ODV %s%s\n", odvok ? "ok (3b.9: a DEVREC made and checked, a changed byte, a set flag bit other than 0, a name with a control byte and 65 bytes of name refused; only the owner's node makes one, the home's with the home flag, a rename seq + 1 with the same since; a device takes its own owner's only, the higher seq replaces, the same and a lower dropped; devs equal for equal sets in any order, another after a rename or a GONE; an own key needs a record, no REVOKE and the friends file; a removed computer is a key to tell for 30 days until its GONE, signed by itself and of a held REVOKE; the gets' gaps; a control line's name)" : "WRONG at ", odvok ? "" : odvwhy.c_str());
+            { std::string orhwhy; const bool orhok = orh_selftest(orhwhy);   // v9.8t (directory-spec 3b.11, round 961)
+              st_line("selftest: record held ORH %s%s\n", orhok ? "ok (3b.11, which record each computer holds: OWN_HELD 0x73, its body 8 bytes made and read back, the low byte first; 7 bytes, none, 65 bytes and a made of 0 refused, 64 bytes taken by their first 8; a hearer keeps a first word, the same again with its time moved, a higher one, drops a lower one of the same session and takes a new session's first word as it is; the DEVICE line's two fields: this computer's own made and 0, rec=0 rec-heard=-1 for a computer never heard (REC-I8) and for no OWNREC, whole seconds rounded down, never below 0)" : "WRONG at ", orhok ? "" : orhwhy.c_str()); }
             std::string dbwhy; const bool dbok = dialback::selftest(dbwhy);   // v9.5i (directory-spec 13)
             st_line("selftest: dial-back DB %s%s\n", dbok ? "ok (13: an open asker reachable by 3 of 3, the 'B' from the third node only; asked again within 10 minutes: ignored, the verdict stands; a filtered asker, three 'B's sent and none arrived: not reachable; a 'B' from an address it sent to a void vote; an M holding the asker's ticket refuses, no verdict; a verdict ends after 30 minutes; 13.7: witnesses of one network no verdict, of two reachable by strangers with the round's own unchanged, a NOT REACHABLE round forgets them (DIR-I80), two new networks again, 30 minutes on not, 64 networks held)" : "WRONG at ", dbok ? "" : dbwhy.c_str());
             const bool prok = dir_partner_route_rule(false, true, 31002) == 0 && dir_partner_route_rule(true, true, 31002) == 1 && dir_partner_route_rule(true, false, 31002) == 2 && dir_partner_route_rule(true, true, 0) == 3 && dir_partner_route_rule(true, false, 0) == 3 && dir_route_due(0, true);   // v9.7d (round 531; 10.15)

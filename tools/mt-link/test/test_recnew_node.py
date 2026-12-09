@@ -71,18 +71,36 @@
 #        left 0 and due=1, applied once P8 and X8 were heard (rule a: X8 judged by the `recs` of its meeting), long before the
 #        600 s. Then, the three met again: an unsigned one stopped by X8's recno, and one more stopped by Y8's: each time the
 #        three are none with the OWNREC unchanged and one cancelled event each
-#   python test_recnew_node.py BIN [--card-exe ..\..\mt-dir\out\mt-card.exe] [--old-n ..\out\mt-node-v98n.exe] [--old-p ..\out\mt-node-v98p.exe] [--only main,alone,friend,date,again,nos,oldn,oldp | all] [--wait 20] [--out DIR] [--json out.json]
-# The default is main,alone,friend,date,again,nos; `oldn` (about 3 minutes) and `oldp` (about 5) run when named. --old-n and --old-p
-# default to the files of those names beside BIN.
-# Ports 44400-44499 (no other test uses them). About 8 minutes. Needs mt-node v9.8q (RC7, RC12 and RC13 read due= and the date).
+# Round 961 (mt-node v9.8t; 3b.11 "Which record each computer holds"; WRITTEN, NOT RUN): the DEVICE line's two last fields,
+# rec=<the made time of the OWNREC that computer said it holds, 0 not known> rec-heard=<seconds ago, -1 never>. Chains of their
+# own nodes (127.0.0.164-169).
+#   RC18 (`held`) a home H9 and two computers N9 and C9, all met: every line on every computer shows the first record's made
+#        time, a computer's own line with rec-heard=0. C9 stopped; a signed RECNEW on H9: H9's own line the new made time at
+#        once, N9's line on H9 and H9's on N9 the new one (N9 took the change and said so); C9's line on H9 and on N9 keeps the
+#        OLD made time with rec-heard growing and never turns while C9 is off. C9 started: its lines of the others begin as
+#        rec=0 rec-heard=-1 (memory only), its own line is at every look the made time of the OWNREC its recstat holds (old,
+#        then new), and its line on H9 and N9 turns to the new one. H9 started again: N9's and C9's lines on it rec=0
+#        rec-heard=-1, its own the new made time, then the new one for both after a meeting. Forged 0x73 from N9 over its own
+#        sessions: 7 bytes, 65 bytes and a made time of 0: H9's o_bad +1 each and N9's line unchanged; 16 bytes: taken by its
+#        first 8. No node's output holds the word rec-heard or the made times as a rec= word
+#   RC19 (`helds`; --old-s; not in the default list) a home P10 and Y10 on BIN, X10 on mt-node v9.8s. X10's own `dir owner
+#        devices` has no rec= word; its line on P10 and Y10 is rec=0 rec-heard=-1, before and after a signed RECNEW that all
+#        three take (X10 by the frames it knows); P10 and Y10 show each other's new made time; X10 runs on, P10's and Y10's
+#        o_bad do not move (X10's is shown, not judged)
+#   python test_recnew_node.py BIN [--card-exe ..\..\mt-dir\out\mt-card.exe] [--old-n ..\out\mt-node-v98n.exe] [--old-p ..\out\mt-node-v98p.exe] [--old-s ..\out\mt-node-v98s.exe] [--only main,alone,friend,date,again,nos,held,oldn,oldp,helds | all] [--wait 20] [--out DIR] [--json out.json]
+# The default is main,alone,friend,date,again,nos,held; `oldn` (about 3 minutes), `oldp` (about 5) and `helds` (about 3) run when
+# named. --old-n, --old-p and --old-s default to the files of those names beside BIN.
+# Ports 44400-44499 (no other test uses them). About 8 minutes. Needs mt-node v9.8t (RC18 reads rec= and rec-heard=; RC7, RC12
+# and RC13 need v9.8q); on an older binary name the words without `held`.
 import argparse, hashlib, json, os, re, socket, subprocess, sys, threading, time
 ap = argparse.ArgumentParser(); ap.add_argument('bin')
 HERE = os.path.dirname(os.path.abspath(__file__))
 ap.add_argument('--card-exe', default=os.path.join(HERE, '..', '..', 'mt-dir', 'out', 'mt-card.exe'))
-ap.add_argument('--only', default='main,alone,friend,date,again,nos'); ap.add_argument('--wait', type=int, default=20); ap.add_argument('--out', default=''); ap.add_argument('--json', default='')
+ap.add_argument('--only', default='main,alone,friend,date,again,nos,held'); ap.add_argument('--wait', type=int, default=20); ap.add_argument('--out', default=''); ap.add_argument('--json', default='')
 ap.add_argument('--old-n', default=''); ap.add_argument('--old-p', default='')   # mt-node v9.8n (RC14) and v9.8p (RC17): by default the files beside BIN
+ap.add_argument('--old-s', default='')   # mt-node v9.8s (RC19, round 961): by default the file beside BIN
 AR = ap.parse_args()
-WORDS = ['main', 'alone', 'friend', 'date', 'again', 'nos', 'oldn', 'oldp']
+WORDS = ['main', 'alone', 'friend', 'date', 'again', 'nos', 'held', 'oldn', 'oldp', 'helds']
 ONLY = set(w for w in AR.only.split(',') if w)
 if 'all' in ONLY: ONLY = set(WORDS)
 if ONLY - set(WORDS): sys.exit('--only takes %s, or all: not %s' % (', '.join(WORDS), AR.only))
@@ -91,6 +109,7 @@ import ed25519
 BIN = os.path.abspath(AR.bin); CARD = os.path.abspath(AR.card_exe); WAIT = AR.wait
 EXE = os.path.splitext(BIN)[1]   # (.exe on Windows, nothing on Linux)
 OLDN = os.path.abspath(AR.old_n or os.path.join(os.path.dirname(BIN), 'mt-node-v98n' + EXE)); OLDP = os.path.abspath(AR.old_p or os.path.join(os.path.dirname(BIN), 'mt-node-v98p' + EXE))
+OLDS = os.path.abspath(AR.old_s or os.path.join(os.path.dirname(BIN), 'mt-node-v98s' + EXE))
 AG_WAIT = 480; AGAIN = 3600.0 * AG_WAIT / 172800   # RC15's own wait, and the hour between two unsigned RECNEWs by its scale: 10 s
 OUT = os.path.abspath(os.path.join(AR.out or HERE, 'recnew-' + time.strftime('%H%M%S'))); os.makedirs(OUT, exist_ok=True)
 DHTP, STUNP, ECHO = 44401, 44410, 44420
@@ -610,6 +629,81 @@ def oldp_chain():   # RC17: mt-node v9.8p (the wait as running time) in the same
         if not res[-1][0]: break
     check('RC17 no', len(res) == 2 and all(x[0] for x in res), 'a no said on the v9.8p computer, then one said on the newer one: %s' % ' | '.join(x[1] for x in res))
 
+# ---- round 961 (mt-node v9.8t; 3b.11 "Which record each computer holds"): the DEVICE line's rec= and rec-heard=. WRITTEN, NOT RUN
+def recf(a, b):   # a's DEVICE line of b: (rec, rec-heard); None where the line has no such fields (an older node's, or no line)
+    d = a.devs()[1].get(b.dev, {})
+    try: return (int(d['rec']), int(d['rec-heard']))
+    except (KeyError, ValueError): return None
+def shows(a, b, m): x = recf(a, b); return x is not None and x[0] == m and x[1] >= 0   # a says b holds the record made at m, heard some time ago
+def all_show(ns, m, cap): return wait(lambda: all(shows(a, b, m) for a in ns for b in ns), cap, 0.5)[0]
+UNKNOWN = (0, -1)
+
+def held_chain():   # RC18: each computer's line shows the old record until that computer takes the new one, then the new
+    O, s, r0, k0 = chain_owner(17); H = Node('H9', 23, owner=O); N = Node('N9', 24); C = Node('C9', 25); ENG.extend([H, N, C]); EXTRA.extend([H, N, C]); ns = [H, N, C]
+    p = [pair(H, n, nm, 'Linux') for n, nm in ((N, 'heron'), (C, 'stoat'))]
+    if not all(x['ok'] for x in p): check('RC18', False, 'the two pairings: %s' % p); return
+    tm = met_all(ns); m0 = made_of(r0); m1 = m0 + 7
+    if tm is None: check('RC18', False, 'H9, N9 and C9 do not all say each other up after 150 s'); return
+    # (1) before any change: the first record everywhere, a computer's own line heard 0 s ago
+    t0 = all_show(ns, m0, 60); own0 = [recf(a, a) for a in ns]; ok1 = t0 is not None and all(x == (m0, 0) for x in own0)
+    # (2) C9 off; a signed change on H9: the lines of the computers that took it turn, C9's keeps the old record and its age grows
+    c_h0 = recf(H, C); C.stop(); time.sleep(1.0)
+    k1 = os.urandom(32); rec1 = ownrec(s, pk(k1), m1); n1 = recnew(rec1, pk(k0), k0); r1 = line_new(H, rec1, pk(k0), n1[-64:]); own_h = recf(H, H)
+    th = all_held([H, N], rec1, 45); look(H, N); tn, _ = wait(lambda: shows(H, N, m1) and shows(N, H, m1), 60, 0.3)
+    seen = []; t_end = time.time() + 8
+    while time.time() < t_end: seen.append((recf(H, C), recf(N, C))); time.sleep(1.0)
+    old_kept = all(x is not None and y is not None and x[0] == m0 and y[0] == m0 for x, y in seen)
+    grows = old_kept and seen[-1][0][1] >= seen[0][0][1] + 5 and seen[-1][1][1] >= seen[0][1][1] + 5
+    ok2 = r1 == 'ok applied' and own_h == (m1, 0) and th is not None and tn is not None and old_kept and grows and recf(N, N) == (m1, 0)
+    # (3) C9 started: what it knew of the others is gone (memory only); its own line follows the record it holds; the others' lines of it turn
+    C.start(); c_first = (recf(C, H), recf(C, N)); c_own0 = recf(C, C); agree = True; saw_old = False; tc = None; t_end = time.time() + 120; look(H, N, C)
+    while time.time() < t_end:
+        a = C.held(); o = recf(C, C); b = C.held()
+        if a == b and a in (r0.hex(), rec1.hex()):   # (the record did not change around this look: the own line must say its made time)
+            want = m0 if a == r0.hex() else m1; saw_old = saw_old or want == m0
+            if o != (want, 0): agree = False
+            if want == m1: tc = round(time.time() - C.t_ctl, 1); break
+        time.sleep(0.15)
+    tt, _ = wait(lambda: shows(H, C, m1) and shows(N, C, m1) and shows(C, H, m1) and shows(C, N, m1), 90, 0.5)
+    ok3 = c_first == (UNKNOWN, UNKNOWN) and c_own0 in ((m0, 0), (m1, 0)) and agree and tc is not None and tt is not None
+    # (4) H9 started again: every other computer not known until it is heard; its own line from the record it holds (recnew.last)
+    H.stop(); time.sleep(0.5); H.start(); h_first = (recf(H, N), recf(H, C)); h_own = recf(H, H); look(H, N, C); tr = all_show(ns, m1, 120)
+    ok4 = h_first == (UNKNOWN, UNKNOWN) and h_own == (m1, 0) and tr is not None
+    # (5) forged frames from N9 over its own sessions: a bad form is counted and changes nothing; a longer body is taken by its first 8 bytes
+    look(H, N); wait(lambda: of(N, H, 'up') == '1' and of(H, N, 'up') == '1', 60, 0.3); b0 = H.ob(); fr = []
+    for body in (u64(m1)[:7], u64(m1) + bytes(57), u64(0)):
+        fr.append(sent(frame(N, 0x73, body))); time.sleep(1.2)
+    tb, _ = wait(lambda: H.ob() == b0 + 3, 5, 0.2); b1 = H.ob(); after_bad = recf(H, N)
+    f16 = sent(frame(N, 0x73, u64(m1 + 99) + bytes(8))); tl, _ = wait(lambda: shows(H, N, m1 + 99), 5, 0.2); b2 = H.ob()
+    ok5 = all(x >= 1 for x in fr) and tb is not None and after_bad is not None and after_bad[0] == m1 and f16 >= 1 and tl is not None and b2 == b1
+    # (6) REC-I6, ODV-I6: the made times are in no node's output
+    logs = ''.join(n.log() for n in ns); quiet = 'rec-heard' not in logs and all((' rec=%d' % m) not in logs for m in (m0, m1, m1 + 99))
+    check('RC18', ok1 and ok2 and ok3 and ok4 and ok5 and quiet,
+          'met after %s s; (1) every line the first record after %s s (60), the own lines %s (each the made time and 0). (2) C9 stopped (H9 said %s of it); signed "%s", H9\'s own line %s at once; H9 and N9 hold it after %s s (45) and show each other\'s new record after %s s (60); '
+          'C9\'s line on H9 and N9 over 8 s kept the OLD record %s, rec-heard from %s to %s (grew by 5 or more: %s). (3) C9 started: its lines of H9 and N9 first %s (not known), its own first %s, its own line agreed with its recstat at every look %s (the old record seen first %s), '
+          'the new one %s s after its start (120); all four lines between C9 and the others the new record after %s s (90). (4) H9 started again: N9 and C9 first %s (not known), its own %s; every line the new record after %s s (120). '
+          '(5) from N9, 0x73 of 7 bytes, of 65 and with a made time of 0 sent over %s sessions: H9\'s o_bad %d -> %d after %s s (+3), N9\'s line then %s (unchanged); one of 16 bytes over %d: taken by its first 8 after %s s, o_bad %d. (6) no made time and no rec-heard in any output %s' % (
+              tm, t0, own0, c_h0, r1, own_h, th, tn, old_kept, seen[0] if seen else None, seen[-1] if seen else None, grows, c_first, c_own0, agree, saw_old, tc, tt, h_first, h_own, tr, fr, b0, b1, tb, after_bad, f16, tl, b2, quiet))
+
+def helds_chain():   # RC19: mt-node v9.8s as one computer of the owner: it says nothing of its record and its own lines lack the fields
+    if not os.path.exists(OLDS): skip('RC19', 'no %s beside the binary under test (--old-s): the case of a v9.8s computer beside newer ones did not run' % os.path.basename(OLDS)); return
+    O, s, r0, k0 = chain_owner(18); P = Node('P10', 26, owner=O); X = Node('X10', 27, bin_=OLDS); Y = Node('Y10', 28); ENG.extend([P, X, Y]); EXTRA.extend([P, X, Y])
+    p = [pair(P, n, nm, 'Linux') for n, nm in ((X, 'gannet'), (Y, 'weasel'))]
+    if not all(x['ok'] for x in p): check('RC19', False, 'the two pairings (X10 is v9.8s): %s' % p); return
+    tm = met_all([P, X, Y]); m0 = made_of(r0); m1 = m0 + 7
+    if tm is None: check('RC19', False, 'P10, X10 and Y10 do not all say each other up after 150 s'); return
+    t0 = all_show([P, Y], m0, 60); xraw = ctl(X.ctl, 'dir owner devices'); x_lines = xraw.count('DEVICE '); x_plain = x_lines == 3 and 'rec=' not in xraw and 'rec-heard' not in xraw
+    unk0 = (recf(P, X), recf(Y, X)); pb0, yb0, xb0 = P.ob(), Y.ob(), X.ob()
+    k1 = os.urandom(32); rec1 = ownrec(s, pk(k1), m1); n1 = recnew(rec1, pk(k0), k0); r1 = line_new(P, rec1, pk(k0), n1[-64:]); th = all_held([P, X, Y], rec1, 60)
+    look(P, X, Y); tn, _ = wait(lambda: shows(P, Y, m1) and shows(Y, P, m1), 60, 0.3)
+    seen = []; t_end = time.time() + 35   # (past one meeting of the looking computers: 30 s)
+    while time.time() < t_end: seen.append((recf(P, X), recf(Y, X))); time.sleep(1.0)
+    unk = all(x == (UNKNOWN, UNKNOWN) for x in seen); xraw1 = ctl(X.ctl, 'dir owner devices'); pb1, yb1, xb1 = P.ob(), Y.ob(), X.ob()
+    check('RC19', t0 is not None and x_plain and unk0 == (UNKNOWN, UNKNOWN) and r1 == 'ok applied' and th is not None and tn is not None and unk and 'rec=' not in xraw1 and X.on() and P.on() and Y.on() and (pb1, yb1) == (pb0, yb0),
+          'P10 and Y10 on the binary under test, X10 on v9.8s, met after %s s; P10 and Y10 show each other\'s first record after %s s (60); X10\'s own list: %d DEVICE lines with no rec= word %s; X10\'s line on P10 and Y10 %s (not known); signed "%s": the three hold it after %s s (60: X10 by the frames it knows); '
+          'P10 and Y10 show each other\'s new record after %s s (60); X10\'s line on both stayed not known over 35 s %s, its own list still without the word %s; X10 still runs %s; o_bad P10 %d -> %d, Y10 %d -> %d (unchanged), X10 %d -> %d (shown)' % (
+              tm, t0, x_lines, x_plain, unk0, r1, th, tn, unk, 'rec=' not in xraw1, X.on(), pb0, pb1, yb0, yb1, xb0, xb1))
+
 if not os.path.exists(BIN) or not os.path.exists(CARD): sys.exit('test_recnew_node: %s or %s missing' % (BIN, CARD))
 start([sys.executable, os.path.join(HERE, 'fake_dht.py'), '%d,%d,%d' % (DHTP, DHTP + 1, DHTP + 2)], Fp('dht.out'))
 start([sys.executable, os.path.join(HERE, 'stun_fake.py'), str(STUNP), '127.0.0.1'], Fp('stun1.out'))
@@ -623,7 +717,8 @@ try:
             except Exception as e: check(name, False, 'the test itself failed: %r' % (e,))
         return run
     side = [threading.Thread(target=guard(fn, nm), daemon=True) for key, fn, nm in (('alone', alone_chain, 'RC6'), ('friend', friend_chain, 'RC10 friend'), ('date', date_chain, 'RC12 and RC13'),
-                                                                                              ('again', again_chain, 'RC15'), ('nos', nos_chain, 'RC16'), ('oldn', oldn_chain, 'RC14'), ('oldp', oldp_chain, 'RC17')) if key in ONLY]
+                                                                                              ('again', again_chain, 'RC15'), ('nos', nos_chain, 'RC16'), ('oldn', oldn_chain, 'RC14'), ('oldp', oldp_chain, 'RC17'),
+                                                                                              ('held', held_chain, 'RC18'), ('helds', helds_chain, 'RC19')) if key in ONLY]
     for th in side: th.start(); time.sleep(0.5)
     if 'main' in ONLY: guard(main_chain, 'RC main')()
     for th in side: th.join(900)
