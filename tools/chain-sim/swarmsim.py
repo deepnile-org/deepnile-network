@@ -36,6 +36,20 @@ model's check SIM-C16 (no view over 2 of one NET).
 Round 554 (28 Nov 2026; open item 34 (c), (d), (j), (k)): `--trace-file F`, a read-only trace of each false removal and each
 leave over its rule or timed out (the drops' call paths, the sources' states, the swarm's view at a time-out); SC17.
 Round 558 (28 Nov 2026; directory-spec 5b.4, 9a.15's first piece): `--regraft`, the last announcer GRAFTed a second time; SC18.
+Round 969, part 1 (9 Dec 2026; directory-spec 9a.15's pieces 2-4, each off by default): `--hide-count listable` (5c.2, 5c.3:
+hiding counted only over cards a TOP may list, a key held 60 s; SIM-C19, SC19), `--bye-measurers` (5a.5: the goodbye also to
+the heads that measured the member, over a session up; SIM-C20, SC20), `--joiner today` (5a.11 (1)-(4): reachable contacts
+first, a new key's card eagerly to two relayers, the guard's move; SC21).
+Round 969, part 2 (9 Dec 2026; 9a.15's pieces 5 and 6, each off by default): `--mute F` (a share of the members relay
+nothing, as dir-emu's mute), `--alone today` (5a.7 (f): a member alone JOINs three; 5a.9: a silent neighbour judged item by
+item; SIM-C21, SIM-C22, SC22, SC23), `--mutes today` (5a.10, 5a.11 (5), 5a.12: every NEIGHBOR with its card, a deaf minute
+asks outside, a SYNC's cards as evidence, a lone member's card to its contacts, a quiet neighbour asked for our own card;
+SIM-C24, SC24).
+Round 969, part 3 (9 Dec 2026; 9a.15's pieces 7 and 9, each off by default): `--source-proof` (5c.8: a listed card fetched
+from the other sources after 500 ms; a source that gave nothing in a minute asked for a card it lists, replaced after three
+asks unanswered; SIM-C23, SC25), `--sample-tag` (5c.4 (2), 5c.5, 5c.6: a SAMPLE's answer carries its draw's targets and is
+read only against that draw, a late one too; a late disagreement finishes the draw again; DIR-I47, SC26). Pieces 8
+(`--half-open P`) and 10 (`--view 5c11`) were left whole in round 969: neither option exists.
 What is not modelled is named in directory-spec 9a.5. The memory bound (the guide's rule: the drive): `mem_estimate`
 runs before anything is allocated; a size over --mem-max-gb (2 GB) is refused, and nothing over 8 GB ever starts; the
 process's own memory is read every 65,536 events and the run stops (exit 3) over the bound.
@@ -113,6 +127,28 @@ TOP_N, VIEW_N, SALTS, TOP_GAP_S, HB_S = 16, 32, 3, 1.0, 10.0
 SRC_MISS_S, REDRAW_S = 30.0, 600.0
 ENTRIES, ENTRY_NETS, SAMPLE_WAIT_S = 8, 4, 2.0
 HIDE_AGE_S, HIDE_MISSES, HIDE_WINDOW_S = 30.0, 3, 600.0
+# -- round 969 (directory-spec 9a.15, pieces 2-4): the values of 5c.3, 5a.5 and 5a.11, used only behind their options
+HIDE_HELD_S = 60.0                # 5c.3: a card counts toward hiding once the head has held a card of its key 60 s
+MEAS_KEEP, MEAS_BYE_S, MEAS_AGAIN_S = 32, 600.0, 540.0   # 5a.5: a member's last 32 measurers; those of the last 10 minutes
+# get its goodbye; a head measures a ranked key again every 9 minutes (5a.5's figure for 5c's meas_again_s)
+NEWS_EAGER, NEWS_RELAY_S, NEWS_RATE, NEWS_BURST = 2, 60.0, 4.0, 8.0   # 5a.11 (4): a new key's card to the 2 neighbours that
+# relayed the latest within 60 s; 4 such cards a second, a burst of 8
+CACHE_N, CACHE_NET = 64, 4        # 5a.11 (2): the cache holds 64 hints, the reachable first, 4 a network
+# -- round 969 (directory-spec 9a.15, pieces 5 and 6): the values of 5a.7, 5a.9, 5a.10, 5a.11 (5) and 5a.12 (mt-swarm.h's
+# SwarmConf), used only behind their options
+JOIN_FAN, LONE_NB_S, LONE_WAIT_S = 3, 1.0, 5.0   # 5a.7 (f): three JOINs at once; the NEIGHBOR high 1 s later; the wait 5 s
+SILENT_GRACE_S, SILENT_ITEMS, QUIET_S = 5.0, 3, 600.0   # 5a.9: an item judged 5 s after it was told; 3 unanswered, counted
+# once a second, drop the neighbour; it is refused a slot for 10 minutes (the minute itself is the tick's: every sixth)
+HEARD_KEEP_S, NOTE_CAP = 120.0, 4096   # 5a.9: the ids a neighbour named are kept 2 minutes; each list capped at 4,096
+CARD_FAN, DEAF_AGAIN_S = 8, 600.0      # 5a.10 (4): the lone card to 8 contacts in all; 5a.11 (5): none asked twice in 10 minutes
+OWN_ASK_S, OWN_AGAIN_S, OWN_REPEAT_S, OWN_MISSES = 10.0, 600.0, 2.5, 3   # 5a.12: asked after 10 s in the view, every 10 s (the
+# tick's); an answerer not again for 10 minutes; the GRAFT once more after 2.5 s; 3 misses in a row drop
+OWN_Q = -1e17                     # 5a.12 (1): "the card of ours you hold" (the spec's sequence 0): below every card, above none
+# -- round 969 (directory-spec 9a.15, pieces 7 and 9): the values of 5c.8 and of 5c.4-5c.6 (mt-view.h's ViewConf), used only
+# behind their options
+GIVE_NEXT_S, GIVE_EVERY_S, GIVE_GRACE_S, GIVE_MISSES, GIVE_FORGET_S = 0.5, 60.0, 5.0, 3, 65.0   # 5c.8 (1)-(3)
+LATE_S, REPICK_WAIT_S, REPICK_GAP_S = 30.0, 2.0, 600.0   # 5c.4: a late answer within 30 s of its draw's end; the draw
+# finished again 2 s after a disagreement, at most once in 10 minutes
 # (the observer caps are options since round 363: --obs-swarm 6, --obs-net 2, --obs-cap 24: G.5 (e), 5c)
 PINGS_PER_CAND = 3
 PIG_KEEP = 64                     # a node's piggyback queue: 64 events at most, the oldest out (mt-swarm.h's flood(); the spec
@@ -290,7 +326,8 @@ class Node:   # one device's state in one swarm
     __slots__ = ('d', 'w', 'gen', 'act', 'pas', 'rr', 'ri', 'lhm', 'st', 'inc', 'seq', 'deg', 'gone_t', 'susp', 'seen',
                  'pig', 'ih', 'ihp', 'want', 'tk', 'obs', 'topidx', 'myinc', 'failed', 'eager', 'lazy', 'acc_t',
                  'nbp', 'card', 'tickn', 'empty_since', 'tkd', 'rect', 'rec', 'alv', 'beat', 'fw', 'fillp', 'nba',
-                 'pin', 'vo', 'ans')
+                 'pin', 'vo', 'ans', 'meas', 'rl', 'cache', 'nw', 'lf', 'quiet', 'vs', 'told', 'heard', 'qt', 'took', 'missed', 'oa',
+                 'oam', 'oat', 'deaf')
 
     def __init__(n, d, w, M):
         n.d, n.w, n.gen = d, w, 0
@@ -309,6 +346,17 @@ class Node:   # one device's state in one swarm
         n.fillp, n.nba, n.pin = False, {}, {}   # (n.pin: 5a.8's PINGs each key sent us, a count a minute, the hour)
         n.vo = {}   # round 369 (5a.16, --others-rule flag): (X, accuser) -> until when this node voids it, by X's flagged ALIVE
         n.ans = {}  # round 372 (5a.17, --answer-cap-s): X -> its learned answer time A(X), s
+        # round 969 (directory-spec 9a.15, pieces 3 and 4; each used only behind its option): the heads that measured us
+        # (5a.5: head -> when, 32 at most, the oldest out); when each neighbour last relayed to us (5a.7's sign); the cache
+        # our last leave wrote (5a.11 (2); None: never left); the eager news' bucket (5a.11 (4): [tokens, when])
+        n.meas, n.rl, n.cache, n.nw = {}, {}, None, None
+        # round 969 (9a.15, pieces 5 and 6; each used only behind its option): the lone fan's state (5a.7 (f)); the keys
+        # dropped as silent -> until when refused; when each neighbour came into the view; the items told to each
+        # neighbour, not yet judged, and the ids each named (5a.9); the last minute's end; when we last took something
+        # new from another sender; the cards a SYNC brought this minute (5a.10 (3)); the asks for our own card: outstanding,
+        # the misses in a row, the last answer (5a.12); the members a deaf minute asked -> when (5a.11 (5))
+        n.lf, n.quiet, n.vs, n.told, n.heard, n.qt = None, {}, {}, {}, {}, None
+        n.took, n.missed, n.oa, n.oam, n.oat, n.deaf = NONE, [], {}, {}, {}, {}
 
 
 class Obs:    # a member's state for one observer (a head) in one swarm
@@ -323,7 +371,7 @@ class Obs:    # a member's state for one observer (a head) in one swarm
 
 class HView:  # a head's view of one swarm
     __slots__ = ('h', 'w', 'entries', 'src', 'ok', 'tops', 'lhour', 'orph', 'cnt', 'held', 'pres', 'last', 'miss',
-                 'redraw_i', 'next_redraw', 'drawing', 'cands', 'refused', 'strikes', 'dropt')
+                 'redraw_i', 'next_redraw', 'drawing', 'cands', 'refused', 'strikes', 'dropt', 'since', 'mt', 'gv', 'dn', 'dfin', 'rpt')
 
     def __init__(v, h, w):
         v.h, v.w = h, w
@@ -332,6 +380,12 @@ class HView:  # a head's view of one swarm
         v.redraw_i, v.next_redraw, v.drawing, v.cands, v.refused = 0, REDRAW_S, None, {}, set()
         v.strikes = {}   # G.5 (f): a source's strikes in a row (--head today)
         v.dropt = {}     # a key's last drop from the ranked set (the false removal's measure, round 363)
+        v.since = {}     # round 969 (9a.15, piece 2; 5c.3, --hide-count listable): a key -> since when a card of it is held
+        v.mt = {}        # round 969 (9a.15, piece 3; 5a.5, --bye-measurers): a ranked key -> when it was last measured
+        v.gv = {}        # round 969 (9a.15, piece 7; 5c.8, --source-proof): a source -> [when it last gave a card not its
+        # own, its asks: [when, key, sequence, answered]]
+        v.dn, v.dfin, v.rpt = 0, [], NONE   # round 969 (9a.15, piece 9; 5c.5, --sample-tag): the draws begun; the last two
+        # ended; the last time a draw was finished again
 
 
 class SwarmSim:
@@ -370,6 +424,16 @@ class SwarmSim:
         s.floor = s.tmin if A.dead_floor_s < 0 else A.dead_floor_s   # 5a.16 (4) (round 369): the floor on DEAD at once; 0 none
         s.anscap = max(0.0, A.answer_cap_s)            # 5a.17 (round 372): a late ACK teaches its target's answer time; 0 off
         s.gap = A.ping_gap                             # open item 34 (l) (round 372, measured only): PING k + 1 (k >= 2) at G of k's timeout
+        # round 969 (directory-spec 9a.15, pieces 2-4): each rule behind its own option, off by default; an option that is
+        # off draws no random number, schedules no event and changes no container (each hook below is one test of its flag)
+        s.o_hide = A.hide_count == 'listable'          # piece 2: 5c.2, 5c.3
+        s.o_bye = A.bye_measurers                      # piece 3: 5a.5
+        s.o_join = A.joiner == 'today'                 # piece 4: 5a.11 (1)-(4)
+        s.o_alone = A.alone == 'today'                 # piece 5: 5a.7 (f), 5a.9
+        s.o_mutes = A.mutes == 'today'                 # piece 6: 5a.10, 5a.11 (5), 5a.12 (it stands on piece 5)
+        s.o_proof = A.source_proof                     # piece 7: 5c.8
+        s.o_tag = A.sample_tag                         # piece 9: 5c.4 (2), 5c.5, 5c.6 by a tag
+        s.o_nb = s.o_join or s.o_alone or s.o_mutes    # what a neighbour named to us is noted (5a.7's sign)
         # ---- devices: 0..M-1 members (a pool of 2 S under d06), M..D-1 heads
         sh = [float(x) for x in A.classes.split(',')]
         tot = sum(sh)
@@ -400,6 +464,18 @@ class SwarmSim:
         honest_m = [d for d in range(M) if not s.hostile[d]]
         for d in R.sample(honest_m, min(len(honest_m), int(round(A.slow * s.S)))):
             s.slow[d] = 1
+        # round 969 (directory-spec 9a.15, piece 5; --mute F): a share of the members that take slots and relay nothing, as
+        # dir-emu's mute (mt-swarm.h's and mt-spread.h's switch): it announces, gives and pushes no card but its own, answers
+        # no SYNC, floods only the events it made itself, forwards no JOIN and no SHUFFLE, answers no beaten record; it takes
+        # cards, probes, answers PINGs, SAMPLE and OBSERVE, and lists every key in its TOPs. Drawn among the honest members
+        # by a stream of its own (the world's other draws unchanged); chosen: it keeps its drawn class, network and age
+        # (dir-emu's mutes are young keys, 11.2: not copied)
+        s.mute = bytearray(D)
+        s.nmute = 0
+        if A.mute > 0:
+            for d in random.Random(A.seed * 1000003 + 969).sample(honest_m, min(len(honest_m), int(round(A.mute * s.S)))):
+                s.mute[d] = 1
+                s.nmute += 1
         # ---- places
         s.owdc = {}
         if s.geo:
@@ -511,6 +587,31 @@ class SwarmSim:
                                'ans_taught', 'ans_late_probe', 'ans_forgot', 'regrafts'], 0)
         s.spread_lat = []
         s.fdead_seen = set()
+        # round 969 (9a.15, pieces 2-4): a piece's counts and its model check exist only in a run that carries the piece
+        # (an off run's JSON keeps the counts and checks it had)
+        if s.o_hide:
+            s.cnt['hide_honest_replaced'] = 0
+            s.chk['SIM-C19 an honest source replaced for hiding (no colluder)'] = 0
+        if s.o_bye:
+            s.cnt.update(dict.fromkeys(['bye_direct', 'bye_no_session', 'measures'], 0))
+            s.chk['SIM-C20 a goodbye that opened a session'] = 0
+        if s.o_join:
+            s.cnt.update(dict.fromkeys(['news_eager', 'cache_joins', 'nb_moved'], 0))
+        if s.o_alone:
+            s.cnt.update(dict.fromkeys(['lone_fans', 'lone_joins', 'lone_refused', 'lone_lookups', 'silent_judged',
+                                        'silent_drop', 'silent_drop_honest'], 0))
+            s.chk['SIM-C21 a lone fan over 3 JOINs or a wait over 5 s (DIR-I49)'] = 0
+            s.chk['SIM-C22 a key dropped as silent back in the view within 10 minutes (DIR-I50)'] = 0
+        if s.o_mutes:
+            s.cnt.update(dict.fromkeys(['deaf_asks', 'sync_evidence', 'lone_cards', 'own_asks', 'own_repeats',
+                                        'own_answers', 'own_drop', 'own_drop_honest'], 0))
+            s.chk['SIM-C24 an honest neighbour holding our card dropped by the asks, no loss (DIR-I58)'] = 0
+        if s.o_proof:
+            s.cnt.update(dict.fromkeys(['give_asks', 'give_fallback', 'no_give_replaced', 'no_give_honest'], 0))
+            s.chk['SIM-C23 an honest source replaced as giving no card it lists (no colluder, no loss; DIR-I57)'] = 0
+        if s.o_tag:
+            s.cnt.update(dict.fromkeys(['sample_late_read', 'sample_unowed', 'draw_disagree_late', 'draw_repicks',
+                                        'draw_repick_slots'], 0))
         s.refuted, s.cut = {}, {}
         s.cutme = {}   # 5a.8 (round 363): X's own cut of an accuser (no ticket, no NEIGHBOR, no JOIN), apart from the others'
         s.view_max = s.pres_max = s.cards_max = 0
@@ -720,6 +821,9 @@ class SwarmSim:
         if b in na.act or a == b:
             return
         t = s.now
+        if s.o_nb:   # round 969 (9a.15, pieces 4-6): when each came into the other's view; SIM-C22
+            s.nb_new(na, b)
+            s.nb_new(nb, a)
         for n, y in ((na, b), (nb, a)):
             n.act.append(y)
             if y in n.pas:
@@ -776,10 +880,14 @@ class SwarmSim:
         n.lazy.discard(x)
         n.tk.pop(x, None)
         n.tkd.pop(x, None)
+        if s.o_nb:   # round 969 (9a.15, pieces 4-6): what was noted of a neighbour goes with it
+            s.nb_gone(n, x)
         s.stand(n.d, x, -1)
         s.renew(n, -1)
         if not n.act and n.empty_since is None:
             n.empty_since = s.now
+            if s.o_alone and s.online[n.d] and not s.hostile[n.d]:   # round 969 (9a.15, piece 5; 5a.7 (f)): alone: its lone
+                s.at(s.now, s.t_lone_go, (n.d, n.w, n.gen))          # fan, once this handler is done
         if notify:
             s.send(n.d, x, DISC_B, K_DISC, s.on_disc, (n.w,))
         s.fill_on(n)
@@ -794,6 +902,8 @@ class SwarmSim:
     def add_passive(s, n, x):
         if x == n.d or x in n.act or x in n.pas or n.st[x] in (DEAD, LEFT) or n.seq[x] <= NONE:
             return   # a passive entry is kept only with a card (03.6)
+        if s.o_alone and s.is_quiet(n, x):
+            return   # round 969 (9a.15, piece 5; 5a.7 (g)): a key dropped as silent never enters the passive view
         nt = s.net[x]
         if sum(1 for y in n.pas if s.net[y] == nt) >= 4:
             return   # at most 4 a network
@@ -828,7 +938,8 @@ class SwarmSim:
             s.at(s.now + DIAL_FAIL_S, s.t_nbfail, (d, n.w, n.gen, x))
             return
         n.nbp = s.now + 2.0
-        s.send(d, x, NB_B, K_NB, s.on_neighbor, (n.w, 1 if not n.act else 0),
+        # (round 969, piece 6; 5a.10 (1); --mutes today: every NEIGHBOR carries its sender's card; off: nothing added)
+        s.send(d, x, NB_B + s.nb_x(), K_NB, s.on_neighbor, (n.w, 1 if not n.act else 0) + s.nb_card(n),
                fail=(s.now + 2.0, s.t_nbfail, (d, n.w, n.gen, x)))
 
     def fill_on(s, n):   # 5a (decided 18 Nov, delegated): an active view below 5 fills itself, every 2 s a NEIGHBOR to one
@@ -855,28 +966,40 @@ class SwarmSim:
         n.nbp = None
         s.promote(n)
 
-    def on_neighbor(s, b, a, w, prio):
+    def on_neighbor(s, b, a, w, prio, card=None):
         n = s.nodes[w][b]
         acc = 0
+        if card is not None:   # round 969 (9a.15, piece 6; 5a.10 (1)): the carried card to the store first (the model's
+            s.accept_card(n, a, card, a)   # cards are all checked and of this block: 5a.2 is held by construction)
         if a in n.act:
             acc = 1
         elif s.hostile[b]:
             acc = 1 if (len(n.act) < s.FAN or prio) else 0
             if acc and len(n.act) >= s.FAN:
                 s.unlink1(n, s.rng.choice(n.act), True, promote=False)
-        elif not s.is_cutme(w, b, a) and n.st[a] not in (DEAD, LEFT):
+        elif not s.is_cutme(w, b, a) and n.st[a] not in (DEAD, LEFT) and not (s.o_alone and s.is_quiet(n, a)):
+            # (round 969, piece 5; 5a.7 (g): the NEIGHBOR of a key dropped as silent is answered NREPLY 0)
             if len(n.act) < s.FAN:
                 acc = 1 if s.guard_ok(n, a) else 0
             elif prio:
                 v = [y for y in n.act if s.guard_ok(n, a, y)]
                 if v:
-                    s.unlink1(n, s.rng.choice(v), True, promote=False)
+                    # round 969 (9a.15, piece 4; 5a.11 (3), DIR-I55; --joiner today): the newest neighbour whose leaving
+                    # lets the guard take the sender (the view's order is the links' age); off: one of them drawn
+                    s.unlink1(n, v[-1] if s.o_join else s.rng.choice(v), True, promote=False)
+                    if s.o_join:
+                        s.cnt['nb_moved'] += 1
                     acc = 1
         s.send(b, a, NBR_B, K_NBR, s.on_nreply, (w, acc))
 
     def on_nreply(s, a, b, w, acc):
         n, nb = s.nodes[w][a], s.nodes[w][b]
         n.nbp = None
+        if s.o_alone:   # round 969 (9a.15, piece 5): a refusal is an answer to the lone fan (5a.7 (f)); a yes from a key
+            if not acc:   # dropped as silent is not taken (5a.7 (g): the NREPLY's gate)
+                s.lone_refused(n, b)
+            elif s.is_quiet(n, b):
+                acc = 0
         if acc and b not in n.act and s.online[b] and len(n.act) < s.FAN and len(nb.act) < s.FAN \
                 and s.guard_ok(n, b) and s.guard_ok(nb, a):
             s.link(w, a, b)   # the link is made when the reply arrives, both views checked again (9a.2)
@@ -899,6 +1022,17 @@ class SwarmSim:
 
     def join(s, n, cache):
         d = n.d
+        if s.o_join:   # round 969 (9a.15, piece 4; 5a.11 (1), DIR-I54; --joiner today): the first four of the contacts in
+            # the rule's order (reachable, one a network first), no draw; the model's stand-in kept: four dialled at once,
+            # the quickest class answers first (a stable sort: among equals the rule's order)
+            on = [x for x in s.fan_order(d, cache)[:4] if s.online[x]]
+            if on:
+                on.sort(key=lambda x: s.pair_rank(d, x))
+                s.cnt['cache_joins'] += 1
+                s.send_join(n, on[0], 0.0)
+            else:
+                s.at(s.now + DIAL_FAIL_S, s.t_join_dht, (d, n.w, n.gen))
+            return
         hints = [x for x in cache if x != d]
         s.rng.shuffle(hints)
         on = [x for x in hints[:4] if s.online[x]]   # four hints dialled at once: the quickest class answers first
@@ -939,12 +1073,19 @@ class SwarmSim:
             if len(n.act) < s.FAN and x not in n.act and s.online[x] and len(nx.act) < s.FAN and s.guard_ok(nx, c):
                 s.link(w, c, x)
             return
-        if x not in n.act and len(n.act) < s.FAN and s.guard_ok(n, x) and not s.is_cutme(w, c, x) and s.online[x] \
+        # (round 969, piece 5; 5a.7 (g): the JOIN of a key dropped as silent is forwarded without a slot; and the joiner's
+        # own refusal of its contact holds, as its guard does)
+        qt = s.o_alone and (s.is_quiet(n, x) or s.is_quiet(nx, c))
+        if not qt and x not in n.act and len(n.act) < s.FAN and s.guard_ok(n, x) and not s.is_cutme(w, c, x) and s.online[x] \
                 and len(nx.act) < s.FAN and s.guard_ok(nx, c):   # (round 363: the joiner's own view checked too: with
             # 5a's 2-s fill a joiner may hold links before its JOIN is taken, and the model linked past its guard: SIM-I12)
             s.link(w, c, x)   # a JOIN never evicts (M2)
+        if s.nmute and s.mute[c]:
+            return   # round 969 (9a.15, piece 5; --mute): a mute contact takes the joiner by the rules and forwards nothing
         for y in list(n.act):
             if y != x:
+                if s.o_alone:   # round 969 (9a.15, piece 5; 5a.13): the card we send it in a FORWARDJOIN is its answer
+                    s.nb_sent(n, y, x, seq)
                 s.send(c, y, JOIN_B, K_FJOIN, s.on_fjoin, (w, x, seq, ARWL))
 
     def on_fjoin(s, m, frm, w, x, seq, ttl):
@@ -953,21 +1094,27 @@ class SwarmSim:
             return
         s.accept_card(n, x, seq, frm)
         if ttl <= 0 or len(n.act) <= 1:
-            if len(n.act) < s.FAN and s.guard_ok(n, x) and not s.is_cutme(w, m, x) and s.online[x]:
-                s.send(m, x, NB_B, K_NB, s.on_neighbor_fj, (w,))
+            if len(n.act) < s.FAN and s.guard_ok(n, x) and not s.is_cutme(w, m, x) and s.online[x] and \
+                    not (s.o_alone and s.is_quiet(n, x)):   # (round 969, piece 5; 5a.7 (g): no walk ends at a key dropped)
+                s.send(m, x, NB_B + s.nb_x(), K_NB, s.on_neighbor_fj, (w,) + s.nb_card(n))
             else:
                 s.add_passive(n, x)
             return
         if ttl == PRWL:
             s.add_passive(n, x)
+        if s.nmute and s.mute[m]:
+            return   # round 969 (9a.15, piece 5; --mute): a mute forwards no walk
         c = [y for y in n.act if y != frm and y != x]
         if not c:
             s.add_passive(n, x)
             return
-        s.send(m, s.rng.choice(c), JOIN_B, K_FJOIN, s.on_fjoin, (w, x, seq, ttl - 1))
+        y = s.rng.choice(c)
+        if s.o_alone:   # round 969 (9a.15, piece 5; 5a.13): a walk's hop: the card we send it is its answer to that card
+            s.nb_sent(n, y, x, seq)
+        s.send(m, y, JOIN_B, K_FJOIN, s.on_fjoin, (w, x, seq, ttl - 1))
 
-    def on_neighbor_fj(s, x, m, w):   # the walk's end asks the joiner (low priority); the joiner's guard decides
-        s.on_neighbor(x, m, w, 0)
+    def on_neighbor_fj(s, x, m, w, card=None):   # the walk's end asks the joiner (low priority); the joiner's guard decides
+        s.on_neighbor(x, m, w, 0, card)
 
     # ---------------------------------------------------------------- SWIM with Lifeguard (03.6)
     def t_probe(s, d, w, g):
@@ -1159,6 +1306,8 @@ class SwarmSim:
 
     def flood(s, n, ev, frm):
         d = n.d
+        if s.nmute and s.mute[d] and frm >= 0:
+            return   # round 969 (9a.15, piece 5; --mute): a mute floods (and piggybacks) only the events it made itself
         if s.hostile[d] and ev[1] != d and (ev[0] in (ALIVE, LEAVE) or s.hostile[ev[1]]):
             return   # colluders pass on only accusations of honest members (and their own events)
         size = EVENTS_B + EV_B[ev[0]]
@@ -1270,7 +1419,7 @@ class SwarmSim:
         """5a.15 (2), (2a), DIR-I64: a record of a lower incarnation than the subject's ALIVE held, from another node, is
         answered to its sender with that ALIVE when it was signed after the record's mark, once a (sender, key) a minute.
         A head answers nothing (the model's heads hold no member table) and a mute answers nothing."""
-        if frm < 0 or s.hostile[n.d]:
+        if frm < 0 or s.hostile[n.d] or (s.nmute and s.mute[n.d]):   # (round 969, --mute: a mute answers none)
             return False
         a = n.alv.get(x)
         if a is None or a[2] <= inc:
@@ -1491,6 +1640,8 @@ class SwarmSim:
         s.at(s.now + TICK_S, s.t_tick, (d, w, g))
         n.tickn += 1
         s.shuffle(n)
+        if s.o_mutes and not s.hostile[d]:   # round 969 (9a.15, piece 6; 5a.12): every 10 s, the asks for our own card
+            s.own_ask_tick(n)
         if len(n.act) < s.FAN:
             s.promote(n)
             s.fill_on(n)
@@ -1504,6 +1655,8 @@ class SwarmSim:
                 s.selfq_tick(n)
                 if n.act:
                     s.sync(w, d, s.rng.choice(n.act))
+                if s.o_alone:   # round 969 (9a.15, pieces 5 and 6): the member's own minute (5a.7's silent_s)
+                    s.quiet_tick(n)
 
     def on_ticket(s, y, d, w, t, deg=0):
         n = s.nodes[w][y]
@@ -1535,7 +1688,7 @@ class SwarmSim:
     def on_shuffle(s, m, frm, w, origin, ttl, keys):
         n = s.nodes[w][m]
         ttl -= 1
-        if ttl > 0 and len(n.act) > 1:
+        if ttl > 0 and len(n.act) > 1 and not (s.nmute and s.mute[m]):   # (round 969, --mute: a mute forwards no SHUFFLE)
             c = [y for y in n.act if y != frm and y != origin]
             if c:
                 s.send(m, s.rng.choice(c), SHUF_B + 32 * len(keys), K_SHUF, s.on_shuffle, (w, origin, ttl, keys))
@@ -1604,7 +1757,7 @@ class SwarmSim:
                 s.acct(x, y, fr * SYNC_B + 40 * len(f), K_SYNC, fr)
         rtt = 2.0 * s.owd(a, b)
         for x, nx, fy, y in ((a, na, fb, b), (b, nb, fa, a)):
-            if s.hostile[y]:
+            if s.hostile[y] or (s.nmute and s.mute[y]):   # (round 969, --mute: a mute answers no SYNC)
                 continue   # a mute neighbour answers no GRAFT
             sq = nx.seq
             lack = tuple((k, q) for k, q in fy.items() if q > sq[k])
@@ -1614,7 +1767,7 @@ class SwarmSim:
                 s.at(s.now + 2.0 * rtt, s.t_bulk, (w, x, y, s.epoch[x], lack))
         if s.A.sync_records > 0:
             for x, nx, fy, y in ((a, na, fb, b), (b, nb, fa, a)):
-                if not s.hostile[x]:   # a mute node sends none
+                if not s.hostile[x] and not (s.nmute and s.mute[x]):   # a mute node sends none
                     s.send_records(nx, y, fy, rtt)
 
     def send_records(s, nx, y, fy, rtt):
@@ -1640,13 +1793,16 @@ class SwarmSim:
             return
         n = s.nodes[w][x]
         for k, q in lack:
-            s.accept_card(n, k, q, y)
+            s.accept_card(n, k, q, y, True)   # (round 969: taken by a SYNC's digest: never news, 5a.11 (4))
 
     # ---------------------------------------------------------------- cards spread (03.7)
-    def accept_card(s, n, x, q, frm):
+    def accept_card(s, n, x, q, frm, sync=False):
         if q <= n.seq[x]:
             return False
         st = n.st[x]
+        # round 969 (9a.15, piece 4; 5a.11 (4); --joiner today): news is a card of a key new to this store (not held, not
+        # kept apart), taken from another sender and not by a SYNC's digest (sync: t_bulk's)
+        news = s.o_join and not sync and n.seq[x] <= NONE
         wt = n.want.get(x)
         if st in (DEAD, LEFT) and q <= n.rect.get(x, s.now):   # 5a.6 (d1), DIR-I48: issued at or before the record: kept
             n.seq[x] = q   # apart, its sequence marked (never usable, announced or served: fresh() reads the state)
@@ -1655,6 +1811,8 @@ class SwarmSim:
                 del n.want[x]
             return False
         n.seq[x] = q
+        if s.o_mutes:   # round 969 (9a.15, piece 6; 5a.10 (2), (3)): taken new from another sender, or brought by a SYNC
+            s.took_note(n, x, q, frm, sync)
         t_on = s.arr_pub.get((n.w, x))
         if t_on is not None and q >= t_on - 1e-9:   # D-01's clock starts at the new card's first acceptance anywhere (round
             s.published(n.w, x, q)  # 363: only a JOIN's acceptance started it, and a card that reached the heads first by its
@@ -1677,21 +1835,29 @@ class SwarmSim:
                 if e[1] >= e[2]:
                     e[3] = s.now - e[0]
                     s.spread_lat.append(e[3])
-        if not (s.hostile[n.d] and not s.hostile[x]):
-            s.announce(n, x, q, frm)
+        if not (s.hostile[n.d] and not s.hostile[x]) and not (s.nmute and s.mute[n.d]):   # (round 969, --mute: a mute
+            s.announce(n, x, q, frm, news, sync)                                          # announces no card but its own)
         if n.obs:
             s.top_touch(n, x, True)
         return True
 
-    def announce(s, n, x, q, frm):
+    def announce(s, n, x, q, frm, news=False, sync=False):
         d = n.d
+        # round 969 (9a.15, piece 5; 5a.9; --alone today): an item taken new from another sender, not by a SYNC's digest,
+        # and announced lazily to a neighbour is told to it (noted below, beside its IHAVE entry)
+        tell = s.o_alone and frm >= 0 and not sync
+        eg = s.news_to(n, x, frm) if news else ()   # round 969 (9a.15, piece 4; 5a.11 (4)): off, always empty
         for y in n.act:
             if y == frm:
                 continue
             if s.plum and y in n.eager:
                 s.send(d, y, GOSSIP_B, K_GOSSIP, s.on_gossip, (n.w, x, q))
+            elif y in eg:   # a new key's card at once, in hops of one trip, to the neighbours that relay
+                s.send(d, y, GOSSIP_B, K_GOSSIP, s.on_gossip, (n.w, x, q))
             else:
                 n.ih.setdefault(y, []).append((x, q))
+                if tell and y != x:   # (a card is not told to its own key: 5b)
+                    n.told.setdefault(y, []).append((s.now, x, q))
         if n.ih and not n.ihp:   # the batch clock: every 50 ms a node (an id waits 25 ms on average)
             n.ihp = True
             ph = (mix64(d + 77) & 0xFFFF) / 65536.0 * s.batch
@@ -1712,6 +1878,8 @@ class SwarmSim:
 
     def on_ihave(s, m, frm, w, ids):
         n = s.nodes[w][m]
+        if s.o_nb:   # round 969 (9a.15, piece 4): an IHAVE entry of an id not its sender's own is relaying (5a.7's sign)
+            s.nb_heard(n, frm, ids, True)
         for x, q in ids:
             if q <= n.seq[x]:
                 continue
@@ -1754,16 +1922,27 @@ class SwarmSim:
 
     def on_graft(s, y, x, w, k, q):
         n = s.nodes[w][y]
+        if s.o_nb:   # round 969 (9a.15, piece 5; 5a.9): a GRAFT names its id to us: the item is answered (no relaying)
+            s.nb_heard(n, x, ((k, q),), False)
         if s.plum:
             n.eager.add(x)
             n.lazy.discard(x)
         if s.hostile[y] and not s.hostile[k]:
             return   # mute
+        if s.nmute and s.mute[y] and k != y:
+            return   # round 969 (9a.15, piece 5; --mute): a mute answers nobody's GRAFT but for its own card
+        if s.o_mutes and q == OWN_Q and n.st[k] in (DEAD, LEFT):
+            return   # round 969 (9a.15, piece 6; 5a.12): the asker held DEAD or LEFT here: its card is kept apart, not given
         if n.seq[k] >= q:
             s.send(y, x, GOSSIP_B, K_GOSSIP, s.on_gossip, (w, k, n.seq[k]))
 
     def on_gossip(s, m, frm, w, k, q):
         n = s.nodes[w][m]
+        if s.o_nb:   # round 969 (9a.15, piece 4): a GOSSIP of an id not its sender's own is relaying (5a.7's sign)
+            s.nb_heard(n, frm, ((k, q),), True)
+        if s.o_mutes and k == m:   # round 969 (9a.15, piece 6; 5a.12 (3)): a card of our own key answers our ask; it is
+            s.own_answered(n, frm)   # never news to us, nor a duplicate under step B
+            return
         if not s.accept_card(n, k, q, frm) and s.plum and frm in n.eager:
             n.eager.discard(frm)
             n.lazy.add(frm)
@@ -1903,7 +2082,8 @@ class SwarmSim:
                         new = tuple((i, sq) if i == x else (i, q) for i, q in lst)
                         if new != lst:   # the same key, a newer card: its id changes in place
                             s.top_set(n, h, ob, sl, new)
-                            if push and not pushed:   # and the newer card pushed (03.8)
+                            # (round 969, --mute: a mute pushes no newer card but its own)
+                            if push and not pushed and not (s.nmute and s.mute[n.d] and x != n.d):   # and the newer card pushed (03.8)
                                 pushed = True
                                 s.send(n.d, h, GOSSIP_B, K_HGOSSIP, s.on_hgossip, (n.w, x, sq))
                     else:
@@ -1969,10 +2149,12 @@ class SwarmSim:
         n = s.nodes[w][x]
         if s.hostile[x] and not s.hostile[k]:
             return
+        if s.nmute and s.mute[x] and k != x:
+            return   # round 969 (9a.15, piece 5; --mute): a mute source gives a head no card but its own (5c.8's case)
         if n.seq[k] >= q:
             s.send(x, h, GOSSIP_B, K_HGOSSIP, s.on_hgossip, (w, k, n.seq[k]))
 
-    def on_sample(s, e, h, w, tgs):
+    def on_sample(s, e, h, w, tgs, tag=False):
         n = s.nodes[w][e]
         key = s.key
         if s.hostile[e]:   # a colluding entry names colluders only (fake-swarm)
@@ -1984,7 +2166,10 @@ class SwarmSim:
             st, sq = n.st, n.seq
             pool = [i for i in range(s.M) if 0 < st[i] < 3 and sq[i] > tf]
             ans = tuple(tuple((i, sq[i]) for i in heapq.nsmallest(2, pool, key=lambda i: key[i] ^ t)) for t in tgs)
-        s.send(e, h, SAMPLER_B + 80 * len(tgs), K_SAMPLER, s.on_sample_r, (w, ans))
+        # round 969 (9a.15, piece 9; --sample-tag): the answer carries its draw's targets (32 bytes each: a wire change
+        # in the model alone; 5c.6 (a) names it and does not take it in the program, whose fit rule stands in for it)
+        s.send(e, h, SAMPLER_B + 80 * len(tgs) + (32 * len(tgs) if tag else 0), K_SAMPLER, s.on_sample_r,
+               (w, ans) + ((tgs,) if tag else ()))
 
     # ---------------------------------------------------------------- a head (03.8)
     def t_head_start(s, h, w):
@@ -2038,13 +2223,20 @@ class SwarmSim:
             ask += [x for x in hv.src if x >= 0 and x not in ask]   # members (a head whose entries died still draws)
             rk = sorted(k for k in hv.pres if k not in ask)
             ask += s.rng.sample(rk, min(4, len(rk)))
+        if s.o_tag:   # round 969 (9a.15, piece 9; 5c.5; --sample-tag): the draw's number, whom it asked, its end
+            hv.dn += 1
+            hv.drawing.update(id=hv.dn, asked=set(ask), t_end=None)
+        tag = (True,) if s.o_tag else ()   # (the SAMPLE asks for a tagged answer; its bytes are its targets, as before)
         for e in ask:
-            s.send(hv.h, e, SAMPLE_B + 32 * 4, K_SAMPLE, s.on_sample, (hv.w, tg))
+            s.send(hv.h, e, SAMPLE_B + 32 * 4, K_SAMPLE, s.on_sample, (hv.w, tg) + tag)
         s.at(s.now + SAMPLE_WAIT_S, s.t_decide, (hv.h, hv.w))
 
-    def on_sample_r(s, h, e, w, ans):
+    def on_sample_r(s, h, e, w, ans, tgs=None):
         hv = s.hv[w][h]
         dr = hv.drawing
+        late = False
+        if s.o_tag:   # round 969 (9a.15, piece 9; DIR-I47): read only against the draw of its targets that asked this
+            dr, late = s.draw_of(hv, e, tgs)   # entry and has no answer from it; off: whatever draw is open
         if dr is None:
             return
         dr['ans'][e] = ans
@@ -2054,6 +2246,10 @@ class SwarmSim:
                     s.acct(h, e, GRAFT_B, K_HGRAFT)
                     s.acct(e, h, GOSSIP_B, K_HGOSSIP)
                     hv.held[k] = q
+                    if s.o_hide and k not in hv.since:   # round 969 (9a.15, piece 2; 5c.3): the key's first card held
+                        hv.since[k] = s.now
+        if late:   # round 969 (9a.15, piece 9; 5c.4 (2)): an ended draw's answer: its cards fetched above, then the test
+            s.late_answer(hv, dr, e, ans)
 
     def t_decide(s, h, w):
         hv = s.hv[w][h]
@@ -2061,6 +2257,9 @@ class SwarmSim:
         hv.drawing = None
         if dr is None:
             return
+        if s.o_tag:   # round 969 (9a.15, piece 9; 5c.5): the last two ended draws are kept for their late answers
+            dr['t_end'] = s.now
+            hv.dfin = (hv.dfin + [dr])[-2:]
         hv.entries = [e for e in hv.entries if e in dr['ans']]   # an entry that sent nothing in 2 s is dropped
         pool = set(k for a in dr['ans'].values() for t in a for k, _ in t)
         tg = dr['tg']
@@ -2135,9 +2334,13 @@ class SwarmSim:
                 del hv.orph[i]
         hv.lhour[(x, sl)] = hr
         s.set_list(hv, (x, sl), lst)
+        if s.o_proof:   # round 969 (9a.15, piece 7; 5c.8): what a source gives is counted from its first list on
+            hv.gv.setdefault(x, [NONE, []])
         for k, q in lst:
             if hv.held.get(k, NONE) < q:
                 s.send(h, x, GRAFT_B, K_HGRAFT, s.on_hgraft, (w, k, q))
+                if s.o_proof:   # 5c.8 (1): no card in 500 ms: the head's other sources, one after the other
+                    s.at(s.now + GIVE_NEXT_S, s.t_hfetch, (h, w, k, q, x, 0))
         if s.A.head == '038':
             s.hide_check(hv, x, sl)
 
@@ -2151,8 +2354,12 @@ class SwarmSim:
 
     def on_hgossip(s, h, x, w, k, q):
         hv = s.hv[w][h]
+        if s.o_proof:   # round 969 (9a.15, piece 7; 5c.8 (2)): a source's GOSSIP is what it gave, newer than held or not
+            s.gave(hv, x, k, q)
         if q > hv.held.get(k, NONE):
             hv.held[k] = q
+            if s.o_hide and k not in hv.since:   # round 969 (9a.15, piece 2; 5c.3): the key's first card held
+                hv.since[k] = s.now
             s.pres_update(hv, k)
             s.arr_check(hv, k)
 
@@ -2205,8 +2412,14 @@ class SwarmSim:
             if hv.src[i] >= 0:
                 s.drop_source(hv, i, True)
                 need.append(i)
+        if s.o_hide:   # round 969 (9a.15, piece 2; 5c.3): the store's prune, every 10 s, for the first-held times alone
+            s.since_prune(hv)
         if s.A.head == 'today' and (s.utc0 * 3600.0 + s.now) % 3600.0 >= 120.0:
             for i in s.hide_g5f(hv):
+                if i not in need:
+                    need.append(i)
+        if s.o_proof:   # round 969 (9a.15, piece 7; 5c.8 (2), (3)): every 10 s, beside the hiding count; through the
+            for i in s.proof_tick(hv):   # hour's first 2 minutes too (it counts answers, not lists)
                 if i not in need:
                     need.append(i)
         if need:
@@ -2226,7 +2439,9 @@ class SwarmSim:
                 if j != i and y >= 0:
                     for z in range(SALTS):
                         for k, q in hv.tops.get((y, z), ()):
-                            if tf < hv.held.get(k, NONE) and q <= t60:
+                            # round 969 (9a.15, piece 2; 5c.3; --hide-count listable): a card of the key held 60 s, not
+                            # a card issued 60 s ago (room: every card has room, 9a.5; the caps: would_enter's below)
+                            if tf < hv.held.get(k, NONE) and (hv.since.get(k, s.now) <= t60 if s.o_hide else q <= t60):
                                 cand.add(k)
             strike = False
             for sl in (i, (i + 1) % SALTS):
@@ -2243,6 +2458,8 @@ class SwarmSim:
             if hv.strikes[x] >= HIDE_MISSES:
                 if s.now >= s.t_meas:
                     s.cnt['hiding_replaced'] += 1
+                if s.o_hide:   # round 969 (9a.15, piece 2): SIM-C19
+                    s.hide_c19(x)
                 hv.strikes.pop(x, None)
                 s.drop_source(hv, i, True)
                 out.append(i)
@@ -2263,6 +2480,14 @@ class SwarmSim:
         ld = s.key[lx[-1][0]] ^ tg
         mm = hv.miss.setdefault(x, {})
         for k, q in ly:
+            if s.o_hide:   # round 969 (9a.15, piece 2; 5c.2, 5c.3; --hide-count listable): counted only when held and
+                # fresh, a card of its key held 60 s, and a TOP by the rule could list it in X's place (nearer than X's
+                # 16th within the network cap and the young cap: would_enter; room: every card has room, 9a.5)
+                if k in kx or k in mm or hv.since.get(k, s.now) > s.now - HIDE_HELD_S or \
+                        hv.held.get(k, NONE) <= s.now - TTL_S or not s.would_enter(lx, k, tg):
+                    continue
+                mm[k] = s.now
+                continue
             if k in kx or k in mm or q > s.now - HIDE_AGE_S:
                 continue
             if (s.key[k] ^ tg) < ld:
@@ -2270,6 +2495,8 @@ class SwarmSim:
         if sum(1 for t in mm.values() if s.now - t < HIDE_WINDOW_S) >= HIDE_MISSES:
             if s.now >= s.t_meas:
                 s.cnt['hiding_replaced'] += 1
+            if s.o_hide:   # round 969 (9a.15, piece 2): SIM-C19
+                s.hide_c19(x)
             i = hv.src.index(x)
             hv.miss.pop(x, None)
             s.drop_source(hv, i, True)
@@ -2289,7 +2516,11 @@ class SwarmSim:
         h, w = hv.h, hv.w
         if p:   # a new candidate: the head's measure, 3 pings by a short contact closed after them (03.8): its
             # handshake and pings are counted; it holds no session in the table (9a.5: the 16-at-once pacing is not)
-            if s.online[k]:
+            if s.o_hide and k not in hv.since:   # round 969 (9a.15, piece 2; 5c.3): back in the store after its prune
+                hv.since[k] = s.now
+            if s.o_bye:   # round 969 (9a.15, piece 3; 5a.5; --bye-measurers): the measure holds a short contact
+                s.measure(hv, k)
+            elif s.online[k]:
                 kk = (h, k) if h < k else (k, h)
                 e = s.sess.get(kk)
                 if e is None or e[0] != s.epoch[kk[0]] or e[1] != s.epoch[kk[1]]:
@@ -2578,8 +2809,12 @@ class SwarmSim:
                     s.send(d, y, EVENTS_B + EV_B[LEAVE], K_EVENTS, s.on_events, (w, (ev,)))
                 for h in n.obs:
                     s.send(d, h, UPDATE_B + EV_B[LEAVE], K_UPDATE, s.on_update, (w, ev))
+                if s.o_bye:   # round 969 (9a.15, piece 3; 5a.5, DIR-I46): and straight to the heads that measured it
+                    s.bye_measurers(n, ev)
             if t >= s.t_meas:
                 s.start_leave(w, d, goodbye)
+            if s.o_join:   # round 969 (9a.15, piece 4; 5a.11 (2)): the cache as its last writing left it (named: written
+                n.cache = s.cache_hints(n)   # at the leave itself, a crash too; the program writes it every 10 minutes)
             n.gen += 1
             for h in list(n.obs):
                 s.obs_drop(n, h)
@@ -2606,6 +2841,8 @@ class SwarmSim:
                 if d in y.act and y.d != d and s.online[y.d]:
                     s.unlink1(y, d, False)
             cache = n.pas + n.act
+            if s.o_join and n.cache is not None:   # round 969 (9a.15, piece 4; 5a.11 (2)): the cache its last leave wrote
+                cache = n.cache
             n.gen += 1
             # a returning node starts from nothing but its dial hints (9a.2): SYNC at its new links refills its store
             n.act, n.rr, n.ri, n.lhm = [], [], 0, 0
@@ -2614,6 +2851,9 @@ class SwarmSim:
             n.obs, n.topidx, n.failed, n.eager, n.lazy, n.acc_t, n.nbp = {}, {}, {}, set(), set(), {}, None
             n.tkd, n.rect, n.rec, n.alv, n.beat, n.fw = {}, {}, {}, {}, {}, {}
             n.fillp, n.nba, n.pin, n.vo, n.ans = False, {}, {}, {}, {}
+            n.meas, n.rl, n.nw = {}, {}, None   # round 969 (9a.15, pieces 3 and 4): cleared at a restart (5a.5)
+            n.lf, n.quiet, n.vs, n.told, n.heard, n.qt = None, {}, {}, {}, {}, None   # (pieces 5 and 6: a restart's)
+            n.took, n.missed, n.oa, n.oam, n.oat, n.deaf = t, [], {}, {}, {}, {}
             n.myinc += 1   # raised at every start (m2)
             n.st[d], n.inc[d] = ALIVE, n.myinc
             n.card = t
@@ -2627,7 +2867,10 @@ class SwarmSim:
                 s.arr_pub[(w, d)] = t
             s.at(t + s.rng.uniform(0, s.T), s.t_probe, (d, w, n.gen))
             s.at(t + s.rng.uniform(0, TICK_S), s.t_tick, (d, w, n.gen))
-            s.join(n, n.pas)
+            if s.o_alone:   # round 969 (9a.15, piece 5; 5a.7 (f); --alone today): a member alone JOINs three at once
+                s.lone_start(n, cache if s.o_join else n.pas)
+            else:
+                s.join(n, cache if s.o_join else n.pas)   # (round 969, piece 4: the whole cache, in 5a.11 (1)'s order)
             s.fill_on(n)   # (5a: the 2-s fill, round 363)
         s.last_issue[d] = t
         g = s.dgen[d]
@@ -2646,6 +2889,665 @@ class SwarmSim:
             for x in s.rng.sample(s.hlist, min(5, len(s.hlist))):
                 nx = s.nodes[w][x]
                 s.send(x, c, JOIN_B, K_JOIN, s.on_join, (w, nx.card, nx.myinc))
+
+    # ---------------------------------------------------------------- round 969: directory-spec 9a.15's pieces 2-4
+    def since_prune(s, hv):
+        """round 969 (directory-spec 9a.15, piece 2; 5c.3): a key's first-held time is kept while a card of the key stays in
+        the head's store. The model's heads prune no store (hv.held keeps every card), so the store's rule is applied to
+        these times alone, every 10 s: kept for a key a held list names (a replaced source's too) or a source's own, while
+        its card is fresh; a key that left and comes back starts its 60 s again (on_pres, on_hgossip, on_sample_r)."""
+        tf = s.now - TTL_S
+        for k in [k for k in hv.since if hv.held.get(k, NONE) <= tf or (k not in hv.cnt and k not in hv.src)]:
+            del hv.since[k]
+
+    def hide_c19(s, x):
+        """round 969 (directory-spec 9a.15, piece 2): SIM-C19, an honest source replaced for hiding; a model check (it must
+        stay 0) only in a run without colluders, a count beside them."""
+        if not s.hostile[x]:
+            s.cnt['hide_honest_replaced'] += 1
+            if not s.hlist:
+                s.chk['SIM-C19 an honest source replaced for hiding (no colluder)'] += 1
+
+    def sess_up(s, a, b):
+        """round 969 (directory-spec 9a.15, piece 3): is the pair's session up now? Read only (session() opens one and
+        marks its use): the same test as session()'s, and its opening ended."""
+        k = (a, b) if a < b else (b, a)
+        e = s.sess.get(k)
+        t = s.now
+        return (e is not None and e[0] == s.epoch[k[0]] and e[1] == s.epoch[k[1]] and e[2] <= t and
+                (e[4] > 0 or t - e[3] <= SHORT_IDLE_S))
+
+    def measure(s, hv, k):
+        """round 969 (directory-spec 9a.15, piece 3; 5a.5; --bye-measurers): the head's measure of a ranked key as a short
+        contact in the session table (opened at its class's cost, closed 30 s idle as any; off: bytes only, 9a.5), noted
+        by the member (its last 32 measurers, the oldest out), and made again every 9 minutes while the key is ranked."""
+        h, w = hv.h, hv.w
+        if k not in hv.pres:
+            return
+        hv.mt[k] = s.now
+        s.at(s.now + MEAS_AGAIN_S, s.t_remeasure, (h, w, k, s.now))
+        if not s.online[k]:
+            return
+        rd = s.session(h, k)   # (a new session's handshake is counted there, each way)
+        if rd is None:
+            return
+        s.acct(h, k, HPING_B * PINGS_PER_CAND, K_HPING, PINGS_PER_CAND)
+        s.acct(k, h, HPING_B * PINGS_PER_CAND, K_HPING, PINGS_PER_CAND)
+        s.cnt['measures'] += 1
+        m = s.nodes[w][k].meas
+        m.pop(h, None)
+        m[h] = rd if rd > s.now else s.now   # the measure is answered when the contact is up
+        if len(m) > MEAS_KEEP:
+            del m[next(iter(m))]
+
+    def t_remeasure(s, h, w, k, t0):
+        hv = s.hv[w][h]
+        if hv.mt.get(k) != t0:
+            return   # measured again since (it left the ranked set and came back): that measure's own timer runs
+        if k not in hv.pres:
+            del hv.mt[k]
+            return
+        s.measure(hv, k)
+
+    def bye_measurers(s, n, ev):
+        """round 969 (directory-spec 9a.15, piece 3; 5a.5, DIR-I46): our own LEAVE as an UPDATE straight to every head that
+        measured us in the last 10 minutes and is not an observer that gets it anyway, over a session that is up only: a
+        goodbye opens no session (SIM-C20 counts one that did)."""
+        d, w, t = n.d, n.w, s.now
+        for h, tm in list(n.meas.items()):
+            if h in n.obs or t - tm > MEAS_BYE_S:
+                continue
+            if not s.sess_up(d, h):
+                s.cnt['bye_no_session'] += 1
+                continue
+            o0 = s.cnt['sessions_opened']
+            s.send(d, h, UPDATE_B + EV_B[LEAVE], K_UPDATE, s.on_bye, (w, ev))
+            s.cnt['bye_direct'] += 1
+            if s.cnt['sessions_opened'] != o0:
+                s.chk['SIM-C20 a goodbye that opened a session'] += 1
+
+    def on_bye(s, h, x, w, ev):
+        """round 969 (directory-spec 9a.15, piece 3; 5a.5): a head takes a member's own LEAVE from the member itself, source
+        or not (5c: an UPDATE's events from any key; the LEAVE counts by its subject's own word, DIR-I14)."""
+        hv = s.hv[w][h]
+        if ev[0] != LEAVE or ev[1] != x:
+            return
+        if x in hv.src or x in hv.orph.values():
+            s.on_update(h, x, w, ev)
+            return
+        for key in [kk for kk, lst in hv.tops.items() if any(e[0] == x for e in lst)]:
+            s.set_list(hv, key, tuple(e for e in hv.tops[key] if e[0] != x))
+
+    def nb_heard(s, n, frm, ids, relay):
+        """round 969 (directory-spec 9a.15, piece 4): what an active neighbour named to us. relay: an IHAVE entry or a
+        GOSSIP; one of an id whose key is not its sender's own is 5a.7's sign that the neighbour relays."""
+        if frm not in n.act:
+            return
+        d = n.d
+        if relay:
+            for x, q in ids:
+                if x != frm and not (s.o_mutes and x == d):   # (piece 6; 5a.12 (5): our own key's id is no relaying)
+                    n.rl[frm] = s.now
+                    if s.o_mutes and n.oam:
+                        n.oam.pop(frm, None)   # (5a.12 (4): a relay clears its misses)
+                    break
+        if s.o_alone:   # piece 5 (5a.9): the ids it named (an IHAVE entry, a GOSSIP, a GRAFT), kept 2 minutes
+            hd = n.heard.get(frm)
+            if hd is None:
+                hd = n.heard[frm] = {}
+            t = s.now
+            for x, q in ids:
+                hd[(x, q)] = t
+            if len(hd) > NOTE_CAP:
+                n.heard[frm] = {k: v for k, v in hd.items() if t - v <= HEARD_KEEP_S}
+
+    # ---------------------------------------------------------------- round 969: directory-spec 9a.15's pieces 5 and 6
+    def is_quiet(s, n, y):   # 5a.7 (g): y was dropped as silent by n (or by the asks, 5a.12) less than 10 minutes ago
+        u = n.quiet.get(y)
+        return u is not None and u > s.now
+
+    def nb_x(s):   # 5a.10 (1): the bytes a NEIGHBOR's carried card adds (its length and the card); off: none
+        return 2 + CARD_B if s.o_mutes else 0
+
+    def nb_card(s, n):   # 5a.10 (1): the sender's card as the NEIGHBOR's last argument; off: none
+        return (n.card,) if s.o_mutes else ()
+
+    def nb_sent(s, n, y, x, q):
+        """round 969 (directory-spec 9a.15, piece 5; 5a.13, DIR-I51 restated): a card we send a neighbour inside a
+        FORWARDJOIN counts as its answer to that card, as its GRAFT would: it holds it from us (no relaying is read in it)."""
+        hd = n.heard.get(y)
+        if hd is None:
+            hd = n.heard[y] = {}
+        hd[(x, q)] = s.now
+
+    def nb_new(s, n, y):
+        """round 969 (directory-spec 9a.15, pieces 4-6): y comes into n's active view now (5a.7's added_at). SIM-C22: a
+        key n dropped as silent must not be back within its 10 minutes (DIR-I50), whatever path made the link."""
+        n.vs[y] = s.now
+        if s.o_alone and not s.hostile[n.d] and s.is_quiet(n, y):
+            s.chk['SIM-C22 a key dropped as silent back in the view within 10 minutes (DIR-I50)'] += 1
+
+    def nb_gone(s, n, y):
+        """round 969 (directory-spec 9a.15, pieces 4-6): y left n's active view: what was noted of it goes."""
+        n.rl.pop(y, None)
+        n.vs.pop(y, None)
+        n.told.pop(y, None)
+        n.heard.pop(y, None)
+        n.oa.pop(y, None)
+        n.oam.pop(y, None)
+        n.oat.pop(y, None)
+
+    def t_lone_go(s, d, w, g):
+        n = s.nodes[w][d]
+        if n.gen != g or not s.online[d] or n.act:
+            return
+        s.lone_start(n, list(n.pas))
+
+    def lone_start(s, n, contacts):
+        """round 969 (directory-spec 9a.15, piece 5; 5a.7 (f), DIR-I49; --alone today): a member alone JOINs the next three
+        of its contacts at once, in their order (5a.11 (1)'s with --joiner today). Its contacts: the cache at a start, its
+        passive view when its view empties later; each contact JOINed, asked NEIGHBOR high and sent the card once a start;
+        when they are used up, its entries (the DHT's announcers, a lookup of 2 s, three a lookup)."""
+        d = n.d
+        c = [x for x in contacts if x != d]
+        if s.o_join:
+            c = s.fan_order(d, c)
+        old = n.lf
+        n.lf = {'c': c, 'i': 0, 'g': old['g'] if old else 0, 'fan': (), 'wait': set(), 'ref': set(), 't': None,
+                'joined': old['joined'] if old else set(), 'asked': old['asked'] if old else set(),
+                'carded': old['carded'] if old else set()}
+        s.lone_fan(n)
+
+    def lone_fan(s, n):
+        lf, d, w = n.lf, n.d, n.w
+        if lf is None or n.act or not s.online[d]:
+            return
+        lf['g'] += 1
+        c, fan = lf['c'], []
+        while lf['i'] < len(c) and len(fan) < JOIN_FAN:
+            x = c[lf['i']]
+            lf['i'] += 1
+            if x in lf['joined'] or x in fan or s.is_quiet(n, x) or s.is_cutme(w, d, x):
+                continue
+            fan.append(x)
+        if not fan:   # its contacts are used up: its entries (5.1), a lookup away
+            lf['fan'], lf['wait'], lf['ref'], lf['t'] = (), set(), set(), None
+            s.at(s.now + LOOKUP_S, s.t_lone_dht, (d, w, n.gen, lf['g']))
+            return
+        s.lone_send(n, fan)
+
+    def t_lone_dht(s, d, w, gen, g):
+        n = s.nodes[w][d]
+        lf = n.lf
+        if n.gen != gen or not s.online[d] or n.act or lf is None or lf['g'] != g:
+            return
+        a = [(x, wt) for x, wt in s.announcers() if x != d and not s.is_quiet(n, x)]
+        if not a:
+            s.at(s.now + 30.0, s.t_lone_dht, (d, w, gen, g))
+            return
+        s.dht_bytes(d)
+        s.cnt['lone_lookups'] += 1
+        e = sorted(((s.rng.random() ** (1.0 / wt), x) for x, wt in a), reverse=True)   # a weighted draw, none twice
+        s.lone_send(n, [x for _, x in e[:JOIN_FAN]])
+
+    def lone_send(s, n, fan):
+        lf, d, w = n.lf, n.d, n.w
+        lf['fan'], lf['wait'], lf['ref'], lf['t'] = tuple(fan), set(), set(), s.now
+        s.cnt['lone_fans'] += 1
+        if len(fan) > JOIN_FAN:
+            s.chk['SIM-C21 a lone fan over 3 JOINs or a wait over 5 s (DIR-I49)'] += 1
+        for x in fan:
+            lf['joined'].add(x)
+            s.cnt['lone_joins'] += 1
+            s.send(d, x, JOIN_B, K_JOIN, s.on_join, (w, n.card, n.myinc))   # (a contact that is gone: nothing delivered)
+        if s.o_mutes:
+            s.lone_cards(n)
+        s.at(s.now + LONE_NB_S, s.t_lone_nb, (d, w, n.gen, lf['g']))
+        s.at(s.now + LONE_WAIT_S, s.t_lone_end, (d, w, n.gen, lf['g']))
+
+    def t_lone_nb(s, d, w, gen, g):
+        """5a.7 (f): 1 s after its JOINs, still alone: a NEIGHBOR high to each of them that can still answer (one not sent
+        our NEIGHBOR high since our start: it never answers it again)."""
+        n = s.nodes[w][d]
+        lf = n.lf
+        if n.gen != gen or not s.online[d] or n.act or lf is None or lf['g'] != g:
+            return
+        for x in lf['fan']:
+            if x in lf['asked']:
+                continue
+            lf['asked'].add(x)
+            lf['wait'].add(x)
+            s.send(d, x, NB_B + s.nb_x(), K_NB, s.on_neighbor, (w, 1) + s.nb_card(n))
+
+    def lone_wait_end(s, n):   # DIR-I49's second half, checked where the wait ends
+        lf = n.lf
+        if lf['t'] is not None and s.now - lf['t'] > LONE_WAIT_S + 1e-6:
+            s.chk['SIM-C21 a lone fan over 3 JOINs or a wait over 5 s (DIR-I49)'] += 1
+        lf['t'] = None
+
+    def lone_refused(s, n, b):
+        """5a.7 (f): its wait ends when each contact of the fan that can still answer refused (NREPLY 0): the next three
+        at once, counted once."""
+        lf = n.lf
+        if lf is None or n.act or b not in lf['wait'] or b in lf['ref']:
+            return
+        lf['ref'].add(b)
+        if len(lf['ref']) >= len(lf['wait']):
+            s.cnt['lone_refused'] += 1
+            s.lone_wait_end(n)
+            s.lone_fan(n)
+
+    def t_lone_end(s, d, w, gen, g):   # ... or after 5 s
+        n = s.nodes[w][d]
+        lf = n.lf
+        if n.gen != gen or not s.online[d] or n.act or lf is None or lf['g'] != g:
+            return
+        s.lone_wait_end(n)
+        s.lone_fan(n)
+
+    def quiet_tick(s, n):
+        """round 969 (directory-spec 9a.15, piece 5; 5a.9, DIR-I50, DIR-I51; --alone today): at the member's own minute, its
+        window (w0, t]: each active neighbour in the view from w0 - 5 s on, whose ticket says degree 2 or more, that
+        announced nothing not its own in (w0 - 5 s, t] and left unanswered 3 or more of the items told it in
+        (w0 - 5 s, t - 5 s], counted once a second, is dropped (a DISCONNECT, out of the passive view, refused 10 minutes).
+        An item is answered when the neighbour named its id to us (an IHAVE entry, a GOSSIP, a GRAFT) in the 2 minutes
+        kept. With --mutes today (piece 6; 5a.10 (3)): a card a SYNC's digest brought in (w0, t], issued 5 s or more
+        before it was taken and 5 s or more after the neighbour came and after our start, that the neighbour never named,
+        counts beside the items told, by its issue time (chosen: not against the member whose digest brought it; the
+        once-a-second count over the two lists together); and a deaf minute asks outside (5a.10 (2))."""
+        t, g = s.now, SILENT_GRACE_S
+        w0 = n.qt
+        n.qt = t
+        if w0 is None:
+            return   # its first minute's end: the window starts here
+        d = n.d
+        lo, hi = w0 - g, t - g
+        ms = n.missed if s.o_mutes else ()
+        t_on = s.on_since[d] + g
+        drop = []
+        for y in n.act:
+            vy = n.vs.get(y, t)
+            if vy > lo or n.tkd.get(y, 0) < 2 or n.rl.get(y, NONE) > lo:
+                continue   # came during the span; of degree 1; or it relayed in the minute (5a.7's clause, kept)
+            hd = n.heard.get(y, ())
+            ts = [tt for tt, x, q in n.told.get(y, ()) if lo < tt <= hi and (x, q) not in hd]
+            if ms:
+                ts += [q for tt, x, q, giver in ms if w0 < tt <= t and giver != y and x != y and q <= tt - g and
+                       q >= vy + g and q >= t_on and (x, q) not in hd]
+            ts.sort()
+            c, last = 0, NONE
+            for tt in ts:
+                if tt - last >= 1.0:
+                    c += 1
+                    last = tt
+            s.cnt['silent_judged'] += 1
+            if c >= SILENT_ITEMS:
+                drop.append(y)
+        for y in drop:
+            s.drop_quiet(n, y, 'silent_drop')
+        for y in list(n.told):   # each item is judged in exactly one minute: what was told after t - 5 s waits for the next
+            lst = [e for e in n.told[y] if e[0] > hi][-NOTE_CAP:]
+            if lst and y in n.act:
+                n.told[y] = lst
+            else:
+                del n.told[y]
+        for y in list(n.heard):
+            hd = {k: v for k, v in n.heard[y].items() if t - v <= HEARD_KEEP_S}
+            if hd and y in n.act:
+                n.heard[y] = hd
+            else:
+                del n.heard[y]
+        if s.o_mutes:
+            n.missed = []
+            if n.took <= w0:   # 5a.10 (2), DIR-I53: nothing taken new from another sender through this minute
+                s.deaf_ask(n)
+
+    def drop_quiet(s, n, y, why):
+        """5a.7 (g): a DISCONNECT, out of the passive view, refused a slot for 10 minutes (NEIGHBOR, JOIN, a walk's end,
+        NREPLY, the passive view; the relink of DIR-I45 is not in the model); the view refills by the 2 s fill."""
+        s.cnt[why] += 1
+        if not s.hostile[y] and not s.mute[y]:
+            s.cnt[why + '_honest'] += 1
+        if len(n.quiet) > 256:
+            n.quiet = {k: v for k, v in n.quiet.items() if v > s.now}
+        n.quiet[y] = s.now + QUIET_S
+        s.unlink1(n, y, True)
+        if y in n.pas:
+            n.pas.remove(y)
+
+    def took_note(s, n, x, q, frm, sync):
+        """round 969 (directory-spec 9a.15, piece 6; 5a.10 (2), (3)): a card taken new from another sender marks the minute
+        as not deaf; one a SYNC's digest brought is kept as evidence until the minute's end (when, key, issue, giver)."""
+        if not sync:
+            n.took = s.now
+        elif len(n.missed) < NOTE_CAP:
+            n.missed.append((s.now, x, q, frm))
+            s.cnt['sync_evidence'] += 1
+
+    def deaf_ask(s, n):
+        """round 969 (directory-spec 9a.15, piece 6; 5a.10 (2), 5a.11 (5), DIR-I53; --mutes today): a deaf minute sends a
+        SYNC_HASH to one member outside the active view, drawn from its passive keys, the members of its store with a
+        fresh card and its contacts together, none held DEAD or LEFT, none asked in the last 10 minutes; over a short
+        contact; the answer is a SYNC's (an asked mute, or a member that is gone, gives nothing)."""
+        if not s.o_mutes:
+            return
+        d, w, t = n.d, n.w, s.now
+        dq = n.deaf
+        if dq:
+            for k in [k for k, v in dq.items() if t - v >= DEAF_AGAIN_S]:
+                del dq[k]
+        tf = t - TTL_S
+        st, sq = n.st, n.seq
+        pool = set(n.pas)
+        pool.update(x for x in range(s.M) if 0 < st[x] < 3 and sq[x] > tf)
+        if n.lf is not None:
+            pool.update(n.lf['c'])
+        if n.cache:
+            pool.update(n.cache)
+        c = sorted(x for x in pool if x != d and x not in n.act and st[x] not in (DEAD, LEFT) and x not in dq)
+        if not c:
+            return
+        x = s.rng.choice(c)
+        dq[x] = t
+        s.cnt['deaf_asks'] += 1
+        rd = s.session(d, x)
+        if rd is not None:
+            s.at(rd, s.t_deaf_sync, (d, w, n.gen, x))
+
+    def t_deaf_sync(s, d, w, g, x):
+        n = s.nodes[w][d]
+        if n.gen == g and s.online[d]:
+            s.sync(w, d, x)
+
+    def lone_cards(s, n):
+        """round 969 (directory-spec 9a.15, piece 6; 5a.10 (4), DIR-I52; --mutes today): at each lone fan the member's card
+        also goes (a GOSSIP of its own card: one datagram) to the next contacts it did not JOIN, 8 in all with the JOINed
+        ones, each contact once a start."""
+        lf, d, w = n.lf, n.d, n.w
+        c, j, k = lf['c'], lf['i'], len(lf['fan'])
+        while j < len(c) and k < CARD_FAN:
+            x = c[j]
+            j += 1
+            if x in lf['carded'] or x in lf['joined'] or s.is_quiet(n, x):
+                continue
+            lf['carded'].add(x)
+            k += 1
+            s.cnt['lone_cards'] += 1
+            s.send(d, x, GOSSIP_B, K_GOSSIP, s.on_gossip, (w, d, n.card))
+
+    def own_ask_tick(s, n):
+        """round 969 (directory-spec 9a.15, piece 6; 5a.12, DIR-I58; --mutes today): every 10 s each active neighbour that
+        has been in the view 10 s, relayed nothing in the last 60 s, has no ask outstanding and answered none in the last
+        10 minutes is sent a GRAFT for our own card; no answer in 2.5 s: once more; none within 5 s of the first: a miss;
+        3 misses in a row drop it as a silent one. No degree is read."""
+        if not s.o_mutes:
+            return
+        d, w, t = n.d, n.w, s.now
+        for y in list(n.act):
+            if y in n.oa or n.vs.get(y, t) > t - OWN_ASK_S or n.rl.get(y, NONE) > t - 60.0 or \
+                    n.oat.get(y, NONE) > t - OWN_AGAIN_S:
+                continue
+            n.oa[y] = t
+            s.cnt['own_asks'] += 1
+            s.send(d, y, GRAFT_B, K_GRAFT, s.on_graft, (w, d, OWN_Q))
+            s.at(t + OWN_REPEAT_S, s.t_own_rep, (d, w, n.gen, y, t))
+            s.at(t + SILENT_GRACE_S, s.t_own_end, (d, w, n.gen, y, t))
+
+    def t_own_rep(s, d, w, g, y, t0):
+        n = s.nodes[w][d]
+        if n.gen != g or not s.online[d] or n.oa.get(y) != t0:
+            return
+        s.cnt['own_repeats'] += 1
+        s.send(d, y, GRAFT_B, K_GRAFT, s.on_graft, (w, d, OWN_Q))
+
+    def t_own_end(s, d, w, g, y, t0):
+        n = s.nodes[w][d]
+        if n.gen != g or not s.online[d] or n.oa.get(y) != t0:
+            return
+        del n.oa[y]
+        m = n.oam.get(y, 0) + 1
+        n.oam[y] = m
+        if m >= OWN_MISSES and y in n.act:
+            ny = s.nodes[w][y]
+            if s.loss == 0 and s.online[y] and not s.hostile[y] and not s.mute[y] and ny.seq[d] > NONE and \
+                    ny.st[d] not in (DEAD, LEFT):
+                s.chk['SIM-C24 an honest neighbour holding our card dropped by the asks, no loss (DIR-I58)'] += 1
+            s.drop_quiet(n, y, 'own_drop')
+
+    def own_answered(s, n, frm):
+        """5a.12 (3), (4): a neighbour's GOSSIP of a card of our key: the ask is answered, its misses cleared, and it is
+        not asked again for 10 minutes."""
+        if frm not in n.act:
+            return
+        n.oa.pop(frm, None)
+        n.oam.pop(frm, None)
+        n.oat[frm] = s.now
+        s.cnt['own_answers'] += 1
+
+    def news_to(s, n, x, frm):
+        """round 969 (directory-spec 9a.15, piece 4; 5a.11 (4)): the neighbours a new key's card goes to as a GOSSIP at
+        once: the 2 that relayed to us the latest within 60 s, never the card's sender nor its own key; at most 4 such
+        cards a second, a burst of 8 (the rest lazily, as every other card). A neighbour that never relays is never
+        pushed to: it is told by IHAVE."""
+        t = s.now
+        b = n.nw
+        if b is None:
+            b = n.nw = [NEWS_BURST, t]
+        else:
+            b[0] = min(NEWS_BURST, b[0] + (t - b[1]) * NEWS_RATE)
+            b[1] = t
+        if b[0] < 1.0:
+            return ()
+        rl = n.rl
+        c = [y for y in n.act if y != frm and y != x and rl.get(y, NONE) > t - NEWS_RELAY_S]
+        if not c:
+            return ()
+        c.sort(key=lambda y: -rl[y])   # the latest relayer first (a stable sort: a tie keeps the view's order)
+        b[0] -= 1.0
+        s.cnt['news_eager'] += 1
+        return tuple(c[:NEWS_EAGER])
+
+    def fan_order(s, d, contacts):
+        """round 969 (directory-spec 9a.15, piece 4; 5a.11 (1), DIR-I54): a member's contacts in the order its first
+        messages take: (a) the reachable ones (the model's open class), the first of each network, in the contacts'
+        order; (b) the other reachable ones; (c) the rest, in their order."""
+        seen, a, b, c = set(), [], [], []
+        for x in contacts:
+            if x == d:
+                continue
+            if s.cls[x] == OPEN:
+                nt = s.net[x]
+                if nt in seen:
+                    b.append(x)
+                else:
+                    seen.add(nt)
+                    a.append(x)
+            else:
+                c.append(x)
+        return a + b + c
+
+    def cache_hints(s, n):
+        """round 969 (directory-spec 9a.15, piece 4; 5a.11 (2), DIR-I56): up to 64 members of the swarm whose fresh card
+        the node holds, never itself nor a key held DEAD or LEFT, the reachable first, at most 4 a network, each class in
+        the order of BLAKE2b("DNILE-CACHE1" | our key | the key) (a fixed mix here)."""
+        d = n.d
+        tf = s.now - TTL_S
+        st, sq, key = n.st, n.seq, s.key
+        tg = mix64(key[d] * 0x9E3779B97F4A7C15 + 0xCAC4E1)
+        c = [x for x in range(s.M) if x != d and 0 < st[x] < 3 and sq[x] > tf and not (s.o_alone and s.is_quiet(n, x))]
+        c.sort(key=lambda x: mix64(key[x] ^ tg))   # (piece 5: never a key dropped as silent, 5a.11 (2))
+        out, per = [], {}
+        for reach in (True, False):
+            for x in c:
+                if (s.cls[x] == OPEN) != reach:
+                    continue
+                nt = s.net[x]
+                if per.get(nt, 0) >= CACHE_NET:
+                    continue
+                per[nt] = per.get(nt, 0) + 1
+                out.append(x)
+                if len(out) >= CACHE_N:
+                    return out
+        return out
+
+    def opts969(s):
+        """round 969: the 9a.15 options that are on in this run (an off run's JSON gains nothing)."""
+        A, o = s.A, {}
+        if s.o_hide:
+            o['hide_count'] = A.hide_count
+        if s.o_bye:
+            o['bye_measurers'] = True
+        if s.o_join:
+            o['joiner'] = A.joiner
+        if A.mute > 0:
+            o['mute'] = A.mute
+            o['mutes_drawn'] = s.nmute
+        if s.o_alone:
+            o['alone'] = A.alone
+        if s.o_mutes:
+            o['mutes'] = A.mutes
+        if s.o_proof:
+            o['source_proof'] = True
+        if s.o_tag:
+            o['sample_tag'] = True
+        return o
+
+    # ---------------------------------------------------------------- round 969: directory-spec 9a.15's pieces 7 and 9
+    def gave(s, hv, x, k, q):
+        """round 969 (directory-spec 9a.15, piece 7; 5c.8 (2)): a source's GOSSIP of a key not its own is a card it gave
+        (chosen: a liar that gives only its own card gave nothing); it answers each ask of that key at that sequence or
+        an older one."""
+        g = hv.gv.get(x)
+        if g is None:
+            return   # not a source of this head
+        if k != x:
+            g[0] = s.now
+        for a in g[1]:
+            if a[1] == k and q >= a[2]:
+                a[3] = True
+
+    def t_hfetch(s, h, w, k, q, x, j):
+        """round 969 (directory-spec 9a.15, piece 7; 5c.8 (1)): a listed card still lacked 500 ms after its lister's GRAFT
+        is GRAFTed from the head's other sources, in their slots' order, one every 500 ms (5b's announcers)."""
+        hv = s.hv[w][h]
+        if hv.held.get(k, NONE) >= q:
+            return
+        o = [y for y in hv.src if y >= 0 and y != x]
+        if j >= len(o):
+            return
+        s.cnt['give_fallback'] += 1
+        s.send(h, o[j], GRAFT_B, K_HGRAFT, s.on_hgraft, (w, k, q))
+        s.at(s.now + GIVE_NEXT_S, s.t_hfetch, (h, w, k, q, x, j + 1))
+
+    def proof_tick(s, hv):
+        """round 969 (directory-spec 9a.15, piece 7; 5c.8 (2), (3), DIR-I57; --source-proof): every 10 s, for each source
+        that answered an OBSERVE: its asks older than 65 s forgotten; 3 asks unanswered, each 5 s old, counted once a
+        second: replaced (as a hiding source is: its slot drawn again; the slots returned); else, when it gave no card
+        not its own in the last 60 s, one GRAFT for a card its TOPs list, drawn, never its own. SIM-C23: an honest source
+        (no colluder, no mute, online and still observed by this head) replaced so, in a run with no colluder and no loss."""
+        if not s.o_proof:
+            return []
+        out, t, h, w = [], s.now, hv.h, hv.w
+        for x in [x for x in hv.gv if x not in hv.src]:
+            del hv.gv[x]
+        for i, x in enumerate(hv.src):
+            if x < 0 or x not in hv.ok:
+                continue
+            g = hv.gv.setdefault(x, [NONE, []])
+            g[1] = [a for a in g[1] if t - a[0] <= GIVE_FORGET_S]
+            c, last = 0, NONE
+            for a in g[1]:
+                if not a[3] and t - a[0] >= GIVE_GRACE_S and a[0] - last >= 1.0:
+                    c += 1
+                    last = a[0]
+            if c >= GIVE_MISSES:
+                s.cnt['no_give_replaced'] += 1
+                if not s.hostile[x] and not s.mute[x] and s.online[x] and h in s.nodes[w][x].obs:
+                    s.cnt['no_give_honest'] += 1
+                    if not s.hlist and s.loss == 0:
+                        s.chk['SIM-C23 an honest source replaced as giving no card it lists (no colluder, no loss; DIR-I57)'] += 1
+                del hv.gv[x]
+                s.drop_source(hv, i, True)
+                out.append(i)
+                continue
+            if t - g[0] < GIVE_EVERY_S:
+                continue
+            ks = sorted(set((k, q) for sl in (i, (i + 1) % SALTS) for k, q in hv.tops.get((x, sl), ()) if k != x))
+            if not ks:
+                continue
+            k, q = ks[s.rng.randrange(len(ks))]
+            g[1].append([t, k, q, False])
+            s.cnt['give_asks'] += 1
+            s.send(h, x, GRAFT_B, K_HGRAFT, s.on_hgraft, (w, k, q))
+        return out
+
+    def draw_of(s, hv, e, tgs):
+        """round 969 (directory-spec 9a.15, piece 9; 5c.5, 5c.6, DIR-I47; --sample-tag): the draw an answer is read
+        against: the one whose targets it carries, if that draw asked this entry and has no answer from it: the running
+        draw, or one of the last two ended at most 30 s ago (then a late answer). None: read against nothing (a
+        duplicate, an answer to a draw no longer kept, one over 30 s late, one from an entry never asked)."""
+        run = hv.drawing
+        if run is not None and run['tg'] == tgs:
+            if e in run['asked'] and e not in run['ans']:
+                return run, False
+        else:
+            for d in hv.dfin:
+                if d['tg'] == tgs:
+                    if e in d['asked'] and e not in d['ans'] and s.now - d['t_end'] <= LATE_S:
+                        s.cnt['sample_late_read'] += 1
+                        return d, True
+                    break
+        s.cnt['sample_unowed'] += 1
+        return None, False
+
+    def late_answer(s, hv, dr, e, ans):
+        """round 969 (directory-spec 9a.15, piece 9; 5c.4 (2), 5c.5): the disagreement test of an ended draw's late answer
+        against that draw's other answers (two entries, one target, each naming 2 ids, none in common); a disagreement
+        finishes that draw again 2 s later (the cards fetched), at most once in 10 minutes a head."""
+        dis = False
+        for e2, a2 in dr['ans'].items():
+            if e2 == e:
+                continue
+            for j in range(min(len(ans), len(a2))):
+                if len(ans[j]) == 2 and len(a2[j]) == 2 and not (set(k for k, _ in ans[j]) & set(k for k, _ in a2[j])):
+                    dis = True
+        if not dis:
+            return
+        s.cnt['draw_disagree_late'] += 1
+        if s.now - hv.rpt >= REPICK_GAP_S:
+            hv.rpt = s.now
+            s.at(s.now + REPICK_WAIT_S, s.t_repick, (hv.h, hv.w, dr['id']))
+
+    def t_repick(s, h, w, did):
+        """round 969 (directory-spec 9a.15, piece 9; 5c.4 (2), DIR-I20 restated): an ended draw finished again: each of its
+        slots takes the nearest of its target over every answer of that draw, late ones included, from a network the
+        other sources do not hold; its own source is kept when it is that one, else replaced (its OBSERVE ended) and the
+        slot's candidates are the draw's again, as at its first end."""
+        hv = s.hv[w][h]
+        dr = None
+        for d in hv.dfin:
+            if d['id'] == did:
+                dr = d
+        if dr is None:
+            return   # two draws ended since: no longer kept
+        s.cnt['draw_repicks'] += 1
+        pool = set(k for a in dr['ans'].values() for t in a for k, _ in t)
+        tg = dr['tg']
+        for i in sorted(dr['slots']):
+            used = set(x for j, x in enumerate(hv.src) if j != i and x >= 0)
+            nets = set(s.net[x] for x in used)
+            c = [k for k in pool if k not in used and s.net[k] not in nets and k not in hv.refused]
+            if not c:
+                continue
+            x = min(c, key=lambda k: (s.key[k] ^ tg[i], k))
+            if x == hv.src[i]:
+                continue
+            if hv.src[i] >= 0:
+                s.drop_source(hv, i, True)
+            hv.cands[i] = (sorted(pool, key=lambda k: s.key[k] ^ tg[i]) +
+                           sorted(pool, key=lambda k: s.key[k] ^ tg[3]))
+            s.cnt['draw_repick_slots'] += 1
+            s.try_observe(hv, i)
 
     # ---------------------------------------------------------------- the samplers
     def t_warm(s):   # the measured window starts: the bytes and the online time from here
@@ -2944,6 +3846,9 @@ class SwarmSim:
                                                                   for b, e in sorted(s.share40.items()) if e[1]},
             'checks': dict(s.chk), 'rss_max_bytes': s.rss_max, 'mem_estimate_bytes': mem_estimate(A),
         }
+        o969 = s.opts969()   # round 969 (directory-spec 9a.15): named only when one is on
+        if o969:
+            res['options (round 969)'] = o969
         return res
 
 
@@ -3462,6 +4367,34 @@ def parse_args(argv=None):
       'lists kept for every salt); today, 5.1 (entries at most 2 of one network), 5c.1 (the draw also to the current sources '
       'and up to 4 ranked members), G.5 (f) (hiding per source: over 25%% of 4 or more cards the other two list, 60 s old, '
       '3 checks in a row) and 5c.4 (1) (a replaced source\'s list kept only for a salt no other source answers)')
+    a('--hide-count', choices=['card', 'listable'], default='card', help='round 969 (9a.15, piece 2): listable, 5c.2 and '
+      '5c.3: a source\'s miss counts a card only if a TOP by the rule could list it (the caps, the young rule) and the head '
+      'has held a card of its key 60 s; card: as the model counted before (a card 30 s or 60 s old)')
+    a('--bye-measurers', action='store_true', help='round 969 (9a.15, piece 3): 5a.5, a member\'s goodbye also goes as an '
+      'UPDATE to the heads that measured it in the last 10 minutes, over a session that is up (it opens none); the '
+      'measure is then a short contact in the session table, made again every 9 minutes')
+    a('--joiner', choices=['first', 'today'], default='first', help='round 969 (9a.15, piece 4): today, 5a.11 (1)-(4): a '
+      'joiner\'s contacts are the cache its last leave wrote, the reachable ones first, one a network first; a new key\'s '
+      'card goes as a GOSSIP at once to the 2 neighbours that relayed the latest; a high NEIGHBOR moves the newest '
+      'neighbour whose leaving lets the guard take it; first: the model before 969')
+    a('--mute', type=float, default=0.0, help='round 969 (9a.15, piece 5): a share of the members that take slots and '
+      'relay nothing (dir-emu\'s mute: no card but its own announced, given or pushed, no SYNC answered, no event, JOIN '
+      'or SHUFFLE forwarded); 0: none')
+    a('--alone', choices=['first', 'today'], default='first', help='round 969 (9a.15, piece 5): today, 5a.7 (f) and 5a.9: a '
+      'member alone JOINs three of its contacts at once, its NEIGHBOR high 1 s later, the next three when each refused or '
+      'after 5 s; at its own minute a neighbour that left unanswered 3 items told it (counted once a second, each 5 s '
+      'old) and relayed nothing is dropped and refused 10 minutes; first: the model before 969')
+    a('--mutes', choices=['first', 'today'], default='first', help='round 969 (9a.15, piece 6; with --alone today): today, '
+      '5a.10, 5a.11 (5) and 5a.12: every NEIGHBOR carries its sender\'s card; a deaf minute asks one member outside the '
+      'view for a SYNC; the cards a SYNC brought count against the neighbours that never named them; a lone member\'s '
+      'card to 8 contacts; a quiet neighbour asked for our own card, dropped after 3 asks unanswered; first: none of them')
+    a('--source-proof', action='store_true', help='round 969 (9a.15, piece 7): 5c.8, a listed card the head lacks is '
+      'GRAFTed from its other sources after 500 ms; every 10 s a source that gave no card in a minute is asked for one it '
+      'lists, and three asks unanswered (each 5 s old, within 65 s) replace it')
+    a('--sample-tag', action='store_true', help='round 969 (9a.15, piece 9): a SAMPLE\'s answer carries its draw\'s targets '
+      'and is read only against that draw (running, or one of the last two ended at most 30 s ago) if it asked the entry '
+      'and has no answer from it; a late answer that disagrees finishes its draw again 2 s later, once in 10 minutes; '
+      'off: an answer is read into whatever draw is open')
     a('--regraft', action='store_true', help='5b.4 (round 558): when no other announcer is left, the last one is GRAFTed a '
       'second time, once, after its 500 ms (mt-node v9.5t); off: the card given up after the first (the model before 558)')
     a('--again-s', type=float, default=0.0, help='5a.15 (2b): a record first seen this long before, sent again, is answered '
@@ -3496,6 +4429,8 @@ def parse_args(argv=None):
     a('--quiet', action='store_true')
     a('--selfcheck', action='store_true')
     A = ap.parse_args(argv)
+    if A.mutes == 'today' and A.alone != 'today':   # round 969 (9a.15: piece 6 comes after piece 5 and stands on it)
+        ap.error('--mutes today stands on --alone today (5a.9\'s judgement, 5a.7\'s lone fan)')
     if not A.members:
         A.members = 600 if A.mode == 'swarm' else 100000
     return A
@@ -3519,7 +4454,7 @@ def run(A, force=()):
 
 
 def selfcheck():
-    """SC1-SC18: the model's own checks (9a.6), each a few seconds at most."""
+    """SC1-SC26: the model's own checks (9a.6), each a few seconds at most (SC19-SC26, round 969: written, owed to a run)."""
     res = []
     def rep(name, ok, what):
         res.append(ok)
@@ -3628,6 +4563,537 @@ def selfcheck():
     ok = o1 == [a_, a_] and o2 == [a_, b_, b_, c_] and p1 == [a_] and p2 == [a_, b_]
     rep('SC18 5b.4 (the last announcer GRAFTed a second time, once; a later announcer tried first; without --regraft once)',
         ok, 'regraft: %s, %s; without: %s, %s (a=%d b=%d c=%d)' % (o1, o2, p1, p2, a_, b_, c_))
+    # ---- round 969 (directory-spec 9a.15's pieces): SC19 on, each on a model driven by hand (no event runs: what the
+    # model sends waits in its queue, read there)
+    def hand969(extra, members='12', heads='1', seed='5'):
+        zz = SwarmSim(parse_args(['--members', members, '--heads', heads, '--minutes', '1', '--warmup-s', '0', '--churn',
+                                  'none', '--quiet', '--seed', seed] + extra))
+        zz.EV = []
+        return zz
+    def sent969(zz, fn):   # the datagrams waiting for a handler, in their order: (sender, receiver, the handler's args)
+        return [(e[3][0], e[3][1], e[3][5]) for e in sorted(zz.EV, key=lambda e: (e[0], e[1]))
+                if e[2] == zz.deliver and e[3][4] == fn]
+    # SC19 (round 969; 9a.15, piece 2): 5c.2 and 5c.3. (a) --head 038: X's 16 by the rule hold two keys of one network; the
+    # salt's other source lists three more keys of that network, nearer than X's 16th: with --hide-count listable X is not
+    # struck (a TOP may not list a third), without it X is replaced; three keys X may list and leaves out replace it only
+    # once the head has held them 60 s. (b) --head today: keys held 100 s whose cards were re-issued 10 s ago, six of 16
+    # left out by X: struck at each check and replaced at the third; without the option never counted
+    def sc19a(opt):
+        zz = hand969(['--hide-count', 'listable'] if opt else [], members='40')
+        M_ = zz.M
+        for i in range(M_):
+            zz.net[i], zz.young[i] = 1000 + i, 0   # every member its own network, none young: only the test's caps act
+        h = M_
+        hv = zz.hv[0][h]
+        zz.now = 500.0
+        hr = zz.hour()
+        tg = zz.tgt(h, 1, hr)
+        od = sorted(range(M_), key=lambda i: zz.key[i] ^ tg)
+        X, O, T3 = od[-1], od[-2], od[-3]
+        hv.src, hv.ok = [X, O, T3], set((X, O, T3))
+        for k in od[:5]:
+            zz.net[k] = 7
+        for k in od:
+            hv.held[k] = 400.0
+            hv.since[k] = 400.0
+        hv.lhour[(X, 1)] = hv.lhour[(O, 1)] = hr
+        zz.set_list(hv, (X, 1), tuple((k, 400.0) for k in od[:2] + od[5:19]))
+        zz.set_list(hv, (O, 1), tuple((k, 400.0) for k in od[:1] + od[2:5] + od[5:17]))
+        zz.hide_check(hv, X, 1)
+        kept = hv.src[0] == X
+        young = caught = None
+        if kept and opt:
+            for k in od[5:8]:
+                hv.since[k] = 470.0                # three keys X may list, held 30 s: not counted yet
+            zz.set_list(hv, (X, 1), tuple((k, 400.0) for k in od[:2] + od[8:22]))
+            zz.set_list(hv, (O, 1), tuple((k, 400.0) for k in od[5:21]))
+            zz.hide_check(hv, X, 1)
+            young = hv.src[0] == X
+            for k in od[5:8]:
+                hv.since[k] = 400.0                # held 100 s: counted, three misses, replaced
+            zz.hide_check(hv, X, 1)
+            caught = hv.src[0] != X
+        return kept, young, caught, dict(zz.chk)
+    def sc19b(opt):
+        zz = hand969(['--head', 'today'] + (['--hide-count', 'listable'] if opt else []), members='40')
+        M_ = zz.M
+        for i in range(M_):
+            zz.net[i], zz.young[i] = 1000 + i, 0
+        h = M_
+        hv = zz.hv[0][h]
+        zz.now = 500.0
+        hr = zz.hour()
+        tg = zz.tgt(h, 0, hr)
+        od = sorted(range(M_), key=lambda i: zz.key[i] ^ tg)
+        X, O, T3 = od[-1], od[-2], od[-3]
+        hv.src, hv.ok = [X, O, T3], set((X, O, T3))
+        for k in od[:22]:
+            hv.held[k] = 490.0                     # every card re-issued 10 s ago ...
+            hv.since[k] = 400.0                    # ... of a key held 100 s
+        hv.lhour[(X, 0)] = hr
+        zz.set_list(hv, (X, 0), tuple((k, 490.0) for k in od[6:22]))   # X leaves out the six nearest
+        zz.set_list(hv, (O, 0), tuple((k, 490.0) for k in od[0:16]))   # (under a salt O is not checked on)
+        return [zz.hide_g5f(hv) for _ in range(3)], hv.src[0] == X
+    k1, y1, c1, ch1 = sc19a(True)
+    k0, _, _, _ = sc19a(False)
+    g1, gx1 = sc19b(True)
+    g0, gx0 = sc19b(False)
+    ok = k1 and y1 and c1 and not k0 and g1 == [[], [], [0]] and not gx1 and g0 == [[], [], []] and gx0
+    rep('SC19 5c.2, 5c.3 (--hide-count listable: a card a TOP may not list is no miss; a key held 60 s counts whatever its '
+        'card\'s age; without the option the first strikes and the second never counts)', ok,
+        'listable: kept %s, held 30 s kept %s, held 100 s replaced %s, by key %s; without: kept %s, by key %s; checks %s'
+        % (k1, y1, c1, g1, k0, g0, ch1))
+    # SC20 (round 969; 9a.15, piece 3): 5a.5 on a member measured by hand: three heads measured it (11 minutes, 100 s and
+    # 15 s before its goodbye): its LEAVE goes straight to the third alone (the first is past the 10 minutes, the second's
+    # contact closed, 30 s idle); that head, no source of which is the member, drops it from its list; a member measured
+    # by 40 heads keeps the newest 32 and sends to those; no goodbye opens a session (SIM-C20); without the option none
+    def sc20(opt):
+        zz = hand969(['--bye-measurers'] if opt else [], heads='41')
+        M_ = zz.M
+        x, y, src = 0, 1, 2
+        zz.cls[x] = zz.cls[y] = OPEN               # (a direct contact: up within a trip of its measure)
+        hs = [M_, M_ + 1, M_ + 2]
+        for h, t in zip(hs, (340.0, 900.0, 985.0)):
+            zz.now = t
+            zz.hv[0][h].pres.add(x)
+            zz.on_pres(zz.hv[0][h], x, True)
+        zz.now = 1000.0
+        hv3 = zz.hv[0][hs[2]]
+        hv3.src[0] = src
+        hv3.held[x] = hv3.held[3] = 1.0
+        zz.set_list(hv3, (src, 0), ((x, 1.0), (3, 1.0)))
+        zz.EV = []
+        zz.leave(x, True)
+        to = [b for a, b, _ in sent969(zz, zz.on_bye)]
+        for a, b, args in sent969(zz, zz.on_bye):
+            zz.on_bye(b, a, *args)
+        dropped = x not in hv3.pres and 3 in hv3.pres
+        for i in range(40):
+            zz.now = 2000.0 + 0.1 * i
+            zz.hv[0][M_ + i].pres.add(y)
+            zz.on_pres(zz.hv[0][M_ + i], y, True)
+        kept = sorted(zz.nodes[0][y].meas)
+        zz.now = 2010.0
+        zz.EV = []
+        zz.leave(y, True)
+        to2 = sorted(b for a, b, _ in sent969(zz, zz.on_bye))
+        return to, dropped, kept, to2, hs, M_, zz.chk.get('SIM-C20 a goodbye that opened a session')
+    to, dropped, kept, to2, hs, M_, c20 = sc20(True)
+    to_, _, kept_, to2_, _, _, _ = sc20(False)
+    want = list(range(M_ + 8, M_ + 40))
+    ok = to == [hs[2]] and dropped and kept == want and to2 == want and c20 == 0 and to_ == [] and to2_ == [] and kept_ == []
+    rep('SC20 5a.5 (--bye-measurers: the goodbye straight to a head that measured the member in 10 minutes and whose session '
+        'is up, the newest 32 of 40; none opened; without the option none)', ok,
+        'to %s (want %s), dropped at that head %s, measurers kept %d, sent to %d, SIM-C20 %s; without: %s, %d'
+        % (to, [hs[2]], dropped, len(kept), len(to2), c20, to_, len(to2_)))
+    # SC21 (round 969; 9a.15, piece 4): 5a.11. (1) the contacts' order: eight contacts, four reachable in three networks:
+    # the first of each network, then the fourth reachable, then the rest in their order; a joiner's JOIN goes to the
+    # first of them. (4) a new key's card goes as a GOSSIP at once to the two neighbours that relayed the latest within
+    # 60 s (not to one that relayed 70 s ago, nor to one that never did), an IHAVE entry to the others; a newer card of a
+    # held key lazily only; of twelve new keys at once eight eagerly; without the option none eagerly
+    def sc21(opt):
+        zz = hand969(['--joiner', 'today'] if opt else [], members='30')
+        nw = zz.nodes[0]
+        P = next((n for n in nw if len(n.act) >= 4), None)
+        if P is None:
+            return None
+        r1, r2, r3, n4 = P.act[0], P.act[1], P.act[2], P.act[3]
+        zz.now = 100.0
+        P.rl = {r1: 99.0, r2: 98.0, r3: 30.0}
+        new = [i for i in range(zz.M) if i != P.d and i not in P.act][:13]
+        for i in new:
+            P.seq[i], P.st[i] = NONE, UNKNOWN      # thirteen keys new to P's store
+        x = new[0]
+        zz.accept_card(P, x, 100.0, x)
+        e1 = sorted(b for a, b, args in sent969(zz, zz.on_gossip) if a == P.d and args[1] == x)
+        told = sorted(y for y in P.act if (x, 100.0) in P.ih.get(y, []))
+        zz.EV = []
+        zz.accept_card(P, x, 101.0, x)             # a newer card of a key now held: lazily only
+        e2 = [b for a, b, args in sent969(zz, zz.on_gossip) if a == P.d]
+        zz.EV = []
+        P.nw = None
+        for i in new[1:]:
+            zz.accept_card(P, i, 100.0, i)         # twelve new keys in one instant: the burst is eight
+        e3 = len(set(args[1] for a, b, args in sent969(zz, zz.on_gossip) if a == P.d))
+        return e1, told, e2, e3, sorted((r1, r2)), sorted(y for y in P.act if y not in (r1, r2))
+    def sc21o():
+        zz = hand969(['--joiner', 'today'], members='30')
+        Y = zz.nodes[0][0]
+        c = list(range(1, 9))
+        for i in c:
+            zz.cls[i] = CONE
+            zz.net[i] = 2000 + i
+        for i, nt in ((2, 51), (4, 51), (5, 52), (7, 53)):
+            zz.cls[i], zz.net[i] = OPEN, nt
+        order = zz.fan_order(Y.d, c)
+        zz.join(Y, c)
+        to = [b for a, b, _ in sent969(zz, zz.on_join) if a == Y.d]
+        return order, to
+    a1, a0, (order, to) = sc21(True), sc21(False), sc21o()
+    if a1 is None or a0 is None:
+        rep('SC21 5a.11 (--joiner today)', False, 'no member with four neighbours in the hand-driven swarm')
+    else:
+        ok = a1[0] == a1[4] and a1[1] == a1[5] and a1[2] == [] and a1[3] == 8 and a0[0] == [] and a0[3] == 0 and \
+            order == [2, 5, 7, 4, 1, 3, 6, 8] and to == [2]
+        rep('SC21 5a.11 (--joiner today: a new key\'s card eagerly to the two latest relayers, a held key\'s lazily, eight of '
+            'twelve at once; the contacts reachable first, one a network first; without the option none eagerly)', ok,
+            'eager to %s (want %s), told %s (want %s), a held key\'s eager %s, of twelve %d; without: %s, %d; order %s, JOIN '
+            'to %s' % (a1[0], a1[4], a1[1], a1[5], a1[2], a1[3], a0[0], a0[3], order, to))
+    def run969(zz, until, fns):   # by hand: the timers of fns that are due by `until`, in their order; nothing else runs
+        while True:
+            due = [e for e in zz.EV if e[0] <= until and e[2] in fns]
+            if not due:
+                break
+            e = min(due, key=lambda e: (e[0], e[1]))
+            zz.EV = [x for x in zz.EV if x is not e]
+            zz.now = max(zz.now, e[0])
+            e[2](*e[3])
+        zz.now = max(zz.now, until)
+    def alone969(zz, Y):   # Y's active view emptied by hand, both ends
+        for y in list(Y.act):
+            zz.unlink1(zz.nodes[0][y], Y.d, False)
+            zz.unlink1(Y, y, False)
+        Y.lf = None
+        zz.EV = []
+    # SC22 (round 969; 9a.15, piece 5): 5a.7 (f) on a member alone, driven by hand (as mt-node's J3): four contacts: three
+    # JOINs at once; 1 s later a NEIGHBOR high to each; two refusals keep it waiting, the third sends it on at once (the
+    # fourth alone is left); 1 s later the NEIGHBOR high to that one, whose refusal ends the wait: its contacts used up, a
+    # lookup; and a fan whose contacts say nothing moves on at 5 s. Without the option one JOIN
+    def sc22(opt):
+        zz = hand969(['--alone', 'today'] if opt else [], members='30')
+        Y = zz.nodes[0][0]
+        c = [1, 2, 3, 4]
+        for x in c:
+            zz.cls[x] = OPEN
+        alone969(zz, Y)
+        zz.now = 50.0
+        if not opt:
+            zz.join(Y, c)
+            return [b for a, b, _ in sent969(zz, zz.on_join) if a == Y.d]
+        zz.lone_start(Y, c)
+        j1 = [b for a, b, _ in sent969(zz, zz.on_join) if a == Y.d]
+        zz.EV = []
+        zz.now = 51.0
+        zz.t_lone_nb(Y.d, 0, Y.gen, Y.lf['g'])
+        nb1 = [(b, args[1]) for a, b, args in sent969(zz, zz.on_neighbor) if a == Y.d]
+        zz.EV = []
+        zz.on_nreply(Y.d, c[0], 0, 0)
+        zz.on_nreply(Y.d, c[1], 0, 0)
+        j2 = [b for a, b, _ in sent969(zz, zz.on_join) if a == Y.d]
+        zz.on_nreply(Y.d, c[2], 0, 0)
+        j3 = [b for a, b, _ in sent969(zz, zz.on_join) if a == Y.d]
+        zz.EV = []
+        zz.now = 52.0
+        zz.t_lone_nb(Y.d, 0, Y.gen, Y.lf['g'])
+        nb2 = [b for a, b, _ in sent969(zz, zz.on_neighbor) if a == Y.d]
+        zz.EV = []
+        zz.on_nreply(Y.d, c[3], 0, 0)
+        j4 = [b for a, b, _ in sent969(zz, zz.on_join) if a == Y.d]
+        look = sum(1 for e in zz.EV if e[2] == zz.t_lone_dht)
+        Y.lf = None
+        zz.EV = []
+        zz.now = 60.0
+        zz.lone_start(Y, c)
+        zz.EV = []
+        zz.now = 63.0
+        zz.t_lone_end(Y.d, 0, Y.gen, Y.lf['g'] - 1)     # (a stale wait's end: nothing)
+        j5 = [b for a, b, _ in sent969(zz, zz.on_join) if a == Y.d]
+        zz.now = 65.0
+        zz.t_lone_end(Y.d, 0, Y.gen, Y.lf['g'])
+        j6 = [b for a, b, _ in sent969(zz, zz.on_join) if a == Y.d]
+        return j1, nb1, j2, j3, nb2, j4, look, j5, j6, zz.chk.get('SIM-C21 a lone fan over 3 JOINs or a wait over 5 s (DIR-I49)')
+    v1, v0 = sc22(True), sc22(False)
+    ok = v1[0] == [1, 2, 3] and v1[1] == [(1, 1), (2, 1), (3, 1)] and v1[2] == [] and v1[3] == [4] and v1[4] == [4] and \
+        v1[5] == [] and v1[6] == 1 and v1[7] == [] and v1[8] == [4] and v1[9] == 0 and len(v0) == 1
+    rep('SC22 5a.7 (f) (--alone today: three JOINs at once, a NEIGHBOR high 1 s later, the next when each refused or after '
+        '5 s; without the option one JOIN)', ok, 'JOINs %s, NEIGHBOR high %s, after two refusals %s, after the third %s, '
+        'NEIGHBOR high %s, after its refusal %s and %d lookup, a stale end %s, at 5 s %s, SIM-C21 %s; without: %s'
+        % (v1[0], v1[1], v1[2], v1[3], v1[4], v1[5], v1[6], v1[7], v1[8], v1[9], v0))
+    # SC23 (round 969; 9a.15, piece 5): 5a.9 on a member X driven by hand (as mt-node's SI): (mute) three cards 10 s apart
+    # taken from n1 and told to the others; n2 takes each by a GRAFT, n3 announces each, n4 neither: n4 alone dropped with
+    # a DISCONNECT at the minute's end and its NEIGHBOR refused; (last) a quiet minute's one card 0.5 s before its end:
+    # nobody dropped then, nor a minute later (one item); (burst) three cards within 0.4 s unanswered by n4: counted once,
+    # kept. Without the option nobody is ever dropped
+    def sc23(opt, part):
+        zz = hand969(['--alone', 'today'] if opt else [], members='30')
+        X = next((n for n in zz.nodes[0] if len(n.act) >= 4), None)
+        if X is None:
+            return None
+        n1, n2, n3, n4 = X.act[:4]
+        rest = [y for y in X.act if y not in (n1, n3, n4)]           # n2 and any fifth neighbour: they take by a GRAFT
+        for y in X.act:
+            X.tkd[y], X.vs[y] = 3, 0.0
+        ks = [i for i in range(zz.M) if i != X.d and i not in X.act][:3]
+        zz.now = 100.0
+        zz.quiet_tick(X)
+        times = {'mute': (110.0, 120.0, 130.0), 'last': (159.5,), 'burst': (130.0, 130.2, 130.4)}[part]
+        for k, tq in zip(ks, times):
+            zz.now = tq
+            zz.on_gossip(X.d, n1, 0, k, tq)
+            if part != 'last':
+                for y in rest:
+                    zz.on_graft(X.d, y, 0, k, tq)
+                zz.on_ihave(X.d, n3, 0, ((k, tq),))
+        zz.EV = []
+        zz.now = 160.0
+        zz.quiet_tick(X)
+        a1 = sorted(X.act)
+        disc = [b for a, b, _ in sent969(zz, zz.on_disc) if a == X.d]
+        zz.EV = []
+        zz.on_neighbor(X.d, n4, 0, 1)
+        nr = [args[1] for a, b, args in sent969(zz, zz.on_nreply) if a == X.d and b == n4]
+        zz.now = 220.0
+        zz.quiet_tick(X)
+        return a1, disc, nr, sorted(X.act), n4, zz.chk.get(
+            'SIM-C22 a key dropped as silent back in the view within 10 minutes (DIR-I50)')
+    m1, m0, l1, b1 = sc23(True, 'mute'), sc23(False, 'mute'), sc23(True, 'last'), sc23(True, 'burst')
+    if None in (m1, m0, l1, b1):
+        rep('SC23 5a.9 (--alone today)', False, 'no member with four neighbours in the hand-driven swarm')
+    else:
+        n4 = m1[4]
+        ok = n4 not in m1[0] and len(m1[0]) == len(m0[0]) - 1 and m1[1] == [n4] and m1[2] == [0] and m1[5] == 0 and \
+            n4 in m0[0] and m0[1] == [] and l1[4] in l1[0] and l1[1] == [] and l1[4] in l1[3] and b1[4] in b1[3] and \
+            b1[1] == []
+        rep('SC23 5a.9 (--alone today: a neighbour that left three items told it unanswered in three seconds is dropped and '
+            'refused; one that took them by a GRAFT or announced them is kept; a last-second item and a burst drop nobody; '
+            'without the option nobody)', ok, 'the silent one out %s with DISCONNECT %s, its NEIGHBOR answered %s, SIM-C22 '
+            '%s; without: in %s; a last-second item: DISCONNECT %s; a burst: DISCONNECT %s'
+            % (n4 not in m1[0], m1[1], m1[2], m1[5], n4 in m0[0], l1[1], b1[1]))
+    # SC24 (round 969; 9a.15, piece 6): --mutes today on members driven by hand. (own, as mt-node's OA) a quiet swarm: n1
+    # answers each ask for X's card, n2 never, n3 relays every 10 s: n2 is asked at 10, 20 and 30 s, each ask twice, and
+    # dropped at 35 s; n1 asked once; n3 never. (deaf) a minute that took nothing asks one member outside the view, a
+    # minute that took a card none, the next deaf minute another member. (sync) three cards a digest brought, issued in
+    # three seconds: the neighbour that never named them dropped, the one that named one kept. (lone) a member alone with
+    # six contacts JOINs three and sends its card once to the three others, each NEIGHBOR carrying its card
+    def sc24own(opt):
+        zz = hand969(['--alone', 'today'] + (['--mutes', 'today'] if opt else []), members='30')
+        X = next((n for n in zz.nodes[0] if len(n.act) >= 3), None)
+        if X is None:
+            return None
+        n1, n2, n3 = X.act[:3]
+        zz.mute[n2], zz.nmute = 1, 1               # (its truth for the counts: it gives no card but its own)
+        for y in X.act:
+            X.vs[y] = 0.0
+        asked, out_at = [], None
+        for t in (10.0, 20.0, 30.0, 40.0, 50.0, 60.0):
+            zz.now = t
+            if n3 in X.act:
+                X.rl[n3] = t
+            zz.EV = [e for e in zz.EV if e[2] != zz.deliver]
+            zz.own_ask_tick(X)
+            to = [b for a, b, args in sent969(zz, zz.on_graft) if a == X.d and args[1] == X.d and args[2] == OWN_Q]
+            asked.append(sorted(to))
+            for y in to:
+                if y != n2:
+                    zz.on_gossip(X.d, y, 0, X.d, X.card)
+            run969(zz, t + 9.9, (zz.t_own_rep, zz.t_own_end))
+            if out_at is None and n2 not in X.act:
+                out_at = t
+        reps = zz.cnt.get('own_repeats')
+        return asked, out_at, n1, n2, n3, reps, sorted(X.act), zz.chk.get(
+            'SIM-C24 an honest neighbour holding our card dropped by the asks, no loss (DIR-I58)')
+    def sc24deaf():
+        zz = hand969(['--alone', 'today', '--mutes', 'today'], members='30')
+        X = next((n for n in zz.nodes[0] if len(n.act) >= 2), None)
+        k = next(i for i in range(zz.M) if i != X.d and i not in X.act)
+        zz.now = 100.0
+        zz.quiet_tick(X)
+        zz.now = 160.0
+        zz.quiet_tick(X)
+        d1 = list(X.deaf)
+        zz.now = 170.0
+        zz.on_gossip(X.d, X.act[0], 0, k, 170.0)
+        zz.now = 220.0
+        zz.quiet_tick(X)
+        d2 = list(X.deaf)
+        zz.now = 280.0
+        zz.quiet_tick(X)
+        d3 = list(X.deaf)
+        return d1, d2, d3, [x for x in d3 if x in X.act or x == X.d]
+    def sc24sync(opt):
+        zz = hand969(['--alone', 'today'] + (['--mutes', 'today'] if opt else []), members='30')
+        X = next((n for n in zz.nodes[0] if len(n.act) >= 3), None)
+        if X is None:
+            return None
+        n1, n2, n3 = X.act[:3]
+        for y in X.act:
+            X.tkd[y], X.vs[y] = 3, 0.0
+        out = [i for i in range(zz.M) if i != X.d and i not in X.act]
+        giver, ks = out[0], out[1:4]
+        zz.now = 280.0
+        zz.quiet_tick(X)
+        zz.now = 295.0
+        ids = tuple((k, 285.0 + j) for j, k in enumerate(ks))
+        for k, q in ids:
+            zz.accept_card(X, k, q, giver, True)       # brought by a SYNC's digest, 8-10 s after their issue
+        for y in X.act:
+            if y == n2:
+                continue                               # n2 never names them
+            if y == n3:
+                zz.on_graft(X.d, y, 0, ids[0][0], ids[0][1])   # n3 names one
+            else:
+                for k, q in ids:
+                    zz.on_graft(X.d, y, 0, k, q)
+        zz.EV = []
+        zz.now = 340.0
+        zz.quiet_tick(X)
+        return n2 not in X.act, n3 in X.act, n1 in X.act, [b for a, b, _ in sent969(zz, zz.on_disc) if a == X.d], n2
+    def sc24lone(opt):
+        zz = hand969(['--alone', 'today'] + (['--mutes', 'today'] if opt else []), members='30')
+        Y = zz.nodes[0][0]
+        c = [1, 2, 3, 4, 5, 6]
+        for x in c:
+            zz.cls[x] = OPEN
+        alone969(zz, Y)
+        zz.now = 50.0
+        zz.lone_start(Y, c)
+        js = [b for a, b, _ in sent969(zz, zz.on_join) if a == Y.d]
+        cs = [b for a, b, args in sent969(zz, zz.on_gossip) if a == Y.d and args[1] == Y.d]
+        zz.EV = []
+        zz.now = 51.0
+        zz.t_lone_nb(Y.d, 0, Y.gen, Y.lf['g'])
+        nb = [len(args) for a, b, args in sent969(zz, zz.on_neighbor) if a == Y.d]
+        return js, cs, nb
+    o1, o0, dd, y1, y0, e1, e0 = sc24own(True), sc24own(False), sc24deaf(), sc24sync(True), sc24sync(False), \
+        sc24lone(True), sc24lone(False)
+    if None in (o1, o0, y1, y0):
+        rep('SC24 5a.10, 5a.11 (5), 5a.12 (--mutes today)', False, 'no member with three neighbours in the hand-driven swarm')
+    else:
+        asked, out_at, n1, n2, n3 = o1[0], o1[1], o1[2], o1[3], o1[4]
+        ok = out_at == 30.0 and all(n2 in a for a in asked[:3]) and sum(1 for a in asked if n1 in a) == 1 and \
+            not any(n3 in a for a in asked) and o1[5] == 3 and n1 in o1[6] and n3 in o1[6] and o1[7] == 0 and \
+            all(a == [] for a in o0[0]) and o0[1] is None and \
+            len(dd[0]) == 1 and dd[1] == dd[0] and len(dd[2]) == 2 and dd[3] == [] and \
+            y1[0] and y1[1] and y1[2] and y1[3] == [y1[4]] and not y0[0] and \
+            e1[0] == [1, 2, 3] and e1[1] == [4, 5, 6] and e1[2] == [3, 3, 3] and e0[1] == [] and e0[2] == [2, 2, 2]
+        rep('SC24 5a.10, 5a.11 (5), 5a.12 (--mutes today: a neighbour that answers no ask for our own card dropped after '
+            'three, each sent twice; a deaf minute asks outside, never the same member in 10 minutes; a SYNC\'s cards as '
+            'evidence; a lone member\'s card to its other contacts; every NEIGHBOR with its card; without the option none)',
+            ok, 'asked %s, the mute out in the tick of %s s, repeats %s, SIM-C24 %s; without: %s; deaf asks %s, %s, %s; '
+            'evidence: dropped %s, the one that named one kept %s (without: dropped %s); lone JOINs %s, cards %s, '
+            'NEIGHBOR args %s (without: cards %s, args %s)'
+            % (asked, out_at, o1[5], o1[7], o0[0], dd[0], dd[1], dd[2], y1[0], y1[1], y0[0], e1[0], e1[1], e1[2], e0[1],
+               e0[2]))
+    def pump969(zz, fns, lose=None):   # by hand: the waiting datagrams of the handlers fns delivered, and what they send
+        while True:
+            due = [e for e in zz.EV if e[2] == zz.deliver and e[3][4] in fns]
+            if not due:
+                break
+            e = min(due, key=lambda e: (e[0], e[1]))
+            zz.EV = [x for x in zz.EV if x is not e]
+            a, b, fn, args = e[3][0], e[3][1], e[3][4], e[3][5]
+            if lose is not None and lose(a, b, fn):
+                continue
+            fn(b, a, *args)
+    # SC25 (round 969; 9a.15, piece 7): 5c.8 on a head driven by hand (as mt-node's SG): sources s1, s2, s3, s2 a mute. A
+    # card s2 lists and the head lacks is GRAFTed from s2 (nothing), 0.5 s later from s1, which gives it. Over 60 s of
+    # ticks s3 is asked twice (its first answer lost, its second given), s2 three times: replaced at the fourth tick, s1
+    # and s3 kept; SIM-C23 0. Without the option the card is never fetched and nobody is asked or replaced
+    def sc25(opt):
+        zz = hand969(['--head', 'today'] + (['--source-proof'] if opt else []), members='40')
+        h = zz.M
+        hv = zz.hv[0][h]
+        s1, s2, s3 = 0, 1, 2
+        for x in (s1, s2, s3):
+            zz.cls[x] = OPEN
+        zz.mute[s2], zz.nmute = 1, 1
+        keys, kl = list(range(3, 12)), 12
+        zz.now = 100.0
+        for x in (s1, s2, s3):
+            nd = zz.nodes[0][x]
+            for k in keys + [kl]:
+                nd.seq[k], nd.st[k] = 50.0, ALIVE
+        for k in keys:
+            hv.held[k] = 50.0
+        hv.held.pop(kl, None)
+        hv.src, hv.ok = [s1, s2, s3], set((s1, s2, s3))
+        for x in (s1, s2, s3):
+            hv.last[x] = zz.now
+        hr = zz.hour()
+        zz.EV = []
+        lst = tuple((k, 50.0) for k in keys)
+        zz.on_top(h, s1, 0, 0, lst, hr)
+        zz.on_top(h, s3, 0, 2, lst, hr)
+        zz.on_top(h, s2, 0, 1, lst + ((kl, 50.0),), hr)
+        pump969(zz, (zz.on_hgraft, zz.on_hgossip))
+        first = kl in hv.held
+        run969(zz, 100.6, (zz.t_hfetch,))
+        pump969(zz, (zz.on_hgraft, zz.on_hgossip))
+        got = hv.held.get(kl) == 50.0
+        outs = []
+        for t in (110.0, 120.0, 130.0, 140.0, 150.0, 160.0):
+            zz.now = t
+            zz.EV = [e for e in zz.EV if e[2] != zz.deliver]
+            outs.append(zz.proof_tick(hv))
+            pump969(zz, (zz.on_hgraft, zz.on_hgossip),
+                    lose=lambda a, b, fn: t == 110.0 and a == s3 and fn == zz.on_hgossip)
+        return first, got, outs, list(hv.src), zz.cnt.get('give_asks'), zz.cnt.get('no_give_replaced'), zz.chk.get(
+            'SIM-C23 an honest source replaced as giving no card it lists (no colluder, no loss; DIR-I57)')
+    p1, p0 = sc25(True), sc25(False)
+    ok = not p1[0] and p1[1] and p1[2] == [[], [], [], [1], [], []] and p1[3] == [0, -1, 2] and p1[4] == 5 and \
+        p1[5] == 1 and p1[6] == 0 and not p0[1] and p0[2] == [[]] * 6 and p0[3] == [0, 1, 2]
+    rep('SC25 5c.8 (--source-proof: a listed card the lister does not give fetched from another source 0.5 s later; a mute '
+        'source replaced after three asks unanswered, a source whose one answer was lost kept; without the option neither)',
+        ok, 'given by the lister %s, by another source %s, replaced at each tick %s, sources %s, asks %s, replaced %s, '
+        'SIM-C23 %s; without: fetched %s, sources %s' % (p1[0], p1[1], p1[2], p1[3], p1[4], p1[5], p1[6], p0[1], p0[3]))
+    # SC26 (round 969; 9a.15, piece 9): DIR-I47 on a head driven by hand (as mt-node's L2): a full draw ends unanswered; a
+    # slot's draw runs; the first entry's answer to the FIRST draw comes now: with --sample-tag it is read against the
+    # first draw and not the running one (without the option it is read into the running draw); a second entry's late
+    # answer to the first draw names other ids: a disagreement, and 2 s later slot 0 takes the nearest of the first
+    # draw's first target over both answers; an answer 38 s after that draw's end is read against nothing
+    def sc26(opt):
+        zz = hand969(['--head', 'today'] + (['--sample-tag'] if opt else []), members='40')
+        M_ = zz.M
+        for i in range(M_):
+            zz.net[i], zz.cls[i] = 1000 + i, OPEN
+        h = M_
+        hv = zz.hv[0][h]
+        e1, e2 = 0, 1
+        hv.entries, hv.src, hv.ok, hv.drawing = [e1, e2], [-1, -1, -1], set(), None
+        zz.now = 100.0
+        zz.start_draw(hv, [0, 1, 2])
+        tg1 = hv.drawing['tg']
+        zz.EV = []
+        zz.now = 102.0
+        zz.t_decide(h, 0)                          # nobody answered in its 2 s
+        zz.now = 105.0
+        zz.start_draw(hv, [0])                     # a slot's draw, running
+        zz.EV = []
+        if opt:
+            zz.on_sample(e1, h, 0, tg1, True)
+        else:
+            zz.on_sample(e1, h, 0, tg1)
+        sr = sent969(zz, zz.on_sample_r)
+        zz.EV = []
+        if not sr:                                 # (the entry's answer was not sent: the check fails, it does not stop)
+            return (None,) * 7
+        zz.on_sample_r(sr[0][1], sr[0][0], *sr[0][2])
+        in2 = e1 in hv.drawing['ans']
+        if not opt:
+            return (in2,)
+        d1 = hv.dfin[-1]
+        in1 = e1 in d1['ans']
+        ids1 = set(k for t in sr[0][2][1] for k, _ in t)
+        oth = [i for i in range(M_) if i not in ids1 and i not in (e1, e2)][:8]
+        ans2 = tuple(tuple((k, 1.0) for k in oth[2 * j:2 * j + 2]) for j in range(4))
+        zz.on_sample_r(h, e2, 0, ans2, tg1)
+        rp = sum(1 for e in zz.EV if e[2] == zz.t_repick)
+        want = min(ids1 | set(oth), key=lambda k: (zz.key[k] ^ tg1[0], k))
+        run969(zz, 107.1, (zz.t_repick,))
+        src0 = hv.src[0]
+        zz.now = 140.0
+        e3 = next((x for x in sorted(d1['asked']) if x not in d1['ans']), None)
+        n0 = zz.cnt['sample_unowed']
+        if e3 is not None:
+            zz.on_sample_r(h, e3, 0, ans2, tg1)
+        return in2, in1, rp, src0, want, e3 is None or (e3 not in d1['ans'] and zz.cnt['sample_unowed'] == n0 + 1), \
+            zz.cnt['draw_disagree_late']
+    t1, t0 = sc26(True), sc26(False)
+    ok = not t1[0] and t1[1] and t1[2] == 1 and t1[3] == t1[4] and t1[5] and t1[6] == 1 and t0[0]
+    rep('SC26 DIR-I47 (--sample-tag: an answer of draw 1 delivered during draw 2 is read against draw 1, not draw 2; a late '
+        'disagreement finishes draw 1 again; an answer over 30 s late is not read; without the option it is read in draw 2)',
+        ok, 'read in draw 2 %s, in draw 1 %s, re-picks scheduled %s, slot 0 took %s (want %s), a 38 s late answer unread '
+        '%s, disagreements %s; without: read in draw 2 %s' % (t1[0], t1[1], t1[2], t1[3], t1[4], t1[5], t1[6], t0[0]))
     # SC9 (round 363): 5a.14 and 5a.15 (2a) on nodes driven by hand, as mt-node's selftests OL and BR read them
     z = SwarmSim(parse_args(['--members', '12', '--heads', '1', '--minutes', '1', '--warmup-s', '0', '--churn', 'none',
                              '--quiet', '--seed', '5']))

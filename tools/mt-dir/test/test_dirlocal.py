@@ -27,6 +27,9 @@
 #   L9 (round 813, directory-spec 3a.4's housekeeping, DIR-I102; mt-node v9.8d) a head whose D\evidence holds the TWICE files of
 #      a key whose mark is kept, of one whose mark is 91 days old, of one with no weights line, and notes.txt: 1.5 s after the
 #      start the two go, the two others stay, DIRID twice_out=2 twice_failed=0
+#   L11 (round 969, directory-spec 10.16, AGE-I1; mt-node v9.8w; WRITTEN, NOT RUN) a head whose D\weights is of yesterday (a key
+#      of three days, a key of one): within 75 s D\ages is there: `DNAG1 TODAY`, the first key `FIRST YESTERDAY 3`, the second
+#      `YESTERDAY YESTERDAY 1`, rising by key, no other line
 #   L10 (round 815, directory-spec 3a.4's marks' cap, DIR-I103; mt-node v9.8f) a head whose D\weights holds 1,002 kept TWICE marks
 #      of 1,002 keys and whose D\evidence holds the files of the three oldest keys and of the newest: 1.5 s after the start DIRID
 #      twice_capped=2 twice_out=2, the two oldest keys' files gone, the two others left; without twice_capped= a NOTE line
@@ -315,6 +318,16 @@ try:
     det10 = '(left %d files: %s; %s)' % (len(left10), [n[-12:] for n in left10], got10)
     if 'twice_capped=' in l10: check('L10 a weights file of 1,002 kept TWICE marks: the newest 1,000 kept, the two oldest cleared and their files taken away at the first sweep (3a.4, DIR-I103)', ok10, det10)
     else: print('NOTE L10 written down on a binary without twice_capped= (before v9.8f): %s' % det10, flush=True)
+    # ---- L11 (round 969, 10.16, AGE-I1): the ages' file beside the weights. WRITTEN, NOT RUN
+    new11 = "round 969's pieces M969 ok" in st
+    D11 = os.path.join(OUT, 'L11-hdir'); os.makedirs(D11); now11 = int(time.time()); day11 = now11 // 86400; A11 = os.path.join(D11, 'ages')
+    open(os.path.join(D11, 'weights'), 'w', newline='\n').write('DNWT1 %d\n%s %d %015x 0 0 0\n%s %d %015x 0 0 0\n' % (day11 - 1, 'ab' * 32, (day11 - 3) * 86400 + 60, 7, 'cd' * 32, (day11 - 1) * 86400 + 60, 1))
+    p11, _, _ = head('L11', KH, hcard); t11 = wait_file(A11, 75); time.sleep(0.5)
+    got11 = open(A11, encoding='ascii', errors='replace').read().split('\n') if t11 is not None else []; stop(p11, P['h_ctl'])
+    want11 = ['DNAG1 %d' % day11, '%s %d %d 3' % ('ab' * 32, day11 - 3, day11 - 1), '%s %d %d 1' % ('cd' * 32, day11 - 1, day11 - 1), '']
+    det11 = '(after %s s; %s; wanted %s)' % (t11, [x[:6] + '..' + x[64:] if len(x) > 64 else x for x in got11], [x[:6] + '..' + x[64:] if len(x) > 64 else x for x in want11])
+    if new11: check('L11 D\\ages beside D\\weights within 75 s: its day, each key\'s first and last day seen and its days of the last 60 (10.16, AGE-I1)', t11 is not None and got11 == want11, det11)
+    else: print('NOTE L11 written down on a binary before v9.8w: %s' % det11, flush=True)
 finally:
     for p in procs:
         try: p.kill()

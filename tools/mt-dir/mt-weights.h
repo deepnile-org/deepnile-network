@@ -96,6 +96,21 @@ public:
         }
         dirty = false; return s;
     }
+    // round 969 (directory-spec 10.16, AGE-I1, AGE-I2; open item G.20 (a)): a key's age for the block layer, from this
+    // node's own record alone. "DNAG1 DAY" then one line a key seen in the last 60 days: KEYHEX FIRSTDAY LASTDAY DAYS
+    // (UTC day numbers, unix seconds / 86400; DAYS: the days seen of the last 60). Nothing is changed here (const: the
+    // masks are read as of `unix_s` without being moved); a key with no day left in the mask has no line
+    std::string ages_text(double unix_s) const {
+        const uint32_t today = (uint32_t) (unix_s / 86400), anchor = today > day ? today : day, sh = anchor - day;
+        char b[120]; snprintf(b, sizeof b, "DNAG1 %u\n", (unsigned) anchor); std::string s = b;
+        for (auto & kv : by) {
+            const uint64_t m = sh >= (uint32_t) DAYS ? 0 : (kv.second.days60 << sh) & MASK60; if (!m) continue;
+            uint32_t low = 0; while (!((m >> low) & 1)) low++;
+            const uint32_t last = anchor - low; uint32_t first = (uint32_t) (kv.second.first_seen / 86400); if (first == 0 || first > last) first = last;   // (a first second after the last day seen: a clock that moved; never a first day after the last)
+            snprintf(b, sizeof b, " %u %u %d\n", (unsigned) first, (unsigned) last, bits(m)); s += hex(kv.first) + b;
+        }
+        return s;
+    }
     // "" or why; a line that does not parse is skipped (counted in `skipped`), the rest kept
     std::string load_text(const std::string & s, double unix_s) {
         by.clear(); skipped = 0; day = 0; size_t o = 0; bool head = false;
@@ -191,4 +206,18 @@ inline bool selftest(std::string & why) {
     return true;
 }
 
+// round 969 (directory-spec 10.16): the ages' text on a record made by hand
+inline bool ages_selftest(std::string & why) {
+    auto bad = [&](const char * w) { why = w; return false; };
+    const uint64_t u0 = 20000ull * 86400 + 100; Weights W; const std::string a(32, 'a'), b(32, 'b'), c(32, 'c');
+    W.see(a, u0); W.see(a, u0 + 86400); W.see(a, u0 + 3 * 86400); W.see(b, u0 + 3 * 86400);
+    const std::string t0 = W.ages_text((double) (u0 + 3 * 86400));
+    if (t0 != "DNAG1 20003\n" + hex(a) + " 20000 20003 3\n" + hex(b) + " 20003 20003 1\n") return bad("a key of three days and one of one day are not said so");
+    const bool dirty0 = W.dirty; const uint32_t day0 = W.day; const std::string t5 = W.ages_text((double) (u0 + 8 * 86400));   // five days later, nothing seen since: the last day stays, the text's day moves, the record is not touched
+    if (t5 != "DNAG1 20008\n" + hex(a) + " 20000 20003 3\n" + hex(b) + " 20003 20003 1\n" || W.day != day0 || W.dirty != dirty0) return bad("read five days later: a line moved, or the record was changed by the reading");
+    if (W.ages_text((double) (u0 + 70 * 86400)) != "DNAG1 20070\n") return bad("a key not seen for 60 days still has a line");
+    (void) W.twice_set(c, (double) u0 + 3 * 86400); if (W.ages_text((double) (u0 + 3 * 86400)) != t0) return bad("a key known by a TWICE alone, never seen, has a line");
+    Weights E; if (E.ages_text((double) u0) != "DNAG1 20000\n") return bad("an empty record gives more than its first line");
+    return true;
+}
 }  // namespace mtw

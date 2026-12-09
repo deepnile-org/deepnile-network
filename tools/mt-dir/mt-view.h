@@ -1092,4 +1092,7 @@ inline bool kept_rank_selftest(std::string & why) {
     return true;
 }
 
+// round 969 (directory-spec 13.8, DQ-I3): the quiet mode serves no observer: every OBSERVE is refused by 5c.12's own
+// path (the pool full at 0, the longest hint), so a head draws another source; a head's own asking is unchanged
+inline void quiet_conf(ViewConf & c) { c.obs_cap = 0; }
 }  // namespace view

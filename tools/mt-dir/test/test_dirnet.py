@@ -160,6 +160,7 @@ class Node:
         s.env = {'MTL_NATBOX': '127.0.0.1:%d' % (NB + home), 'MTL_TEST_NET4_BITS': '32', 'MTL_TEST_LOOPBACK_CARDS': '1', 'MTD_TEST_NOT_YOUNG': '1'}   # (v9.5g: eight new keys are all young: views of 2 without it)
         s.env.update(env or {})   # (round 438)
         if 'N3s' in ONLY: s.env['MTL_TEST'] = '1'   # (round 965: N3s asks the node's test word `dir test-suspend`)
+        if 'N3q' in ONLY and tag == 'n' and i == 6: s.args += ['--dir-quiet']   # (round 969, N3q: node 6 of N1-N3's frame is the quiet one)
         s.log = os.path.join(OUT, '%s%d.out' % (tag, i)); s.t0 = time.time(); s.p = start(s.args, s.log, s.env); BY_CTL[s.ctl] = s
     def held(s): return set(f[:-5] for f in os.listdir(s.cards) if f.endswith('.card'))
     def gone(s, base):   # (round 349, the header's (2)) KEY-0-9's two renames: (.card renamed .card.gone, .route renamed .route.gone)
@@ -549,7 +550,7 @@ def one_run(run):
     start([sys.executable, os.path.join(LINK, 'stun_fake.py'), str(STUNP), '127.0.0.2'], os.path.join(OUT, 'stun2.out'))
     want = lambda c: not ONLY or c in ONLY
     homes = []; nodes = []; way_ok, way_why = True, ''; relay = None
-    if want('N1') or want('N2') or want('N3') or 'N3s' in ONLY:   # (round 345: N1-N3's frame only when one of them runs)
+    if want('N1') or want('N2') or want('N3') or 'N3s' in ONLY or 'N3q' in ONLY:   # (round 345: N1-N3's frame only when one of them runs)
         for k, (kind, sw) in enumerate(KINDS.items()):
             for j in range(2):
                 h = 201 + 2 * k + j; homes.append(h)
@@ -567,9 +568,9 @@ def one_run(run):
             for n in nodes: n.want()
     keys = lambda ns: set('%s-0-9' % n.dev for n in ns)
     try:
-        if (want('N1') or want('N2') or want('N3') or 'N3s' in ONLY) and not way_ok:
+        if (want('N1') or want('N2') or want('N3') or 'N3s' in ONLY or 'N3q' in ONLY) and not way_ok:
             check('N1-N3 setup: the relay announced <= 40 s, the eight run, publish a card with its address and its relays (fields 11, 17) <= 60 s, nodes 1-7 take an invitation of the nodes before them (4 at most) and all start again on that dir.cache', False, way_why)
-        if (want('N1') or want('N2') or want('N3') or 'N3s' in ONLY) and way_ok:
+        if (want('N1') or want('N2') or want('N3') or 'N3s' in ONLY or 'N3q' in ONLY) and way_ok:
             t2 = min(n.t0 for n in nodes); way11 = {}; t = wait(lambda: (n1b_note(nodes, way11), n1_done(nodes))[1], 20)   # (round 349, the header's (1)) both files, a file not there yet "not yet"; (round 351) N1b's note read beside it
             st = n1_state(nodes); nrel = sum(1 for mc, mr, bad, forms in st.values() for f in forms.values() if f == 'relay'); n1_dump(nodes, 'N1 at its verdict')
             check('N1 eight nodes behind four kinds of router: every --dir-cards holds the seven others (.card and .route) <= 20 s', t is not None,
@@ -611,6 +612,20 @@ def one_run(run):
             v = nodes[6]; others = nodes[:6]; b, had = gone_had(v, others); ctl(v.ctl, 'quit')
             t = wait(lambda: all(all(n.gone(b)) for n in others), 2)
             check('N3 a goodbye by quit: .gone at every other node <= 2 s', t is not None, '(after %s s%s)' % (t, '' if t is not None else '; ' + gone_why(b, had, others)))
+        if 'N3q' in ONLY and way_ok:   # round 969 (mt-node v9.8w; directory-spec 13.8, DQ-I1, DQ-I3). WRITTEN, NOT RUN; by --only N3q (with or without N1-N3)
+            # Node 6 runs with --dir-quiet: it says so, its active view is 2 at the most, and it is found as any member: within
+            # 120 s every other node holds its card and its route, and it holds the seven others'. What this does NOT judge: the
+            # bytes it saves (the model's SS5) and the time to DEAD of a quiet member that crashes (dir-emu).
+            q = nodes[6]; others = [n for n in nodes if n is not q]; b = '%s-0-9' % q.dev
+            dq = lambda n: next((l for c in ('dir status', 'status') for l in ctl(n.ctl, c).splitlines() if l.startswith('DIR own=')), '')
+            qw = lambda l: (re.search(r'\bquiet=(\d)', l) or [None, '-'])[1]
+            tq = wait(lambda: all(os.path.exists(os.path.join(n.cards, b + '.card')) and os.path.exists(os.path.join(n.cards, b + '.route')) for n in others) and keys(others) <= q.held(), 120)
+            acts = []
+            for _ in range(10): sq = stat(q); acts.append(sq['active'] if sq else -1); time.sleep(1.0)
+            so = [(stat(n) or {}).get('active', -1) for n in others]; lq = dq(q); lo = [qw(dq(n)) for n in others]
+            check('N3q a quiet member: quiet=1 on its DIR line and on no other, an active view of 2 at the most over 10 s, its card and route at every other node and the seven others\' at it <= 120 s',
+                  qw(lq) == '1' and lo == ['0'] * len(others) and tq is not None and max(acts) <= 2 and min(acts) >= 1 and q.p.poll() is None,
+                  '(after %s s; its active view %s; the others\' %s; quiet= at the others %s; it lacks %s)' % (tq, acts, so, lo, sorted(x[:8] for x in keys(others) - q.held())))
         if 'N3s' in ONLY and way_ok:   # round 965 (mt-node v9.8v; directory-spec 5a "LEAVE at the suspend notice", DIR-I115). WRITTEN, NOT RUN; by --only N3s (with or without N1-N3)
             # The node is told what the system's suspend notice tells it (the test word): its LEAVE reaches the others as a quit's
             # does (2 s); it does not stop: after the 6 s its cores tick again as after a wake, and the others hold its card again.

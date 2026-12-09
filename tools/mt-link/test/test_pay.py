@@ -41,7 +41,7 @@ ap.add_argument('--ledger-exe', default=os.path.join(HERE, '..', '..', 'ledger',
 ap.add_argument('--only', default='main,stale,lie,down,replay,direct,held,fwd,recnew,check'); ap.add_argument('--out', default=''); ap.add_argument('--json', default='')
 AR = ap.parse_args()
 ONLY = set(w for w in AR.only.split(',') if w)
-WORDS = ['main', 'stale', 'lie', 'down', 'replay', 'direct', 'held', 'fwd', 'recnew', 'check', 'revoke']   # (round 965: revoke, PY-R1, outside the default list)
+WORDS = ['main', 'stale', 'lie', 'down', 'replay', 'direct', 'held', 'fwd', 'recnew', 'check', 'revoke', 'removed', 'rows']   # (round 965: revoke, PY-R1, outside the default list; round 969: removed PY14, rows PY15, outside it too)
 if ONLY - set(WORDS): sys.exit('--only takes %s: not %s' % (', '.join(WORDS), AR.only))
 BIN = os.path.abspath(AR.bin); CARD = os.path.abspath(AR.card_exe); LED = os.path.abspath(AR.ledger_exe)
 OUT = os.path.abspath(os.path.join(AR.out or HERE, 'pay-' + time.strftime('%H%M%S'))); os.makedirs(OUT, exist_ok=True)
@@ -107,14 +107,14 @@ def rd(f):
 
 # ---- the lab's ledger: a folder, its two key files, its rules, the intake's process, its epochs
 class Ledger:
-    def __init__(s, tag, port, lab=True):
+    def __init__(s, tag, port, lab=True, fmt=None):   # (round 969: fmt, the rules' credits_leaf_format; None: the key is not written)
         s.tag, s.port, s.d, s.add, s.p, s.n_out = tag, port, Fp(tag), 0, None, 0
         os.makedirs(s.d, exist_ok=True); s.sign, s.open = Fp(tag + '-sign.key'), Fp(tag + '-open.key')
         k = re.search(r'([0-9a-f]{64})', led('keygen', s.sign).stdout); led('keygen', s.open); x = re.search(r'([0-9a-f]{64})', led('xpub', s.open).stdout)
         s.key, s.intake = (k.group(1) if k else ''), (x.group(1) if x else '')
         s.cluster, s.pool, s.dist = (hashlib.blake2b(('test_pay %s %s' % (tag, w)).encode(), digest_size=32).digest() for w in ('cluster', 'pool', 'dist'))
         s.net = R.Net(s.cluster, s.pool, s.dist); s.rules = os.path.join(s.d, 'rules.json')
-        json.dump({'format': 1, 'note': 'test_pay.py: TEST values', 'lab': {'credit': bool(lab)}, 'network': {'cluster': s.cluster.hex(), 'pool': s.pool.hex(), 'dist': s.dist.hex()},
+        json.dump({'format': 1, 'note': 'test_pay.py: TEST values', 'lab': {'credit': bool(lab)}, **({'ledger': {'credits_leaf_format': fmt}} if fmt else {}), 'network': {'cluster': s.cluster.hex(), 'pool': s.pool.hex(), 'dist': s.dist.hex()},
                    'signers': {'threshold': 1, 'list': [{'key': s.key, 'intake': s.intake, 'addresses': ''}]}, 'parameters_version': 0,
                    'economy': {'stake': None, 'welcome_allowance': None, 'vesting': None, 'penalties': None, 'company_share': None, 'company_start_balance': None, 'transfer': None}}, open(s.rules, 'w'), indent=1)
         s.addr = '127.0.0.1:%d' % port; s.states = {}   # epoch -> its state file, kept
@@ -379,6 +379,39 @@ def revoke_chain(L, A, A2):   # PY-R1 (round 965, mt-node v9.8v; directory-spec 
           'the home removes its paired computer "%s": a REVOKE line at the ledger after %s s (200), %d -> %d; the home\'s file of told removals %d -> %d line(s) after %s s; the home started again and asked (%s, %s s): 20 s later the ledger\'s REVOKE lines %d (none more), the file %d; the word in the intake\'s output %d time(s)' % (
               r[:24], t1, n0, n1, f0, f0 + 1 if tf is not None else nl(), tf, ra, ta, n2, f2, took))
 
+def removed_chain(L, A, A2):   # PY14 (round 969, mt-node v9.8w; directory-spec 3b.9 "The ledger's answers at the node", PAYR-I1, PAYR-I2; economy-protocol-spec 16.2). WRITTEN, NOT RUN
+    # The home removes its paired computer (PY-R1's step, made here when that chain did not run); a day on, the ledger's answer to
+    # that computer is status 3 with the REVOKE: it says removed=1, gives the event once, refuses `ask` and asks no more.
+    # NOT KNOWN BEFORE A RUN, and the first thing this case will show: whether a removed computer's question still reaches the
+    # ledger (its home is the forwarder, and the removal also arrives by the directory). If it does not, the case fails at
+    # "removed=1" with q unchanged, and that is its finding, not a fault of the test.
+    if re.search(r'-l[1-4]\b', os.path.basename(LED)): print('SKIP PY14  the ledger %s knows no REVOKE statement (round L5 on: --ledger-exe)' % os.path.basename(LED), flush=True); return
+    if not L.lines('REVOKE'):
+        n0 = len(L.lines('REVOKE')); ctl(A.ctl, 'dir owner revoke ' + A2.dev); wait(lambda: len(L.lines('REVOKE')) > n0, 200, 0.5)
+    took = len(L.lines('REVOKE')); L.next_day([A, A2]); ev0 = len(A2.evs('pay', what='removed'))
+    def said():
+        if word(A2.ps(), 'removed') != '1': A2.pay('ask')
+        return word(A2.ps(), 'removed') == '1'
+    t, _ = wait(said, 200, 6.0); s = A2.ps(); r_ask = A2.pay('ask').strip(); r_hist = A2.pay('history 0 4').strip(); q1 = num(A2.counts(), 'q'); time.sleep(20.0); q2 = num(A2.counts(), 'q')
+    ev = len(A2.evs('pay', what='removed')) - ev0; stf = (rd(os.path.join(A2.d, 'pay', 'state')).split() + [''] * 5)[:5]; sa = A.ps()
+    A2.stop(); time.sleep(1.0); A2.start(); ctl(A2.ctl, 'dir pay test-clock %d' % L.add); time.sleep(3.0); s2 = A2.ps(); r2 = A2.pay('ask').strip()
+    check('PY14', took >= 1 and t is not None and word(s, 'registered') == '0' and r_ask == 'err pay ask: removed' and r_hist == 'err pay history: removed' and q2 == q1 and ev == 1 and stf[4] == '3'
+          and word(sa, 'removed') == '0' and word(sa, 'registered') == '1' and word(s2, 'removed') == '1' and r2 == 'err pay ask: removed' and A2.on() and A.on(),
+          'REVOKE lines at the ledger %d; a day on, the removed computer says removed=1 after %s s (200): `%s`; ask "%s", history "%s"; its questions %d -> %d in 20 s; the event removed %d time(s); its state line\'s fifth word "%s"; the home: `%s`; started again: removed=%s, ask "%s"' % (
+              took, t, s[-90:], r_ask, r_hist, q1, q2, ev, stf[4], sa[-70:], word(s2, 'removed'), r2))
+def rows_chain(L3):   # PY15 (round 969, mt-node v9.8w; 3b.9 "The rows and the reservation"; economy-protocol-spec 16.4). WRITTEN, NOT RUN
+    # A ledger of its own whose rules say credits_leaf_format 3; the lab's dated line gives a payee two amounts being confirmed,
+    # of two days: `dir pay confirming` lists both, the PAY line says conf-rows=2, and the event `balance` came for the rows.
+    if re.search(r'-l[1-4]\b', os.path.basename(LED)): print('SKIP PY15  the ledger %s knows no dated rows (round L5 on: --ledger-exe)' % os.path.basename(LED), flush=True); return
+    D = Node('R', 8, owner=owner_key(8), pay=['--pay-signers', L3.signers(False), '--pay-intake-direct', '%s,%s' % (L3.addr, L3.intake)])
+    t1, _ = wait(lambda: len(L3.lines('PAYREG')) >= 1, 60); L3.next_day([D]); D.ask(); s0 = D.ps(); c0 = D.pay('confirming').strip(); b0 = len(D.evs('pay', what='balance'))
+    d1, d2 = L3.epoch() + 3, L3.epoch() + 5; pid = bytes.fromhex(D.payee())
+    for amount, day in ((700, d1), (900, d2)): L3.by_hand('LABCREDIT', (pid + amount.to_bytes(8, 'little') + b'\x02' + day.to_bytes(4, 'little')).hex())
+    L3.next_day([D]); r, t, _ = D.ask(); s = D.ps(); c = D.pay('confirming').splitlines(); b1 = len(D.evs('pay', what='balance'))
+    want = ['CONF day=%d until=%d amount=700' % (d1, d1 * DAY), 'CONF day=%d until=%d amount=900' % (d2, d2 * DAY), 'ok']
+    check('PY15', t1 is not None and t is not None and word(s0, 'conf-rows') == '0' and c0 == 'ok' and c == want and word(s, 'conf-rows') == '2' and num(s, 'confirming') == 1600 and word(s, 'reserved') == '0' and word(s, 'record') in ('birth', 'current') and b1 > b0,
+          'before: `%s`, confirming "%s"; two dated lines of the lab, a day on, asked (%s, %s s): `%s`; `dir pay confirming` %s (wanted %s); the event balance %d -> %d' % (s0[-60:], c0, r, t, s[-80:], c, want, b0, b1))
+    D.stop()
 def recnew_chain(L, Z):   # PY12 (its ledger half)
     new_rec = hashlib.blake2b(b'test_pay new recovery', digest_size=32).digest(); t = L.clock(); orec = R.ownrec(Z.seed, R.ed_pub(new_rec), t)
     signed = R.recnew(Z.rec, orec); rn = signed[:178]
@@ -398,7 +431,7 @@ try:
         try: return fn(*a)
         except Exception as e: check(name, False, 'the test itself failed: %r' % (e,)); return None
     L = Ledger('ledger', LEDP).start(); M = None; Z = Y = None
-    if ONLY & {'main', 'stale', 'lie', 'down', 'held', 'fwd', 'check', 'revoke'}: M = guard(main_chain, 'PY main', L)   # (the chains below stand on the main one's two homes)
+    if ONLY & {'main', 'stale', 'lie', 'down', 'held', 'fwd', 'check', 'revoke', 'removed'}: M = guard(main_chain, 'PY main', L)   # (the chains below stand on the main one's two homes)
     if M:
         A, B, A2, e0, e1, e2, ad_a, ad_b = M
         if 'stale' in ONLY: guard(stale_chain, 'PY3', L, A, e1)
@@ -411,7 +444,9 @@ try:
         if zy: Z, Y = zy
     if 'held' in ONLY and M and Z: guard(held_chain, 'PY10', L, M[0], M[1], Z, Y, M[6])
     if 'revoke' in ONLY and M: guard(revoke_chain, 'PY-R1', L, M[0], M[2])   # (round 965; last of the chains on the main one's homes: the paired computer is removed)
+    if 'removed' in ONLY and M: guard(removed_chain, 'PY14', L, M[0], M[2])   # (round 969; after PY-R1 when both are asked: a day on, the removed computer's own answer)
     if 'recnew' in ONLY and Z: guard(recnew_chain, 'PY12', L, Y)   # (Y: Z may be held by now)
+    if 'rows' in ONLY: guard(rows_chain, 'PY15', Ledger('ledger3', LEDP + 2, fmt=3).start())   # (round 969)
     if 'direct' in ONLY: guard(direct_chain, 'PY9', Ledger('ledger2', LEDP + 1).start())
 except SystemExit: pass
 finally:

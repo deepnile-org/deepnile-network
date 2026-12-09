@@ -58,6 +58,23 @@ inline double swarm_susp_time(const SwarmConf & c, double S, int deg, int C, dou
     if (c.short_one_s > 0 && deg >= 4 && C == deg - 2) return std::max(c.short_one_s, floor);   // round 944 (5a.27): one holder short
     return std::max(Tmin, Tmax - (Tmax - Tmin) * std::log((double) C + 1.0) / std::log((double) K + 1.0));
 }
+// round 969 (directory-spec 13.8, DQ-I1 to DQ-I3; open item B.46 (b)): the quiet mode's membership, one place for its figures.
+// Only a member's OWN clocks and sizes change: an active view of 2, and the periods nobody else's rule waits on ten times
+// longer (the probe's period T, the shuffle, the self-check, the ask for its own card). What the other members' rules hold
+// it to stays as it is: the ticket's renewal (their ticket_valid_s), the probe's timeout and the answers to their PINGs,
+// the KEEP, the fill of a missing neighbour, the silent-neighbour rule's minute, every suspicion bound. Off unless asked
+// (mt-node's --dir-quiet); its bytes are NOT measured (9a's SS5 with these figures is owed before any device runs it)
+inline void quiet_conf(SwarmConf & c) { c.active = 2; c.period_s *= 10; c.shuffle_s *= 10; c.selfcheck_s *= 10; c.own_ask_s *= 10; }
+inline bool quiet_selftest(std::string & why) {
+    SwarmConf d, q; quiet_conf(q);
+    if (q.active != 2 || q.period_s != d.period_s * 10 || q.shuffle_s != d.shuffle_s * 10 || q.selfcheck_s != d.selfcheck_s * 10 || q.own_ask_s != d.own_ask_s * 10) { why = "13.8: a quiet member's own clocks are not ten times the defaults, or its view is not 2"; return false; }
+    if (q.ticket_renew_s != d.ticket_renew_s || q.ticket_valid_s != d.ticket_valid_s || q.probe_timeout_s != d.probe_timeout_s || q.keep_s != d.keep_s || q.fill_s != d.fill_s || q.silent_s != d.silent_s || q.susp_min_s != d.susp_min_s || q.susp_max_s != d.susp_max_s || q.join_wait_s != d.join_wait_s || q.passive != d.passive || q.net_cap != d.net_cap || q.young_cap != d.young_cap)
+        { why = "13.8 (DQ-I1): a value the other members' rules hold a member to changed"; return false; }
+    if (!(q.ticket_renew_s * 2 < q.ticket_valid_s)) { why = "13.8 (DQ-I1): a quiet member's ticket would lapse between two renewals"; return false; }
+    // its own suspicion is never quicker than a full member's (the timer's Tmin grows with T): at 600 members, one accuser of a degree-5 ticket
+    if (swarm_susp_time(q, 601.0, 5, 0, 1.5) < swarm_susp_time(d, 601.0, 5, 0, 1.5)) { why = "13.8 (DQ-I2): a quiet member takes a neighbour DEAD sooner than a full member"; return false; }
+    return true;
+}
 // round 944 (5a.27, DIR-I112): the timer's cases, at S = 601 (600 members) with the defaults (T 0.5 s, Tmin 5.56 s, Tmax 20 s)
 inline bool short_one_selftest(std::string & why) {
     auto close_to = [](double a, double b) { return std::fabs(a - b) < 0.01; };   // (round 946: not `near`, a macro of windows.h, which mt-node includes first)
