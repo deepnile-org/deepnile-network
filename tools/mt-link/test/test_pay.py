@@ -53,6 +53,9 @@
 # kinds      PY32 --pay-kinds on a seeder with a store door and on a downloader that dialed `CARD store`: a piece told by
 #                 `dir pay seeded` is signed, answered and kept as the seeder's file of kind 3; one byte more is refused
 #            PY33 a seeder without the option: three sends, no answer, no file
+# ---- round 982 (mt-node v9.8zc; directory-spec 3b.13d), outside the default list; WRITTEN, NOT RUN:
+# named      PY34 `dir pay denied own`: `not on` with --pay-work alone, `ok` and no row with --pay-answers9 and no denied ticket;
+#                 `dir pay denied` and the usage line as v9.8zb's
 # recnewhome PY12h (PY12's home half) a signed RECNEW on the main chain's home by `dir owner recnew`: the home sends it to the
 #                 ledger by itself after its next answer, once
 # NOT WRITTEN, and why: PY8's second half (a recorded answer handed to a node twice) has no way in from a test: an answer reaches
@@ -66,7 +69,7 @@ ap.add_argument('--ledger-exe', default=os.path.join(HERE, '..', '..', 'ledger',
 ap.add_argument('--only', default='main,stale,lie,down,replay,direct,held,fwd,recnew,check'); ap.add_argument('--out', default=''); ap.add_argument('--json', default='')
 AR = ap.parse_args()
 ONLY = set(w for w in AR.only.split(',') if w)
-WORDS = ['main', 'stale', 'lie', 'down', 'replay', 'direct', 'held', 'fwd', 'recnew', 'check', 'revoke', 'removed', 'rows', 'workoff', 'earn', 'tsq', 'answers9', 'evidence', 'fwdlarge', 'recnewhome', 'answers10', 'kinds']   # (round 980: answers10 PY29 PY30 PY31, kinds PY32 PY33, outside the default list)   # (round 965: revoke, PY-R1, outside the default list; round 969: removed PY14, rows PY15, outside it too; round 971: workoff PY16, earn PY17 PY18 PY20 PY21 PY22, tsq PY19, outside it too)
+WORDS = ['main', 'stale', 'lie', 'down', 'replay', 'direct', 'held', 'fwd', 'recnew', 'check', 'revoke', 'removed', 'rows', 'workoff', 'earn', 'tsq', 'answers9', 'evidence', 'fwdlarge', 'recnewhome', 'answers10', 'kinds', 'named']   # (round 982: named PY34, outside the default list)   # (round 980: answers10 PY29 PY30 PY31, kinds PY32 PY33, outside the default list)   # (round 965: revoke, PY-R1, outside the default list; round 969: removed PY14, rows PY15, outside it too; round 971: workoff PY16, earn PY17 PY18 PY20 PY21 PY22, tsq PY19, outside it too)
 if ONLY - set(WORDS): sys.exit('--only takes %s: not %s' % (', '.join(WORDS), AR.only))
 BIN = os.path.abspath(AR.bin); CARD = os.path.abspath(AR.card_exe); LED = os.path.abspath(AR.ledger_exe)
 OUT = os.path.abspath(os.path.join(AR.out or HERE, 'pay-' + time.strftime('%H%M%S'))); os.makedirs(OUT, exist_ok=True)
@@ -656,6 +659,26 @@ def answers10_chain(LA, LB):   # PY29, PY30, PY31
     check('PY31', du[:1] == ['DENIED epoch=0 total=0 pages=0 held=0 bad=0 state=none'] and du[-1:] == ['ok'] and same(ud) and len(dn) == 2 and dn[0].startswith('#') and dn[1] == '' and word(wu, 'denied') == '0',
           'a page file with no head held: `%s`; the file untouched %s; denied.txt %d line(s) (the whole list of the answer: none denied); denied=%s' % (du[0] if du else '', same(ud), len(dn) - 1, word(wu, 'denied')))
     for n in (V, U, U2): n.stop()
+def named_chain(LN):   # PY34 (round 982, mt-node v9.8zc; directory-spec 3b.13d (B), WK-I25). WRITTEN, NOT RUN
+    # LN: a ledger whose rules turn the parameters and the denied list on (PY24's). Two homes that dial their intake themselves (THE
+    # LAB'S SHORTCUT): V with --pay-work alone, U with --pay-answers9 too. No ticket is denied here (no rule of a test makes a debt or
+    # removes a head's computer): a row from a real denied ticket, and its file across a restart, are OWED (the selftest's M982 holds
+    # the rows in memory). NOT KNOWN BEFORE A RUN: nothing beyond PY24's own unknowns.
+    if not l9_or_skip('PY34'): return
+    st = subprocess.run([BIN, '--selftest'], capture_output=True, text=True).stdout
+    if 'M982' not in st: print('SKIP PY34  the node is before round 982 (its selftest names no M982)', flush=True); return
+    vd, ud = Fp('v82-work'), Fp('u82-work')
+    def home(tag, i, wd, more): return Node(tag, i, owner=owner_key(i), pay=['--pay-signers', LN.signers(False), '--pay-intake-direct', '%s,%s' % (LN.addr, LN.intake), '--pay-work', wd, '--pay-tickets', '1000000,2'] + more)
+    V = home('V82', 29, vd, []); U = home('U82', 30, ud, ['--pay-answers9'])
+    tn, _ = wait(lambda: len(LN.lines('PAYREG')) >= 2, 90); en, _ = LN.next_day([V, U]); V.ask(); U.ask(); time.sleep(8.0)
+    rv = [V.pay(x) for x in ('denied own', 'denied', 'denied x', 'denied own x')]; ru = [U.pay(x) for x in ('denied own', 'denied', 'denied x')]
+    usage = lambda x: x.startswith('err dir pay status | ask | address')
+    fu = os.path.join(U.d, 'pay', 'work', 'denied-own')
+    check('PY34', tn is not None and rv[0] == 'err pay denied own: not on\n' and rv[1] == 'err pay denied: not on\n' and usage(rv[2]) and usage(rv[3])
+          and ru[0] == 'ok\n' and ru[1] == 'err pay denied: not on\n' and usage(ru[2]) and not os.path.exists(fu) and word(wline(U), 'denied-own') == '0' and V.on() and U.on(),
+          'with --pay-work alone: `denied own` %r, `denied` %r, `denied x` and `denied own x` the usage line %s; with --pay-answers9 too: `denied own` %r, `denied` %r; the rows\' file there %s; denied-own=%s' % (
+              rv[0].strip(), rv[1].strip(), usage(rv[2]) and usage(rv[3]), ru[0].strip(), ru[1].strip(), os.path.exists(fu), word(wline(U), 'denied-own')))
+    for n in (V, U): n.stop()
 def store_srv(port, blob):   # the program's store behind the door, as this test plays it: every connection gets the blob
     ls = socket.socket(socket.AF_INET, socket.SOCK_STREAM); ls.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); ls.bind(('127.0.0.1', port)); ls.listen(4)
     def run():
@@ -754,6 +777,7 @@ try:
     if 'answers10' in ONLY: guard(answers10_chain, 'PY29-PY31', Ledger('ledger10', LEDP + 80, fmt=5, earn=True).rules_set(ledger__answer_params=True, tickets__denied_list=True, tickets__denied_pages=True, ledger__meta_params=True).start(),
                                   Ledger('ledger11', LEDP + 81, fmt=5, earn=True).rules_set(ledger__answer_params=True, tickets__denied_list=True).start())   # (round 980)
     if 'kinds' in ONLY: guard(kinds_chain, 'PY32-PY33', Ledger('ledger12', LEDP + 82, fmt=5, earn=True).start())   # (round 980)
+    if 'named' in ONLY: guard(named_chain, 'PY34', Ledger('ledger13', LEDP + 83, fmt=5, earn=True).rules_set(ledger__answer_params=True, tickets__denied_list=True).start())   # (round 982)
 except SystemExit: pass
 finally:
     ENG_STOP = True

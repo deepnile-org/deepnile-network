@@ -284,6 +284,22 @@ try:
     check('OP11', all(x == 'err the card names no store door\n' for x in r11) and r11p == 'err a port 1-65535, or -\n' and word(l11, 'store_card') == '0' and num(l11, 'store_nofit') == 0 and n_after == n_before and all(os.path.exists(F('store3.%s.card' % n)) for n in ('none', 'three', 'zero', 'word')),
           '`dial CARD store` on a card with no field 21, one of three bytes, one naming port 0: %r; the word `stores` in the port\'s place: %r; the DIAL line ends store_card=%s store_nofit=%s; sessions %d -> %d' % (
               [x.strip() for x in r11], r11p.strip(), word(l11, 'store_card'), word(l11, 'store_nofit'), n_before, n_after))
+    # ---- OP12 (round 982, mt-node v9.8zc; link-spec 15c, CTL-I5, CTL-I6) a quoted word on the `dial` line. WRITTEN, NOT RUN. On OP10's
+    # third process: OP11's card with no field 21, copied into a folder whose name holds a space. The unquoted line must answer as
+    # before (the path is cut at its space, and the next word is no port); the quoted line must READ the card (its answer is the
+    # card's own: no store door); a path with no space answers alike quoted and unquoted; the four refusals. No session may appear.
+    # OWED: a quoted dial that goes through to a holder (it needs OP11's owed pair).
+    if 'M982' in subprocess.run([BIN, '--selftest'], capture_output=True, text=True).stdout:
+        def qq(path): return '"' + path.replace('\\', '\\\\').replace('"', '\\"') + '"'
+        sp = F('store3 with a space'); os.makedirs(sp, exist_ok=True); plain = F('store3.none.card'); spaced = os.path.join(sp, 'a card.card'); open(spaced, 'wb').write(open(plain, 'rb').read())
+        a12 = ctl(CTL0 + 8, 'dial %s store' % spaced); b12 = ctl(CTL0 + 8, 'dial %s store' % qq(spaced)); c12 = ctl(CTL0 + 8, 'dial %s store' % plain); d12 = ctl(CTL0 + 8, 'dial %s "store"' % qq(plain))
+        bad12 = [ctl(CTL0 + 8, x) for x in ('dial "%s store' % spaced.replace('\\', '\\\\'), 'dial "%s" store' % spaced if '\\' in spaced else 'dial "a\\b" store', 'dial %sx store' % qq(spaced), 'dial "" store')]
+        want12 = ['err dial: a quoted word with no closing quote\n', 'err dial: in a quoted word a backslash stands before a quote or a backslash alone\n', "err dial: a space after a quoted word's closing quote\n", 'err dial: an empty quoted word\n']
+        n12 = len([l for l in ctl(CTL0 + 8, 'status').splitlines() if l.startswith('SESSION ')])
+        check('OP12', a12 == 'err a port 1-65535, or -\n' and b12 == 'err the card names no store door\n' and c12 == b12 and d12 == b12 and bad12 == want12 and n12 == n_before,
+              'a card in a folder named with a space, unquoted %r, quoted %r; with no space, unquoted %r, quoted with a quoted `store` %r; the four refusals %r; sessions %d -> %d' % (
+                  a12.strip(), b12.strip(), c12.strip(), d12.strip(), [x.strip() for x in bad12], n_before, n12))
+    else: print('NOTE OP12 (link-spec 15c) needs a binary of round 982 (its selftest names M982)', flush=True)
 except SystemExit: pass
 finally:
     for p in procs:

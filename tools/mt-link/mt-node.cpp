@@ -601,6 +601,14 @@
 //       the store door's bytes for it; `dir pay kinds`. Counts of relay and of directory work are a design alone. The mend:
 //       a request for tickets left queued on a computer the ledger removed leaves the queue, so its bundles go (WK-I24).
 //       The selftest's NEW line M980. With neither option a node is v9.8za's but for that mend.
+// v9.8zc (round 982; directory-spec 3b.13d and 10.17, link-spec 15c, written before the code; BUILT, NOT RUN but the self
+//       check): the lines the program named, each a NEW form; no option, no datagram. `dial "CARDFILE" store`: on the `dial`
+//       line a word that begins with a quote is a quoted word (a path with a space; `\"` and `\\` inside it), a line with
+//       no quote cut as before. `dir holders MODELHEX`: the view's cards that name a store door and the model, read as the
+//       view stands. `dir pay denied own`: the tickets of this computer's stock that a checked denied list named, kept in
+//       D\pay\work\denied-own. The history's kinds 10 to 14 said by words (pool-out, pool-back, pool-work, repaid, pool-in),
+//       three of them with fields: the ONE older line whose text changes, and only for entries no ledger writes until its
+//       pool is on. The selftest's NEW line M982. Every other line of v9.8zb answers as it did.
 //
 // The environment names this file reads, in one list (round 965; open item E.8 (a); tools\mt-link\test\lint_switches.py
 // checks it: a name of the two families read anywhere below and not here, or here and read nowhere, is a finding).
@@ -1351,7 +1359,7 @@ static bool os_random(uint8_t * p, size_t n) { while (n > 0) { const size_t k = 
 // secret; signed cards come with the directory)
 static bool v7 = false; static uint8_t my_sk[32], my_pk[32]; static std::map<std::string, std::string> peer_pk;   // role -> 32 bytes
 static const char V7_PROLOGUE[] = "MTL3 lab";
-static const char * const MT_NODE_VERSION = "mt-node v9.8zb" " (round 980; mt-id.h E.9 (e))";   // v9.0: the one version string (the start line and the selftest)
+static const char * const MT_NODE_VERSION = "mt-node v9.8zc" " (round 982; mt-id.h E.9 (e))";   // v9.0: the one version string (the start line and the selftest)
 static uint64_t own_echo = 0;   // v9.3l (link-security-spec 8b, SEC-I1): our own broadcast come back, dropped before any check
 static uint64_t v7_hs_ok = 0, v7_hs_bad = 0, v7_drops = 0, v7_plain_refused = 0, v7_replays = 0, v7_stale = 0, v7_glare = 0;   // v8.0: sealed packets of an old session number, dropped; v8.1: crossing first messages left unanswered
 // v8.8 (docs\link-security-spec.md 9a): WireGuard's cookie under load. First messages 'J' carry mac1 (keyed with the
@@ -8514,7 +8522,9 @@ static bool pay_ownrec_due(const std::string & mine, const std::string & me, con
     if (held == mine) return false; return held.size() != dnecon::OWNREC_B || dnecon::get(mine, 69, 8) > dnecon::get(held, 69, 8);
 }
 static std::string pay_kind_word(uint8_t k) { return k == dnecon::KIND_SENT ? "sent" : k == dnecon::KIND_RECEIVED ? "received" : k == dnecon::KIND_LAB ? "lab" : k == dnecon::KIND_EARNED ? "earned" : k == dnecon::KIND_SPENT ? "spent"
-    : k == dnecon::KIND_HELD ? "held" : k == dnecon::KIND_UNHELD ? "given-back" : k == dnecon::KIND_SPLIT ? "split" : k == dnecon::KIND_SHARE ? "share" : std::to_string((int) k); }   /* v9.8x (round 971; 3b.13): the kinds 6 to 9 */
+    : k == dnecon::KIND_HELD ? "held" : k == dnecon::KIND_UNHELD ? "given-back" : k == dnecon::KIND_SPLIT ? "split" : k == dnecon::KIND_SHARE ? "share"
+    : k == dnecon::KIND_POOL_OUT ? "pool-out" : k == dnecon::KIND_POOL_BACK ? "pool-back" : k == dnecon::KIND_POOL_WORK ? "pool-work" : k == dnecon::KIND_REPAID ? "repaid" : k == dnecon::KIND_POOL_IN ? "pool-in"   /* v9.8zc (round 982; 3b.13d (A)): the kinds 10 to 14; every other kind by its number (WK-I27) */
+    : std::to_string((int) k); }   /* v9.8x (round 971; 3b.13): the kinds 6 to 9 */
 // v9.8x (round 971; directory-spec 3b.13 "The penalties' view"; economy-protocol-spec 18.5, 18.6): pure parts. A record names a device
 // by the 16-byte hash of its key alone: said as the key when it is one of the keys given (this computer's and its owner's computers')
 static std::string pay_dev_of(const std::string & h16, const std::vector<std::string> & keys) { for (auto & k : keys) if (k.size() == 32 && dnecon::key_hash16(k) == h16) return dir_hexs(k); return "-"; }
@@ -8536,6 +8546,12 @@ static std::string pay_hist_more(const dnecon::Entry & en, const std::vector<std
     if (en.kind == dnecon::KIND_SHARE && x.size() == 17 && (uint8_t) x[0] >= 1 && (uint8_t) x[0] <= 3) return std::string(" share=") + ((uint8_t) x[0] == 1 ? "finders" : (uint8_t) x[0] == 2 ? "harmed" : "honest") + " pen=" + hex_of((const uint8_t *) x.data() + 1, 16);
     if (en.kind == dnecon::KIND_EARNED && x.size() == 35) return " until=" + pay_u(dnecon::get(x, 0, 4)) + " wepoch=" + pay_u(dnecon::get(x, 4, 4)) + " channel=" + hex_of((const uint8_t *) x.data() + 8, 16) + " wu=" + pay_u(dnecon::get(x, 24, 8)) + " tier=" + pay_u((uint8_t) x[32]) + " m=" + pay_u(dnecon::get(x, 33, 2));
     if (en.kind == dnecon::KIND_SPENT && x.size() == 44) return " wepoch=" + pay_u(dnecon::get(x, 0, 4)) + " ticket=" + hex_of((const uint8_t *) x.data() + 4, 16) + " channel=" + hex_of((const uint8_t *) x.data() + 20, 16) + " wu=" + pay_u(dnecon::get(x, 36, 8));
+    // v9.8zc (round 982; 3b.13d (A)): the fields of three of the newer kinds, each only from a tail of its kind's length
+    if (en.kind == dnecon::KIND_POOL_WORK && x.size() == 33) { const uint8_t of = (uint8_t) x[32];
+        return " until=" + pay_u(dnecon::get(x, 0, 4)) + " wepoch=" + pay_u(dnecon::get(x, 4, 4)) + " channel=" + hex_of((const uint8_t *) x.data() + 8, 16) + " worth=" + pay_u(dnecon::get(x, 24, 8)) + " of=" + (of == 2 ? std::string("relay") : of == 3 ? std::string("seeding") : of == 4 ? std::string("directory") : pay_u(of)); }
+    if (en.kind == dnecon::KIND_POOL_BACK && x.size() == 23) { const uint8_t ex = (uint8_t) x[0];
+        return " wepoch=" + pay_u(dnecon::get(x, 1, 4)) + " channel=" + hex_of((const uint8_t *) x.data() + 5, 16) + " m=" + pay_u(dnecon::get(x, 21, 2)) + " exam=" + (ex == 1 ? std::string("decoy") : ex == 2 ? std::string("idle") : pay_u(ex)); }
+    if (en.kind == dnecon::KIND_REPAID && x.size() == 8) return " debt=" + pay_u(dnecon::get(x, 0, 8));
     return std::string();
 }
 // `dir pay confirming` (16.4): a line a row, then what is being confirmed with no day yet
@@ -8612,6 +8628,10 @@ static std::string r980_paya10(const std::string & m, const std::string & nonce,
 static void r980_answer();   // after an answer was TAKEN, after r977p_answer: the head of a denied list in pages
 static std::string r980_work_words(); static void r980_tick(double t, uint32_t today); static void r980_start(); static void r980_mend_tick();
 static bool r980_control(const std::vector<std::string> & w, std::string & out);   // `dir pay denied`, `dir pay kinds`, `dir pay seeded ...`
+// v9.8zc (round 982; directory-spec 3b.13d (B)): `dir pay denied own`, this computer's own denied tickets as rows; no option of its own
+static void r982_list_set(const dnecon::DeniedList & l, uint32_t epoch);   // the checked list whose ids are about to be dropped from the stock: its reasons and its epoch
+static void r982_own_note(const dnecon::PTicket & t);   // a ticket of the stock that the list names, as it leaves
+static void r982_tick(double t); static bool r982_control(const std::vector<std::string> & w, std::string & out);
 static void r980k_dgram_in(Session & s, const std::string & b); static void r980k_tick(double t); static bool r980_selftest(std::string & why);
 // the penalties' view: PAYA's part 13 as it checked against the proven leaf (D\pay\pens); read: the records are the leaf's
 static std::vector<dnecon::Pen> pay_pens; static bool pay_pens_read = false; static uint32_t pay_floor_kept = 0;
@@ -8969,6 +8989,7 @@ static std::string pay_control(const std::vector<std::string> & w) {   // `dir p
         pay_q_want = true; pay_want_hb = (uint32_t) hb; pay_want_hl = (uint8_t) hl; return "ok asked\n";
     }
     if (w.size() == 3 && w[2] == "penalties") { if (st.have && st.c.pen_n && !pay_pens_read) return "err pay penalties: not read yet\n"; return (st.have ? pay_pen_lines(pay_pens, pay_own_keys()) : std::string()) + "ok\n"; }   // v9.8x (round 971; 3b.13)
+    { std::string o982; if (r982_control(w, o982)) return o982; }   // v9.8zc (round 982; 3b.13d (B)): `dir pay denied own` alone; `dir pay denied` is round 980's, below
     { std::string o980; if (r980_control(w, o980)) return o980; }   // v9.8zb (round 980; 3b.13c): `dir pay denied`, `dir pay kinds`, `dir pay seeded ...`: `not on` without their options
     if (w.size() == 3 && w[2] == "evidence") return r977p_ev_control();   // v9.8z (round 977; 3b.13b): `err pay evidence: not on` without --pay-evidence
     if ((w.size() == 3 && (w[2] == "work" || w[2] == "counts")) || (w.size() == 4 && w[2] == "counts")) return wk_control(w);   // v9.8x (round 971; 3b.13); v9.8y (round 974; 3b.13a): counts EPOCH
@@ -9056,7 +9077,7 @@ static bool pay_selftest(std::string & why) {
         dnecon::Entry e4; e4.kind = dnecon::KIND_SPENT; dnecon::put(e4.tail, 9, 4); e4.tail += std::string(16, '\x22'); e4.tail += std::string(16, '\x11'); dnecon::put(e4.tail, 77, 8);
         if (pay_hist_more(e3) != " until=30 wepoch=9 channel=" + std::string(32, '1') + " wu=123456 tier=2 m=3" || pay_hist_more(e4) != " wepoch=9 ticket=" + std::string(32, '2') + " channel=" + std::string(32, '1') + " wu=77") return bad("969: a work entry's fields");
         { dnecon::Entry x = e3; x.tail.pop_back(); dnecon::Entry y; y.kind = dnecon::KIND_SENT; y.tail = std::string(52, 'a'); if (!pay_hist_more(x).empty() || !pay_hist_more(y).empty()) return bad("969: fields said for a tail out of form or for a transfer"); }
-        if (pay_kind_word(1) != "sent" || pay_kind_word(2) != "received" || pay_kind_word(250) != "lab" || pay_kind_word(3) != "earned" || pay_kind_word(4) != "spent" || pay_kind_word(6) != "held" || pay_kind_word(10) != "10") return bad("969: a history kind's word");
+        if (pay_kind_word(1) != "sent" || pay_kind_word(2) != "received" || pay_kind_word(250) != "lab" || pay_kind_word(3) != "earned" || pay_kind_word(4) != "spent" || pay_kind_word(6) != "held" || pay_kind_word(15) != "15" /* v9.8zc (round 982): 10 has a word now */) return bad("969: a history kind's word");
         dnecon::CreditsLeaf cl; cl.confirming = 100; cl.days.push_back({ 40, 30 }); cl.days.push_back({ 41, 50 });
         if (pay_conf_lines(cl) != "CONF day=40 until=3456000 amount=30\nCONF day=41 until=3542400 amount=50\nCONF day=- until=- amount=20\n" || !pay_conf_lines(dnecon::CreditsLeaf()).empty()) return bad("969: the rows being confirmed");
         if (pay_next_before(1, 0) != 0 || pay_next_before(5, 0) != 5 || pay_next_before(5, 5) != 0 || pay_next_before(5, 3) != 5 || pay_next_before(5, 9) != 0) return bad("969: the page below, at the floor");
@@ -10277,7 +10298,7 @@ static void wk_tick(double t) {
     if (!wk_on) return; static double t_last = -1e18; if (t - t_last < 1.0) return; t_last = t;
     const uint64_t un = pay_now(); const uint32_t today = (uint32_t) (un / 86400); wk_owner_watch(); r980_mend_tick();   /* v9.8zb (round 980; 3b.13c (D), WK-I24): no option */
     if (t - wk_t_look >= WK_LOOK_S) { wk_t_look = t; const bool old = t - wk_t_old >= WK_LOOK_OLD_S; if (old) wk_t_old = t; wk_look(today, old); if (old) wk_old_move(today);   /* v9.8y (round 974; 3b.13a) */ wk_rules_write(); wk_stock_look(today); }
-    wk_treq_tick(t, un); wk_bundle_tick(t, un, today); r977p_tick(t, un, today);   /* v9.8z (round 977; 3b.13b) */ r980_tick(t, today);   /* v9.8zb (round 980; 3b.13c) */
+    wk_treq_tick(t, un); wk_bundle_tick(t, un, today); r977p_tick(t, un, today);   /* v9.8z (round 977; 3b.13b) */ r980_tick(t, today);   /* v9.8zb (round 980; 3b.13c) */ r982_tick(t);   /* v9.8zc (round 982; 3b.13d (B)): the rows' file */
 }
 static std::string wk_control(const std::vector<std::string> & w) {   // `dir pay work`, `dir pay counts` (the program's token)
     if (!wk_on) return "err pay work: not on\n"; const uint64_t un = pay_now(); const uint32_t today = (uint32_t) (un / 86400);
@@ -10495,8 +10516,9 @@ static void r977p_answer(const dnecon::PayA & a, const PaySt & st) {
     if (!y.denied_known) { r977p_denied_n = -2; if (r977p_denied_said != st.epoch) { r977p_denied_said = st.epoch; tlog("PAY: the ledger names a denied list this answer does not carry: denied.txt is left as it is (directory-spec 3b.13b)\n"); fflush(stdout); } }
     else { const std::vector<std::string> ids = r977p_denied_ids(y.denied); const std::string before = wk_denied_last; r977p_denied_n = (int) ids.size();
         if (wk_denied_write(ids) && wk_denied_last != before) pay_ev("denied", ",\"n\":" + std::to_string(ids.size()));
+        r982_list_set(y.denied, st.epoch);   /* v9.8zc (round 982; 3b.13d (B)): the reasons of this list, for the rows */
         const std::set<std::string> deny(ids.begin(), ids.end()); bool ch = false;
-        for (size_t i = 0; i < wk_tickets.size();) { if (deny.count(wk_tickets[i].t.id)) { wk_tickets.erase(wk_tickets.begin() + (long) i); r977p_n_denied_own++; ch = true; } else i++; }
+        for (size_t i = 0; i < wk_tickets.size();) { if (deny.count(wk_tickets[i].t.id)) { r982_own_note(wk_tickets[i].t); /* v9.8zc (round 982; 3b.13d (B)): its row */ wk_tickets.erase(wk_tickets.begin() + (long) i); r977p_n_denied_own++; ch = true; } else i++; }
         if (ch) wk_tickets_write(); }
     (void) a; wk_rules_write();
 }
@@ -10712,7 +10734,7 @@ static std::string r980_paya10(const std::string & m, const std::string & nonce,
 }
 static void r980_own_drop(const std::vector<std::string> & ids) {   // a ticket of this computer's own stock that the list names leaves the stock (as 3b.13b's)
     const std::set<std::string> deny(ids.begin(), ids.end()); bool ch = false;
-    for (size_t i = 0; i < wk_tickets.size();) { if (deny.count(wk_tickets[i].t.id)) { wk_tickets.erase(wk_tickets.begin() + (long) i); r977p_n_denied_own++; ch = true; } else i++; }
+    for (size_t i = 0; i < wk_tickets.size();) { if (deny.count(wk_tickets[i].t.id)) { r982_own_note(wk_tickets[i].t); /* v9.8zc (round 982; 3b.13d (B)): its row */ wk_tickets.erase(wk_tickets.begin() + (long) i); r977p_n_denied_own++; ch = true; } else i++; }
     if (ch) wk_tickets_write();
 }
 static void r980_pages_look() {   // WK-I18: nothing is written until every page of the head checked together; no page is renamed, changed or removed
@@ -10729,6 +10751,7 @@ static void r980_pages_look() {   // WK-I18: nothing is written until every page
     if (!e.empty()) { r980_pg_state = 3; if (!r980_bad_said) { r980_bad_said = true; tlog("PAY: the %u pages of the denied list are there and do not check together (%s): denied.txt is left as it is (directory-spec 3b.13c, WK-I18)\n", (unsigned) h.pages, e.c_str()); fflush(stdout); } return; }
     const std::string before = wk_denied_last; if (!wk_denied_write(ids)) { r980_pg_state = 1; return; }   // the file could not be written: again at the next look
     r980_pg_state = 2; r980_pg_n = ids.size(); r977p_denied_n = (int) ids.size(); if (wk_denied_last != before) pay_ev("denied", ",\"n\":" + std::to_string(ids.size()));
+    { dnecon::DeniedList l982; if (!dnecon::denied_all_check10(pages, h, l982).empty()) l982.clear(); r982_list_set(l982, h.epoch); }   /* v9.8zc (round 982; 3b.13d (B)): the same pages' reasons, for the rows */
     r980_own_drop(ids); tlog("PAY: the denied list of %zu tickets was read from its %u pages into denied.txt (directory-spec 3b.13c)\n", ids.size(), (unsigned) h.pages); fflush(stdout);
 }
 static void r980_answer() {
@@ -10972,6 +10995,86 @@ static bool r980_selftest(std::string & why) {
     for (dnecon::Key * k : { &S, &O, &D, &TK, &X }) crypto_wipe(k->sk, 64);
     return true;
 }
+// v9.8zc (round 982; directory-spec 3b.13d (B); BUILT, NOT RUN but the self check): `dir pay denied own`, the tickets of this
+// computer's own stock that a checked denied list named, kept as rows in D\pay\work\denied-own (the node's own folder). No
+// option of its own: the rows are made where round 977's and round 980's code drops such a ticket, so only with --pay-work
+// and --pay-answers9. `dir pay denied` (three words) is round 980's, untouched (WK-I25)
+struct R982Row { std::string owner, id; uint8_t why = 0; uint32_t list = 0, tepoch = 0; uint64_t limit = 0, time = 0; };
+static const size_t R982_ROWS_MAX = 64;
+// ---- pure parts
+static std::string r982_why_word(uint8_t w) { return w == dnecon::DENY_DEBT ? "debt" : w == dnecon::DENY_HEAD ? "removed" : std::to_string((int) w); }
+static std::string r982_row_line(const R982Row & r) { return "DENIEDOWN id=" + dir_hexs(r.id) + " why=" + r982_why_word(r.why) + " list=" + pay_u(r.list) + " ticket=" + pay_u(r.tepoch) + " limit=" + pay_u(r.limit) + " time=" + pay_u(r.time) + "\n"; }
+static std::string r982_file_line(const R982Row & r) { return dir_hexs(r.owner) + " " + dir_hexs(r.id) + " " + pay_u(r.why) + " " + pay_u(r.list) + " " + pay_u(r.tepoch) + " " + pay_u(r.limit) + " " + pay_u(r.time) + "\n"; }
+// a line of the file: taken only when it is of the form and of this owner key
+static bool r982_file_read(const std::string & line, const std::string & owner, R982Row & r) {
+    const std::vector<std::string> w = pay_words(line); uint64_t a = 0, b = 0, c = 0, d = 0, e = 0; std::string o, id;
+    if (w.size() != 7 || !dnecon::unhex(w[0], o) || o.size() != 32 || o != owner || !dnecon::unhex(w[1], id) || id.size() != 16) return false;
+    if (!pay_num(w[2], a) || a > 255 || !pay_num(w[3], b) || b > 0xffffffffull || !pay_num(w[4], c) || c > 0xffffffffull || !pay_num(w[5], d) || !pay_num(w[6], e)) return false;
+    r.owner = o; r.id = id; r.why = (uint8_t) a; r.list = (uint32_t) b; r.tepoch = (uint32_t) c; r.limit = d; r.time = e; return true;
+}
+// a row joins the rows once (an id held for that owner is not added again); above the bound the oldest leaves
+static bool r982_rows_add(std::vector<R982Row> & v, const R982Row & r) { for (auto & x : v) if (x.id == r.id && x.owner == r.owner) return false; v.push_back(r); while (v.size() > R982_ROWS_MAX) v.erase(v.begin()); return true; }
+static std::string r982_own_text(const std::vector<R982Row> & v, const std::string & owner, bool on) { if (!on) return "err pay denied own: not on\n"; std::string o; for (auto & r : v) if (r.owner == owner) o += r982_row_line(r); return o + "ok\n"; }
+static std::string r982_file_text(const std::vector<R982Row> & v, const std::string & owner) { std::string s; for (auto & r : v) if (r.owner == owner) s += r982_file_line(r); return s; }
+// ---- the state
+static std::vector<R982Row> r982_rows; static std::map<std::string, uint8_t> r982_why; static uint32_t r982_list_epoch = 0;
+static bool r982_dirty = false, r982_fail_said = false, r982_loaded = false; static double r982_t_write = -1e18;
+static void r982_load_once() {   // the file's good lines of this computer's present owner key; once, with earning on
+    if (r982_loaded || !wk_on) return; r982_loaded = true; const std::string s = dc_read(wk_base() + "/denied-own", 1u << 16); size_t o = 0;
+    while (o < s.size()) { size_t nl = s.find('\n', o); if (nl == std::string::npos) nl = s.size(); R982Row r; if (r982_file_read(s.substr(o, nl - o), wk_owner, r)) r982_rows_add(r982_rows, r); o = nl + 1; }
+}
+static void r982_list_set(const dnecon::DeniedList & l, uint32_t epoch) { r982_why.clear(); for (auto & x : l) r982_why[x.first] = x.second; r982_list_epoch = epoch; }
+static void r982_own_note(const dnecon::PTicket & t) {   // called where a ticket of the stock leaves it because the checked list names it (WK-I26)
+    r982_load_once(); R982Row r; r.owner = wk_owner; r.id = t.id; const auto w = r982_why.find(t.id); r.why = w != r982_why.end() ? w->second : (uint8_t) 0;
+    r.list = r982_list_epoch; r.tepoch = t.epoch; r.limit = t.limit; r.time = pay_now();
+    if (r.owner.size() == 32 && r.id.size() == 16 && r982_rows_add(r982_rows, r)) r982_dirty = true;
+}
+static void r982_tick(double t) {   // from wk_tick (once a second, earning on): the file written whole beside itself and renamed, 5 s between two writes
+    r982_load_once(); if (!r982_dirty || t - r982_t_write < 5.0) return; r982_t_write = t;
+    if (dir_write(wk_base() + "/denied-own", r982_file_text(r982_rows, wk_owner), false)) { r982_dirty = false; return; }
+    if (!r982_fail_said) { r982_fail_said = true; tlog("PAY: the rows of this computer's denied tickets cannot be written: they stay in memory, the node goes on (directory-spec 3b.13d, WK-I2)\n"); fflush(stdout); }
+}
+static bool r982_control(const std::vector<std::string> & w, std::string & out) {   // `dir pay denied own` alone; every other form is the older code's
+    if (w.size() != 4 || w[2] != "denied" || w[3] != "own") return false;
+    const bool on = wk_on && r977p_a9; if (on) r982_load_once(); out = r982_own_text(r982_rows, wk_owner, on); return true;
+}
+// ---- the self check's pay part of M982: on values made in memory alone (no socket, no file, no wait)
+static bool r982_pay_selftest(std::string & why) {
+    auto bad = [&](const char * s) { why = s; return false; };
+    // (A) the history's kinds by words (WK-I27)
+    { const char * ws[5] = { "pool-out", "pool-back", "pool-work", "repaid", "pool-in" }; for (int k = 10; k <= 14; k++) if (pay_kind_word((uint8_t) k) != ws[k - 10]) return bad("the words of the kinds 10 to 14");
+      if (pay_kind_word(1) != "sent" || pay_kind_word(2) != "received" || pay_kind_word(3) != "earned" || pay_kind_word(4) != "spent" || pay_kind_word(6) != "held" || pay_kind_word(7) != "given-back" || pay_kind_word(8) != "split" || pay_kind_word(9) != "share" || pay_kind_word(250) != "lab") return bad("an older kind's word moved");
+      if (pay_kind_word(5) != "5" || pay_kind_word(15) != "15" || pay_kind_word(0) != "0" || pay_kind_word(255) != "255") return bad("WK-I27: a kind with no word is not its number"); }
+    { dnecon::Entry w; w.kind = dnecon::KIND_POOL_WORK; dnecon::put(w.tail, 30, 4); dnecon::put(w.tail, 9, 4); w.tail += std::string(16, '\x11'); dnecon::put(w.tail, 123456, 8); w.tail.push_back((char) 3);
+      if (pay_hist_more(w) != " until=30 wepoch=9 channel=" + std::string(32, '1') + " worth=123456 of=seeding") return bad("a pool-work entry's fields");
+      { dnecon::Entry x = w; x.tail.back() = (char) 2; dnecon::Entry y = w; y.tail.back() = (char) 4; dnecon::Entry z = w; z.tail.back() = (char) 9; if (pay_hist_more(x).find(" of=relay") == std::string::npos || pay_hist_more(y).find(" of=directory") == std::string::npos || pay_hist_more(z).find(" of=9") == std::string::npos) return bad("a pool-work entry's kind of work"); }
+      dnecon::Entry b; b.kind = dnecon::KIND_POOL_BACK; b.tail.push_back((char) 1); dnecon::put(b.tail, 9, 4); b.tail += std::string(16, '\x22'); dnecon::put(b.tail, 3, 2);
+      if (pay_hist_more(b) != " wepoch=9 channel=" + std::string(32, '2') + " m=3 exam=decoy") return bad("a pool-back entry's fields");
+      { dnecon::Entry x = b; x.tail[0] = (char) 2; dnecon::Entry y = b; y.tail[0] = (char) 7; if (pay_hist_more(x).find(" exam=idle") == std::string::npos || pay_hist_more(y).find(" exam=7") == std::string::npos) return bad("a pool-back entry's exam"); }
+      dnecon::Entry r; r.kind = dnecon::KIND_REPAID; dnecon::put(r.tail, 500, 8); if (pay_hist_more(r) != " debt=500") return bad("a repaid entry's field");
+      for (dnecon::Entry * e : { &w, &b, &r }) { dnecon::Entry x = *e; x.tail.pop_back(); if (!pay_hist_more(x).empty()) return bad("a field said for a tail one byte short"); }
+      dnecon::Entry o; o.kind = dnecon::KIND_POOL_OUT; o.tail = std::string(22, 'a'); dnecon::Entry i; i.kind = dnecon::KIND_POOL_IN; i.tail = std::string(32, 'b'); if (!pay_hist_more(o).empty() || !pay_hist_more(i).empty()) return bad("a field said for the network's own account's kinds"); }
+    // (B) the rows of `dir pay denied own`
+    { const std::string O(32, '\x0a'), P(32, '\x0b'); R982Row r; r.owner = O; r.id = std::string(16, '\x33'); r.why = dnecon::DENY_DEBT; r.list = 20431; r.tepoch = 20430; r.limit = 2000000; r.time = 1765300000;
+      if (r982_row_line(r) != "DENIEDOWN id=" + std::string(32, '3') + " why=debt list=20431 ticket=20430 limit=2000000 time=1765300000\n") return bad("a row's line");
+      { R982Row x = r; x.why = dnecon::DENY_HEAD; R982Row y = r; y.why = 9; if (r982_row_line(x).find(" why=removed ") == std::string::npos || r982_row_line(y).find(" why=9 ") == std::string::npos) return bad("a row's reason"); }
+      const std::string fl = r982_file_line(r); R982Row g;
+      if (fl != dir_hexs(O) + " " + std::string(32, '3') + " 1 20431 20430 2000000 1765300000\n") return bad("a row's line in the file");
+      if (!r982_file_read(fl, O, g) || g.id != r.id || g.why != r.why || g.list != r.list || g.tepoch != r.tepoch || g.limit != r.limit || g.time != r.time || g.owner != O) return bad("a file's line is not read back");
+      if (r982_file_read(fl, P, g)) return bad("a file's line of another owner is taken");
+      if (r982_file_read(dir_hexs(O) + " " + std::string(30, '3') + " 1 20431 20430 2000000 1765300000", O, g) || r982_file_read(dir_hexs(O) + " " + std::string(32, '3') + " 1 20431 20430 2000000 x", O, g)
+          || r982_file_read(dir_hexs(O) + " " + std::string(32, '3') + " 256 20431 20430 2000000 1", O, g) || r982_file_read(fl + " 1", O, g) || r982_file_read("", O, g)) return bad("a file's line out of form is taken");
+      std::vector<R982Row> v; if (!r982_rows_add(v, r) || r982_rows_add(v, r) || v.size() != 1) return bad("an id held is added twice");
+      { R982Row x = r; x.owner = P; if (!r982_rows_add(v, x) || v.size() != 2) return bad("the same id of another owner is not a row of its own"); }
+      if (r982_own_text(v, O, true) != r982_row_line(r) + "ok\n" || r982_own_text(v, std::string(32, '\x0c'), true) != "ok\n" || r982_own_text(v, O, false) != "err pay denied own: not on\n") return bad("the line's answers");
+      if (r982_file_text(v, O) != fl) return bad("the file holds another owner's row");
+      std::vector<R982Row> many; for (size_t k = 0; k < R982_ROWS_MAX + 1; k++) { R982Row x = r; x.id = std::string(15, '\x44') + std::string(1, (char) k); x.time = k; if (!r982_rows_add(many, x)) return bad("a new id is not added"); }
+      if (many.size() != R982_ROWS_MAX || many.front().time != 1 || many.back().time != R982_ROWS_MAX) return bad("the 65th row does not drop the first"); }
+    // WK-I25: round 980's three-word line, with its option off and on, as v9.8zb's
+    { dnecon::DeniedHead h0; if (r980_denied_line_of(false, true, h0, 1, 0, 1) != "err pay denied: not on\n" || r980_denied_line_of(true, false, h0, 1, 1, 1) != "DENIED epoch=0 total=0 pages=0 held=0 bad=0 state=none\nok\n") return bad("WK-I25: `dir pay denied` moved");
+      std::string o; if (r982_control({ "dir", "pay", "denied" }, o) || r982_control({ "dir", "pay", "denied", "x" }, o) || r982_control({ "dir", "pay", "denied", "own", "x" }, o) || !o.empty()) return bad("another form than `dir pay denied own` is taken by this round's code"); }
+    why.clear(); return true;
+}
 #endif   // MT_PAY (round 971: earning)
 // v9.8z (round 977, lane P; directory-spec 3b.13b): the three options of this lane, each without an argument and OFF by default. True
 // when the word was one of them (main's loop makes the one call). In a build without the path to the ledger the word is said and the
@@ -11002,6 +11105,9 @@ static bool r980_arg(const std::string & a) {
 }
 #ifndef MT_PAY
 static bool r980_selftest(std::string & why) { why = "not in this build (MT_NO_PAY, or no ledger header beside the tree); the options' defaults are off"; return !r980k_on; }
+#endif
+#ifndef MT_PAY
+static bool r982_pay_selftest(std::string & why) { why = "its pay part (3b.13d) is not in this build (MT_NO_PAY, or no ledger header beside the tree)"; return true; }   // v9.8zc (round 982)
 #endif
 static std::set<std::string> odv_keys_own, odv_keys_tell;   // as of the last look (every 0.5 s)
 static bool odv_sets() {   // true when either set changed
@@ -13528,9 +13634,32 @@ static std::string dir_status_line() {
         else { snprintf(d2, sizeof d2, "DIRDB asker=- b_out=%llu b_in=%llu\n", (unsigned long long) dir_n_b_out, (unsigned long long) dir_n_b_in); dbl = d2; } }
     return std::string(b) + dir_id_status() + dir_models_status() + dir_speeds_status() + dir_advice_status() + dir_units_status() + dir_heads_status() + dir_disk_status() + dir_agg_status() + dbl + r977v_status() /* round 977: DIRV6, only with --dir-dialback6 or --dir-meet6 */ + dir_own_control({ "dir", "owner", "status" }) + dir_core_status() + dir_rg_status() + ev;   // v9.5g: DIRID; v9.5h: DIRMODEL; v9.5i: DIRDB; v9.5j: OWNER   // v9.5b: and the cores' lines
 }
+// v9.8zc (round 982; directory-spec 10.17.1; BUILT, NOT RUN but the self check): `dir holders MODELHEX`, read from the head's
+// view as it stands. (pure) a view card's row, "" when it is none: a store door of the form (field 21: link-spec 15b's SP-I7)
+// and the model named in field 6 (its block) or in an entry of field 20 (a part it says it holds on disk). DIR-I150
+static std::string r982_holder_row(const mtcard::Card & c, const std::string & model16, const std::string & file) {
+    const uint16_t door = mtcard::store_door(c); if (door == 0 || model16.size() != 16) return std::string();
+    const std::string & k = mtcard::fld(c, mtcard::F_KEY); const std::string & b = mtcard::fld(c, mtcard::F_BLOCK); const bool blk = b.size() >= 20 && b.compare(0, 16, model16) == 0; std::string dk;
+    if (mtcard::has(c, mtcard::F_DISK)) for (auto & q : disk::read_field(mtcard::fld(c, mtcard::F_DISK))) if (q.id24.size() == 24 && q.id24.compare(0, 16, model16) == 0) { if (!dk.empty()) dk += ","; dk += std::to_string(mtcard::get(q.id24, 16, 2)) + "-" + std::to_string(mtcard::get(q.id24, 18, 2)); }
+    if (!blk && dk.empty()) return std::string();
+    return "HOLDER key=" + hex_of((const uint8_t *) k.data(), k.size()) + " block=" + (blk ? std::to_string(mtcard::get(b, 16, 2)) + "-" + std::to_string(mtcard::get(b, 18, 2)) : std::string("-"))
+        + " disk=" + (dk.empty() ? std::string("-") : dk) + " door=" + std::to_string((unsigned) door) + " card=" + (file.empty() ? std::string("-") : file) + "\n";
+}
+// DIR-I149: it reads the view and the names of the files written; it makes no want, no core, no search, no dial and no file
+static std::string r982_holders(const std::vector<std::string> & w) {
+    if (w.size() != 3) return "bad: dir holders MODELHEX\n";
+    std::string m(16, '\0'); if (!mtid::unhex(w[2], (uint8_t *) &m[0], 16)) return "bad: the model hash is 32 lower-case hex characters\n";
+    std::string o; int n = 0; const uint64_t un = dir_unix_s();
+    for (auto & kv : dir_view) { if (n >= 64) break; const DirView & v = kv.second;
+        const uint64_t is = mtcard::get(mtcard::fld(v.c, mtcard::F_TIME), 0, 8), tl = mtcard::get(mtcard::fld(v.c, mtcard::F_TIME), 8, 4); if (un >= is + tl) continue;   // (a card past its time: it leaves the view at the files' next turn)
+        std::string file; if (!dir_cards_d.empty()) { const auto wr = dir_wrote_card.find(v.name); if (wr != dir_wrote_card.end() && wr->second == v.bytes) file = v.name + ".card"; }
+        const std::string row = r982_holder_row(v.c, m, file); if (!row.empty()) { o += row; n++; } }
+    return o + "ok " + std::to_string(n) + "\n";
+}
 static std::string dir_control(const std::vector<std::string> & w) {
     if (!dir_on) return "bad: this node runs without --dir\n";
     if (w.size() == 2 && w[1] == "status") return dir_status_line();
+    if (w.size() >= 2 && w[1] == "holders") return r982_holders(w);   // v9.8zc (round 982; directory-spec 10.17.1): read from the view as it stands (DIR-I149)
     if (w.size() == 5 && (w[1] == "want" || w[1] == "drop")) {
         std::string m(16, '\0'); if (!mtid::unhex(w[2], (uint8_t *) &m[0], 16)) return "bad: the model hash is 32 lower-case hex characters\n";
         const long a = atol(w[3].c_str()), z = atol(w[4].c_str());
@@ -15863,11 +15992,72 @@ static bool selftest(std::string & why) {
 }
 }   // namespace pk
 static std::string pk_control_inv(const std::vector<std::string> & w) { return pk::control_inv(w); }
-static bool test_cmd_gated(const std::string & w0) { return w0 == "testdrop" || w0 == "rebind" || w0 == "paths" || w0 == "unsend-stall"; }   // (v9.7l: unsend-stall, 17.1 as built (6))   // (round 437: paths, link-path-spec 16's B6)   // v9.6l (link-spec 14): the tests' commands behind MTL_TEST
-static std::string control(const std::string & line) {
+// v9.8zc (round 982; link-spec 15c; BUILT, NOT RUN but the self check). ctl_split: a control line cut into words at spaces and
+// line ends, the loop control() has always had, moved here unchanged so that the self check can compare with it (CTL-I5).
+static std::vector<std::string> ctl_split(const std::string & line) {
     std::vector<std::string> w; size_t i = 0;
     while (i < line.size()) { while (i < line.size() && (line[i] == ' ' || line[i] == '\r' || line[i] == '\n')) i++; size_t j = i; while (j < line.size() && line[j] != ' ' && line[j] != '\r' && line[j] != '\n') j++; if (j > i) w.push_back(line.substr(i, j - i)); i = j; }
+    return w;
+}
+// (pure) the `dial` line's cut with quoted words (15c): a word whose first character is `"` runs to the next `"` no backslash
+// stands before; inside it `\"` is a quote and `\\` a backslash, any other backslash is refused; a space or the line's end
+// follows the closing quote. "" and the words, or the refusal's text. A line with no word that begins with `"` is cut as
+// ctl_split cuts it (CTL-I5); no byte of a quoted word is read as a word's end (CTL-I6)
+static std::string r982_qsplit(const std::string & line, std::vector<std::string> & w) {
+    w.clear(); size_t i = 0; const auto sep = [](char ch) { return ch == ' ' || ch == '\r' || ch == '\n'; };
+    while (i < line.size()) {
+        while (i < line.size() && sep(line[i])) i++; if (i >= line.size()) break;
+        if (line[i] != '"') { size_t j = i; while (j < line.size() && !sep(line[j])) j++; w.push_back(line.substr(i, j - i)); i = j; continue; }
+        std::string v; size_t j = i + 1; bool closed = false;
+        while (j < line.size()) { const char ch = line[j];
+            if (ch == '\r' || ch == '\n') break;
+            if (ch == '"') { closed = true; j++; break; }
+            if (ch == '\\') { if (j + 1 >= line.size() || (line[j + 1] != '"' && line[j + 1] != '\\')) return "in a quoted word a backslash stands before a quote or a backslash alone"; v.push_back(line[j + 1]); j += 2; continue; }
+            v.push_back(ch); j++; }
+        if (!closed) return "a quoted word with no closing quote";
+        if (j < line.size() && !sep(line[j])) return "a space after a quoted word's closing quote";
+        if (v.empty()) return "an empty quoted word";
+        w.push_back(v); i = j; }
+    return std::string();
+}
+// ---- the self check's line M982: pure (no socket, no file, no wait). Its pay part is r982_pay_selftest ("not in this build"
+// without the ledger's header)
+static bool r982_selftest(std::string & why) {
+    auto bad = [&](const char * s) { why = s; return false; };
+    // link-spec 15c, CTL-I5: a line with no word that begins with a quote, cut as the old loop cuts it
+    { const char * ls[12] = { "status\n", "dial C:\\a\\b.card store\r\n", "dial /tmp/x.card - hint as /tmp/y.card", "  dial   a   80  ", "dial a\tb 80", "dial a\"b\" 80", "dial a\\ b store", "dial", "", " \r\n", "dir want 00 0 15\n", "dial x\\\"y store" };
+      for (const char * l : ls) { std::vector<std::string> q; if (!r982_qsplit(l, q).empty() || q != ctl_split(l)) return bad("CTL-I5: a line with no quoted word is cut otherwise than before"); } }
+    // the quoted forms (CTL-I6)
+    { std::vector<std::string> q;
+      if (!r982_qsplit("dial \"C:\\\\Users\\\\A B\\\\D\\\\cards\\\\k-0-15.card\" store\n", q).empty() || q != std::vector<std::string>{ "dial", "C:\\Users\\A B\\D\\cards\\k-0-15.card", "store" }) return bad("a quoted Windows path with a space");
+      if (!r982_qsplit("dial \"/home/a b/c \\\"d\\\".card\" \"store\" as \"/x y/own.card\"", q).empty() || q != std::vector<std::string>{ "dial", "/home/a b/c \"d\".card", "store", "as", "/x y/own.card" }) return bad("two quoted words, a quote inside, a quoted `store`");
+      if (!r982_qsplit("dial \"a\tb  c\" -", q).empty() || q != std::vector<std::string>{ "dial", "a\tb  c", "-" }) return bad("a tab and two spaces inside quotes");
+      if (!r982_qsplit("dial \"a store\" 80", q).empty() || q.size() != 3 || q[1] != "a store") return bad("CTL-I6: a word inside quotes read as a second word");
+      if (r982_qsplit("dial \"a b store", q) != "a quoted word with no closing quote" || r982_qsplit("dial \"a b\n\" store", q) != "a quoted word with no closing quote" || r982_qsplit("dial \"a\\\"", q) != "a quoted word with no closing quote") return bad("a quote that is not closed is taken");
+      if (r982_qsplit("dial \"C:\\Users\\a b.card\" store", q) != "in a quoted word a backslash stands before a quote or a backslash alone" || r982_qsplit("dial \"a\\", q) != "in a quoted word a backslash stands before a quote or a backslash alone") return bad("a single backslash inside quotes is taken");
+      if (r982_qsplit("dial \"a b\"store", q) != "a space after a quoted word's closing quote" || r982_qsplit("dial \"a\"\"b\" store", q) != "a space after a quoted word's closing quote") return bad("a character right after the closing quote is taken");
+      if (r982_qsplit("dial \"\" store", q) != "an empty quoted word") return bad("an empty quoted word is taken"); }
+    // directory-spec 10.17.1, DIR-I150: a view card's row
+    { const std::string M(16, '\x5a'), X(16, '\x5b'), K(32, '\x07'); std::string kh; for (int i = 0; i < 32; i++) kh += "07";
+      mtcard::Card c; c.f[mtcard::F_KEY] = K; c.f[mtcard::F_BLOCK] = M + mtcard::f_u(0, 2) + mtcard::f_u(15, 2) + mtcard::f_u(4096, 4); c.f[mtcard::F_STORE] = mtcard::f_u(40123, 2);
+      if (r982_holder_row(c, M, "n.card") != "HOLDER key=" + kh + " block=0-15 disk=- door=40123 card=n.card\n" || r982_holder_row(c, M, "") != "HOLDER key=" + kh + " block=0-15 disk=- door=40123 card=-\n") return bad("a holder's row from its block");
+      if (!r982_holder_row(c, X, "n.card").empty() || !r982_holder_row(c, std::string(15, '\x5a'), "n.card").empty()) return bad("a row for another model");
+      mtcard::Card d = c; d.f[mtcard::F_BLOCK] = X + mtcard::f_u(0, 2) + mtcard::f_u(15, 2) + mtcard::f_u(4096, 4);
+      d.f[mtcard::F_DISK] = M + mtcard::f_u(16, 2) + mtcard::f_u(31, 2) + mtcard::f_u(4096, 4) + mtcard::f_u(65535, 2) + X + mtcard::f_u(32, 2) + mtcard::f_u(47, 2) + mtcard::f_u(4096, 4) + mtcard::f_u(9, 2) + M + mtcard::f_u(48, 2) + mtcard::f_u(63, 2) + mtcard::f_u(4096, 4) + mtcard::f_u(9, 2);
+      if (r982_holder_row(d, M, "n.card") != "HOLDER key=" + kh + " block=- disk=16-31,48-63 door=40123 card=n.card\n") return bad("a holder's row from its parts on disk");
+      { mtcard::Card e = d; e.f[mtcard::F_BLOCK] = c.f[mtcard::F_BLOCK]; if (r982_holder_row(e, M, "") != "HOLDER key=" + kh + " block=0-15 disk=16-31,48-63 door=40123 card=-\n") return bad("a holder's row from both"); }
+      { mtcard::Card e = c; e.f.erase(mtcard::F_STORE); mtcard::Card f = c; f.f[mtcard::F_STORE] = std::string(3, '\x01'); mtcard::Card g = c; g.f[mtcard::F_STORE] = mtcard::f_u(0, 2);
+        if (!r982_holder_row(e, M, "n.card").empty() || !r982_holder_row(f, M, "n.card").empty() || !r982_holder_row(g, M, "n.card").empty()) return bad("DIR-I150: a row for a card with no store door of the form"); }
+      { mtcard::Card e = d; e.f[mtcard::F_DISK] = d.f[mtcard::F_DISK].substr(1); if (!r982_holder_row(e, M, "n.card").empty()) return bad("a row from a field 20 out of form"); }
+      if (r982_holders({ "dir", "holders" }) != "bad: dir holders MODELHEX\n" || r982_holders({ "dir", "holders", std::string(32, 'a'), "0", "15" }) != "bad: dir holders MODELHEX\n" || r982_holders({ "dir", "holders", std::string(31, 'a') }) != "bad: the model hash is 32 lower-case hex characters\n" || r982_holders({ "dir", "holders", std::string(32, 'A') }) != "bad: the model hash is 32 lower-case hex characters\n") return bad("the line's refusals"); }
+    std::string pw; if (!r982_pay_selftest(pw)) { why = pw; return false; }
+    why = pw; return true;
+}
+static bool test_cmd_gated(const std::string & w0) { return w0 == "testdrop" || w0 == "rebind" || w0 == "paths" || w0 == "unsend-stall"; }   // (v9.7l: unsend-stall, 17.1 as built (6))   // (round 437: paths, link-path-spec 16's B6)   // v9.6l (link-spec 14): the tests' commands behind MTL_TEST
+static std::string control(const std::string & line) {
+    std::vector<std::string> w = ctl_split(line);   // v9.8zc (round 982): the same loop, now a function
     if (w.empty()) return "?\n";
+    if (w[0] == "dial" && line.find('"') != std::string::npos) { std::vector<std::string> q; const std::string e = r982_qsplit(line, q); if (!e.empty()) return "err dial: " + e + "\n"; w.swap(q); }   // v9.8zc (round 982; link-spec 15c): quoted words on the `dial` line alone; a line with no quote never comes here (CTL-I5)
     if (w[0] == "status") return status_all();
     if (test_cmd_gated(w[0]) && !getenv("MTL_TEST")) return "?\n";   // v9.6l (link-spec 14, TEST-I1; release-profile-spec D20): an unknown command without MTL_TEST, as `debug`
     if (w[0] == "rebind") {   // v4.3, tests: a new UDP port, as when a router gives us a new public port
@@ -17710,6 +17900,9 @@ int main(int argc, char ** argv) {
               st_line("selftest: earning EARN not in this build (MT_NO_PAY, or no ledger header beside the tree: directory-spec 3b.13)\n");
 #endif
             }
+            { std::string w982; const bool ok982 = r982_selftest(w982);   // v9.8zc (round 982): pure (no socket, no file, no wait)
+              st_line("selftest: round 982's pieces M982 %s%s%s%s\n", !ok982 ? "WRONG at " : "ok (link-spec 15c, CTL-I5 and CTL-I6: a control line with no quoted word cut as the old loop cuts it on twelve lines, a quoted path with spaces on the `dial` line, a quote and a backslash inside it, two quoted words, the four refusals; directory-spec 10.17.1, DIR-I150: a holder's row from its block, from its parts on disk and from both, none without a store door of the form, for another model or from a field 20 out of form, the line's refusals",
+                  !ok982 ? "" : w982.empty() ? "; 3b.13d, WK-I25 to WK-I27: the history's kinds 10 to 14 by their words and every older word unmoved, a kind with no word by its number, the three kinds' fields and none from a tail one byte short, a denied ticket's row and its file's line read back, refused out of form or of another owner, an id once, the 65th row, `dir pay denied` as round 980's)" : "; ", w982.c_str(), ok982 && !w982.empty() ? ")" : ""); }
             { std::string w980; const bool ok980 = r980_selftest(w980);   // v9.8zb (round 980): pure (no socket, no file, no wait)
               st_line("selftest: round 980's pieces M980 %s%s\n", !ok980 ? "WRONG at " : !w980.empty() ? "" : "ok (both options off by default and no new word with them off; directory-spec 3b.13c, WK-I17 to WK-I24: an older ledger's answer taken alike by the check of round L9 and of round L10, an answer under the newer record of the run taken, a signer's other parameters' record refused by the newer check alone; a denied list of 2,049 ids in three pages: its head against the root's commitment, the pages together, refused with one missing, swapped, changed, of another epoch or above the file's bound, a page with its proof and not with another's, denied.txt's text; the WORK line's words, the DENIED and KINDS lines; a count of seeding signed by the downloader's forms and taken by the seeder's check, refused for another receiver or worker, changed, cut, of another kind, day or epoch, a seq again, above what was sent, the sum over two channels, the downloader's own bound, the kept file read by the node's reader with no key readable, 0x79 made and read and its effect; the queued request's rule)", w980.c_str()); }
             { std::string zwhy, zpay; const char * zat = "";   // v9.8z (round 977): the five lanes' pieces, each pure (no socket, no file, no wait)

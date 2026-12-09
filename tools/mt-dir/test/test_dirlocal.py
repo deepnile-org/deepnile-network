@@ -349,6 +349,35 @@ try:
               all(x[0] is not None for x in (a12, b12, c12)) and a12[1:] == (1, 'ok strict=0 off_layout=0 models=1', 0) and b12[1:] == (0, 'ok strict=1 off_layout=1 models=1', 1) and c12[1:] == (2, 'ok strict=1 off_layout=0 models=1', 0),
               '(published after, cores, `dir layout`, the log\'s lines: off the edges without the option %s; with it %s; on the edges with it %s)' % (a12, b12, c12))
     else: print('NOTE L12 (5a.31, DIR-I31) needs a binary of round 977 (its selftest names M977)', flush=True)
+    # ---- L13 (round 982, mt-node v9.8zc; directory-spec 10.17.1, DIR-I149, DIR-I150): `dir holders MODELHEX`. WRITTEN, NOT RUN. A head
+    # of its own that wants two blocks of the model and is fed three cards made by the card tool under three keys: one with a store
+    # door (0-15), one with none (0-15), one with a door for the second block (16-31). NOT VERIFIED BEFORE A RUN: that a card the
+    # tool made alone (no node published it) passes the view's check with `store=` (mt-card r974's word for field 21) and `link=`;
+    # if it does not, the cards must come from three members that hold a `store-port` (OP10's way).
+    if 'M982' in st:
+        stop(ph, P['h_ctl']) if ph.poll() is None else None
+        K13 = [os.path.join(OUT, 'L13-%d.key' % i) for i in range(3)]
+        for k in K13: subprocess.run([CARD, 'proof', k, '0'], capture_output=True)
+        ph, DH13, CH13 = head('L13', KH, hcard); time.sleep(1.0)
+        w13 = [ctl(P['h_ctl'], 'dir want %s 0 15' % MODEL), ctl(P['h_ctl'], 'dir want %s 16 31' % MODEL)]
+        spec13 = (('door', K13[0], ['split=0', 'last=15', 'store=40123']), ('none', K13[1], ['split=0', 'last=15']), ('next', K13[2], ['split=16', 'last=31', 'store=40124']))
+        f13 = []
+        for tag, k, more in spec13:
+            cp = os.path.join(OUT, 'L13-%s.card' % tag); mk_card(k, cp, hand + more + ['link=' + link_key(k), 'seq=%d' % int(time.time() * 1000)]); f13.append(ctl(P['h_ctl'], 'dir feed %s' % cp))
+        time.sleep(1.5); st13a = ctl(P['h_ctl'], 'dir status'); files13a = sorted(os.listdir(CH13))
+        h13 = ctl(P['h_ctl'], 'dir holders %s' % MODEL).splitlines(); o13 = ctl(P['h_ctl'], 'dir holders %s' % ('5a' * 16))
+        bad13 = [ctl(P['h_ctl'], 'dir holders'), ctl(P['h_ctl'], 'dir holders %s 0 15' % MODEL), ctl(P['h_ctl'], 'dir holders %s' % MODEL.upper()), ctl(P['h_ctl'], 'dir holders %s' % MODEL[:31])]
+        st13b = ctl(P['h_ctl'], 'dir status'); files13b = sorted(os.listdir(CH13))
+        rows13 = [dict(x.split('=', 1) for x in l.split()[1:]) for l in h13 if l.startswith('HOLDER ')]
+        want13 = {dev_key(K13[0]): ('0-15', '40123'), dev_key(K13[2]): ('16-31', '40124')}
+        ok13 = (all(x.startswith('ok') for x in w13 + f13) and h13[-1:] == ['ok 2'] and len(rows13) == 2 and all(r.get('key') in want13 and (r.get('block'), r.get('door')) == want13[r['key']] and r.get('disk') == '-'
+                    and r.get('card') == '%s-%s.card' % (r['key'], r['block']) and os.path.exists(os.path.join(CH13, r['card'])) for r in rows13)
+                and o13 == 'ok 0\n' and bad13[:2] == ['bad: dir holders MODELHEX\n'] * 2 and bad13[2:] == ['bad: the model hash is 32 lower-case hex characters\n'] * 2
+                and files13a == files13b and [l for l in st13a.splitlines() if l.startswith('DIR ')] == [l for l in st13b.splitlines() if l.startswith('DIR ')])
+        check('L13 dir holders: the two fed cards with a store door named with their files, the one without it not; another model none; the refusals; the view, its files and `dir status` unchanged by the line (10.17.1, DIR-I149, DIR-I150)', ok13,
+              '(want %s, feed %s; the line %s; another model %r; refusals %s; files %d -> %d)' % ([x.strip() for x in w13], [x.strip() for x in f13], h13, o13.strip(), [x.strip()[:40] for x in bad13], len(files13a), len(files13b)))
+        stop(ph, P['h_ctl'])
+    else: print('NOTE L13 (10.17.1) needs a binary of round 982 (its selftest names M982)', flush=True)
 finally:
     for p in procs:
         try: p.kill()
