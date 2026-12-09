@@ -6,8 +6,10 @@
 
 It reads files only: no child is started, no port opened, nothing written. The sources are the work tree's files, or a
 commit's (--rev, by `git -c gc.auto=0 show REV:PATH`). Each failure is one MISS line; exit 0 with none, 1 with any, 2 when
-an input cannot be read. --selftest: the profile as it is gives no miss, and each of 21 changes made in memory gives at
-least one miss of its own check (C1-C12 and C14, as section 8 names them). C14 (round 931, RP-I11): each line section 6's
+an input cannot be read. --selftest: the profile as it is gives no miss, and each of 27 changes made in memory gives at
+least one miss of its own check (C1-C12, C14 and C15, as section 8 names them). Round 985 (RP-I12 to RP-I14): mt-node's
+options are those main's loop compares and those the option readers it calls compare; C15: a file the sources include that
+reads the environment is itself a source; UNTRIED: the names never tried, a C5 miss in a profile whatever the audit says. C14 (round 931, RP-I11): each line section 6's
 Read-at column cites holds its row's name, in the child's sources (a llama.cpp/src/ line: one of the patch's added lines). Since round 394 a source ending in .patch is read as its
 added lines in the files the release builds (src/ and ggml/src/ but ggml/src/ggml-rpc/: release-profile-spec 4.7).
 --outside (program-spec 85, round P74; hs-o3-design 8.3, INV-13, decision 224): the profile will run on devices outside
@@ -15,7 +17,7 @@ the lab, so C13 checks head-serve's exam share is on (the set's exam-share.txt b
 and its MT_BLOCK_BEACON names a file the set holds. --set DIR: the folder that will be {bin} (default tools/release, at
 --rev when given). The selftest checks C13 with sets made in memory.
 """
-import argparse, copy, json, os, re, subprocess, sys
+import argparse, copy, json, os, posixpath, re, subprocess, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 PROFILE = os.path.join(ROOT, 'tools', 'release', 'profile.json')
@@ -41,6 +43,18 @@ CLASSES = set('PORWTIX')
 ONE_SHOT = {'--selftest', '--make-keys', '--protect-keys', '--show-keys', '--router-kind', '--make-invite', '--advice', '--check-head',
             'block-id'}   # round 453: mt-block's one-shot subcommand block-id (block-layer-spec 8k), never a child's argv
 GUARDS = {'MT_BLOCK_MEM_CHECK', 'MT_BLOCK_PAGING_PAGES', 'MT_BLOCK_HEAD_RAM_KEEP_GB'}   # RP-I9: never in a profile
+# round 985 (RP-I14; release-profile-spec 8 and 10): never tried, so never in a profile, whatever class section 6 gives the
+# row. A name leaves this list in the round that registers its trial's result (and, where it changes what a person's
+# device does, the owner's word)
+UNTRIED = {'--pay-signers', '--pay-forward', '--pay-intake-direct', '--pay-work', '--pay-tickets', '--pay-answers9',
+           '--pay-evidence', '--pay-fwd-large', '--pay-answers10', '--pay-kinds', '--suspend-notice', '--dir-quiet',
+           '--dir-look', '--dir-dialback6', '--dir-meet6', '--relay-window-mend', '--opener-ttl', '--loop-qos',
+           '--dir-revoke-swarm', '--dir-layout-strict', '--dir-recover',
+           'MT_BLOCK_ECONOMY', 'MT_BLOCK_ECONOMY_DIR', 'MT_BLOCK_ECONOMY_REQUIRE', 'MT_BLOCK_INLOG_DIR', 'MT_BLOCK_INLOG_MB',
+           'MT_BLOCK_EXAM_PROJECTS', 'MT_BLOCK_EXAM_OUTCOME', 'MT_BLOCK_EXAM_CHOOSE', 'MT_BLOCK_NEWCOMERS'}
+# round 985 (C15, RP-I13): where an #include "F" is looked for after the including file's own folder; a name found in none
+# is another tree's (llama.cpp's, zstd's) and is not followed
+INCLUDE_DIRS = ('tools/crypto', 'tools/mt-block', 'tools/mt-dir', 'tools/mt-link', 'tools/obs', 'tools/ledger')
 AUDITED = ('MT_BLOCK_', 'MTL_', 'MTD_', 'DN_', 'LLAMA_MT_')   # RP-I7: the prefixes whose every read name has an audit row (LLAMA_MT_ since round 394)
 PATCH_BUILT = ('src/', 'ggml/src/')   # round 394 (4.7, section 8): a .patch source is read as its added lines in these files
 PATCH_NOT_BUILT = ('ggml/src/ggml-rpc/',)   # (GGML_RPC is off in the release build: update-trust-spec 4e)
@@ -200,11 +214,42 @@ def env_reads(text):   # the names a source reads by a getenv (or its two wrappe
     return names
 
 
-def node_options(text):   # mt-node's option loop: `a == "--x"` inside main
+def node_options(text):   # mt-node's option loop: `a == "--x"` inside main; since round 985 (RP-I12) also what each option
+    # reader compares: a function the loop hands the argument to (NAME(a ...), defined `static bool NAME(const std::string & a`
+    # and read from that line to the first line that is `}` alone
     i = text.find('int main(int argc, char ** argv)')
     if i < 0: raise Inputs("mt-node's main not found")
     j = text.find('unknown: %s', i)
-    return set(re.findall(r'a == "(--[a-z0-9-]+)"', text[i:j if j > 0 else len(text)]))
+    loop = text[i:j if j > 0 else len(text)]
+    out = set(re.findall(r'a == "(--[a-z0-9-]+)"', loop))
+    for name in sorted(set(re.findall(r'\b([A-Za-z_][A-Za-z0-9_]*)\(a[,)]', loop))):
+        m = re.search(r'\nstatic bool %s\(const std::string & a\b[^\n]*\{' % re.escape(name), text)
+        if not m: continue
+        e = text.find('\n}', m.end())
+        out |= set(re.findall(r'a [!=]= "(--[a-z0-9-]+)"', text[m.start():e if e > 0 else len(text)]))
+    return out
+
+
+INCLUDE = re.compile(r'^[ \t]*#[ \t]*include[ \t]*"([^"\n]+)"', re.M)
+
+
+def include_closure(starts, read):   # round 985 (C15): the files the starts include, directly or through another; read(path)
+    # gives a file's text or None when there is no such file
+    seen, todo = [], list(starts)
+    while todo:
+        p = todo.pop(0)
+        if p in seen: continue
+        t = read(p)
+        if t is None: continue
+        seen.append(p)
+        for m in INCLUDE.finditer(t):
+            name = m.group(1).replace('\\', '/')
+            for q in [posixpath.join(posixpath.dirname(p), name)] + [d + '/' + name for d in INCLUDE_DIRS]:
+                q = posixpath.normpath(q)
+                if q.startswith('..') or q.startswith('/'): continue
+                if q in seen or q in todo: break
+                if read(q) is not None: todo.append(q); break
+    return seen
 
 
 def block_subcommands(text):
@@ -385,6 +430,16 @@ def check(profile_text, spec_text, rev, sources_cache=None, outside=None):
         ps = prog_sources.setdefault(c['program'], [])
         ps.extend(s for s in c['sources'] if s not in ps)   # C14 (round 931): the files a row of this program may cite
         prog = c['program']
+        # C15 (round 985, RP-I13): a file the sources include, directly or through another, that reads the environment is a source
+        def inc(path):
+            k = ('include', path)
+            if k not in cache:
+                try: cache[k] = read_source_raw(path, rev)
+                except Inputs: cache[k] = None
+            return cache[k]
+        for q in include_closure([x for x in c['sources'] if not x.endswith('.patch')], inc):
+            if q not in c['sources'] and any('getenv' in code_part(l) for l in inc(q).split('\n')):
+                miss('C15', '%s: its sources include %s, which reads the environment and is not among them (RP-I13)' % (where, q))
         # C4: argv and options
         for a in c['argv']:
             if not isinstance(a, str): miss('C1', '%s: an argv word that is not a string' % where); continue
@@ -409,6 +464,7 @@ def check(profile_text, spec_text, rev, sources_cache=None, outside=None):
                 seen.add(o)
                 if o not in opts: miss('C4', '%s: %s is not an option of mt-node\'s parser' % (where, o))
                 if o in ONE_SHOT: miss('C5', '%s: %s is a one-shot command (RP-I2)' % (where, o))
+                if o in UNTRIED: miss('C5', '%s: %s was never tried: absent in a release (RP-I14; section 10)' % (where, o))   # round 985
                 placeholders_ok(val, miss, '%s %s' % (where, o))
                 row = audit.get((o, 'mt-node'))
                 if not row: miss('C7', '%s: %s has no audit row' % (where, o))
@@ -426,6 +482,7 @@ def check(profile_text, spec_text, rev, sources_cache=None, outside=None):
             if '_TEST' in n or n.startswith(('MTL_TEST', 'MTD_')): miss('C5', '%s: %s is a test switch\'s name (RP-I2)' % (where, n))
             if n.startswith('LAB_'): miss('C5', '%s: %s is a lab switch\'s name (RP-I2; program-spec 81.5)' % (where, n))
             if n in GUARDS: miss('C9', '%s: %s would turn a guard off (RP-I9)' % (where, n))
+            if n in UNTRIED: miss('C5', '%s: %s was never tried: absent in a release (RP-I14; section 10)' % (where, n))   # round 985
             placeholders_ok(e['value'], miss, '%s %s' % (where, n))
             row = audit.get((n, prog))
             if not row: miss('C7', '%s: %s has no audit row for %s' % (where, n, prog)); continue
@@ -517,6 +574,11 @@ def selftest(profile_text, spec_text, rev):
             r'(\n\| `MT_BLOCK_NGL` \|(?:(?:[^|\n\\]|\\.)*\|){4}(?:[^|\n\\]|\\.)*?mt-block\.cpp:)\d+', r'\g<1>1', s, count=1)),
         ('C14', "a llama.cpp row's Read-at line off the patch's added lines", None, lambda s: re.sub(
             r'(\n\| `LLAMA_MT_WAKE` \|(?:(?:[^|\n\\]|\\.)*\|){4}(?:[^|\n\\]|\\.)*?llama\.cpp/src/[A-Za-z0-9_./-]+:)\d+', r'\g<1>1', s, count=1)),
+        # round 985: an option an option reader parses (RP-I12); the include closure (C15); the untried list alone (RP-I14)
+        ('C7', "an option reader's option, its audit row taken out", None, lambda s: re.sub(r'\n\| `--dir-meet6` \|[^\n]*', '', s, count=1)),
+        ('C15', "a header that reads the environment taken out of the member's sources", lambda p: role(p, 'member')['sources'].remove('tools/mt-block/mt-wc.h'), None),
+        ('C5', 'an untried option given, its audit row made O', lambda p: role(p, 'node')['args'].append({'opt': '--dir-quiet', 'flag': '{open}'}),
+         lambda s: s.replace('\n| `--dir-quiet` | mt-node | W | - |  |', '\n| `--dir-quiet` | mt-node | O | node | `{open}` |', 1)),
     ]
     # program-spec 85.4: C13 with sets made in memory (code None: no C13 miss wanted)
     B = b'{"v":2,"chains":[]}\n'

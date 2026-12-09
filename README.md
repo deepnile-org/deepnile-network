@@ -14,7 +14,7 @@ It is work in progress, published as we build it. Nothing here is released yet.
 | `tools/mt-link` | **mt-node**, one device's single door to every partner: a long-lived UDP port, NAT traversal, encrypted sessions (Noise IK on Monocypher), relays when no direct path exists, the members' swarm. `test/` holds its emulation list: whole networks of nodes on one computer, with routers and losses simulated. |
 | `tools/mt-block` | **mt-block**, the block layer: a member serves its layers of a GGUF model, the head chains the members and checks their answers. Built on llama.cpp. `suite/` runs it on real models. |
 | `tools/mt-dir` | the directory: a member's signed card (**mt-card**), the swarm's view, how members meet and spread. |
-| `tools/crypto` | Ed25519 and SHA-512 (`dn-sign.h`) on Monocypher, one copy for every program. |
+| `tools/crypto` | Ed25519 and SHA-512 (`dn-sign.h`) on Monocypher, SHA-256 (`dn-sha256.h`) and the system's random source (`dn-random.h`), one copy of each for every program. |
 | `tools/integrity` | the hidden exams' generator and the measurements behind the integrity checks. |
 | `tools/obs` | latency observability: push-sum averaging with masks (`mt-agg.h`) and its simulator. |
 | `tools/run` | the runner that keeps a device's servers alive and stops them on request. |
