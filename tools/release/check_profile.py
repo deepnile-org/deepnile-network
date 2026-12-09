@@ -29,6 +29,7 @@ PLACEHOLDERS = {'data', 'bin', 'logs', 'udp_port', 'ctl', 'ctl_token_file', 'own
                 'modelhex',   # rounds 480-481 (E.17 (a)): the member's MT_BLOCK_UNITS_MODEL
                 'exam_share', 'local_cards',
                 'own_keys_file',   # program-spec 146 (round P146): the member's MT_BLOCK_OWN_KEYS (block-layer-spec 8s)
+                'key_ages_file', 'proven_file',   # program-spec 157 (round P148): the member's MT_BLOCK_KEY_AGES, head-serve's MT_BLOCK_PROVEN_FILE
                 'files'}   # program-spec 98.2 (round P98): the release's data files' folder (a Mac bundle's Contents/Resources)   # program-spec 81 (P69; G.36 (c)): head-serve's exam share, the local cards' folder
 ACTIONS = {'again', 'refused', 'repair', 'stop', 'end', 'end-failed', 'end-unavailable'}   # section 3.6
 ROLES = {'node', 'member', 'head', 'head-serve'}
@@ -495,6 +496,8 @@ def selftest(profile_text, spec_text, rev):
         ('C5', 'a one-shot subcommand', lambda p: role(p, 'member')['argv'].__setitem__(0, 'block-id'), None),   # round 453
         ('C8', 'an unknown placeholder', lambda p: role(p, 'member')['env']['MT_BLOCK_OFFER'].__setitem__('value', '{nope}/x'), None),
         ('C8', "the own keys file's placeholder under another name", lambda p: role(p, 'member')['env']['MT_BLOCK_OWN_KEYS'].__setitem__('value', '{own_keys}'), None),   # P146
+        ('C8', "the key ages file's placeholder under another name", lambda p: role(p, 'member')['env']['MT_BLOCK_KEY_AGES'].__setitem__('value', '{key_ages}'), None),   # P148
+        ('C8', "the proven file's placeholder under another name", lambda p: role(p, 'head-serve')['env']['MT_BLOCK_PROVEN_FILE'].__setitem__('value', '{proven}'), None),   # P148
         ('C8', 'a lab path', lambda p: role(p, 'head-serve')['env']['MT_BLOCK_TRUST'].__setitem__('value', 'C:\\work\\trust.txt'), None),
         ('C2', 'a wrong version', lambda p: role(p, 'node').__setitem__('version', 'mt-node v9.6i'), None),
         ('C9', 'a margin of 512', lambda p: p.__setitem__('guard_margin_mb', 512), None),
