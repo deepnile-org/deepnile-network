@@ -279,8 +279,10 @@ def ro4():
         c.keep('m', m); c.keep('a', p['ca']); c.keep('b', p['cb'])
     finally: c.close()
 
-def ro5():
-    c = Case('ro5', 5)
+def ro5(run=1):   # round 965 (B.37): --runs repeats it, as RO9: the sinks' counts and hashes begin anew at each run
+    c = Case('ro5' if run == 1 else 'ro5-%d' % run, 5)
+    for k in SINKS:
+        with k.lock: k.n = 0; k.h = hashlib.sha256()
     try:
         m, mudp = c.member(extra=['--relay-offer', '800'])
         ok, _ = c.announced(m, M_IP); via = 'relay:%s:%d' % (M_IP, mudp)
@@ -324,7 +326,7 @@ def ro5():
             check('RO5 both transfers whole and in order', all(whole), '(%s; %s of %d bytes; %.0f s after the 20)' % (whole, [k.n for k in SINKS], TOTAL, time.time() - t_end))
             check('RO5 neither pair cut meanwhile', all(up(sess(p['ca'])) and via in sess(p['ca']) for p in ps), '')
             for u in pu: u.close()
-            R['ro5'] = dict(rate=rate, seconds=secs, peak=rnum(l, 'peak_kbit'), drops=rhead(l)[2], got=[k.n for k in SINKS])
+            R['ro5' if run == 1 else 'ro5-%d' % run] = dict(rate=rate, seconds=secs, peak=rnum(l, 'peak_kbit'), drops=rhead(l)[2], got=[k.n for k in SINKS])
         c.keep('m', m)
         for i, p in enumerate(ps): c.keep('a%d' % i, p['ca'])
     finally: c.close()
@@ -444,10 +446,10 @@ try:
     v93f = BIN_VL >= (9, 3, 'f')   # RO9-RO11: v9.3f on (B.35)
     for name, fn in (('RO1', ro1), ('RO2', ro2), ('RO3', ro3), ('RO4', ro4), ('RO5', ro5), ('RO6', ro6), ('RO7', ro7)) + ((('RO9', ro9), ('RO10', ro10), ('RO11', ro11)) if v93f else ()):
         if ONLY and name not in ONLY: continue
-        if name == 'RO9':
+        if name in ('RO9', 'RO5'):   # (round 965: RO5 too)
             for k in range(A.runs):
-                try: ro9(k + 1)
-                except Exception as e: check('RO9 ran to its end', False, '(%s: %s)' % (type(e).__name__, e))
+                try: fn(k + 1)
+                except Exception as e: check('%s ran to its end' % name, False, '(%s: %s)' % (type(e).__name__, e))
             continue
         try: fn()
         except Exception as e: check('%s ran to its end' % name, False, '(%s: %s)' % (type(e).__name__, e))

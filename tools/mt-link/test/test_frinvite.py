@@ -54,7 +54,7 @@ ap.add_argument('--card-exe', default=os.path.join(HERE, '..', '..', 'mt-dir', '
 ap.add_argument('--only', default='main,own,life,slots,restart,cut'); ap.add_argument('--out', default=''); ap.add_argument('--json', default='')
 AR = ap.parse_args()
 ONLY = set(w for w in AR.only.split(',') if w)
-WORDS = ['main', 'own', 'life', 'slots', 'restart', 'cut', 'lan', 'hard', 'hardold']   # (round 962: hardold FI16; with lan and hard outside the default list)
+WORDS = ['main', 'own', 'life', 'slots', 'restart', 'cut', 'lan', 'hard', 'hardold', 'usedrs', 'takers', 'lines']   # (round 962: hardold FI16; with lan and hard outside the default list)
 if ONLY - set(WORDS): sys.exit('--only takes %s: not %s' % (', '.join(WORDS), AR.only))
 BIN = os.path.abspath(AR.bin); CARD = os.path.abspath(AR.card_exe)
 OUT = os.path.abspath(os.path.join(AR.out or HERE, 'frinvite-' + time.strftime('%H%M%S'))); os.makedirs(OUT, exist_ok=True)
@@ -340,12 +340,55 @@ def restart_chain():   # FI8, FI9
     T = Node('T', 18, owner=owner_key(52), env={'MTL_TEST_INV_LIFE_S': '45', 'MTL_TEST_PAIR_DIE': '1'}); U = Node('U', 19, owner=owner_key(53)); ENG.extend([T, U])
     text, kn, r = inew(T); t0 = time.time(); tk = itake(U, text) if text else '-'
     td, _ = wait(lambda: not T.on(), 40, 0.1); fd = T.ifile(); T.env = {'MTL_TEST_INV_LIFE_S': '45'}; T.start(); time.sleep(1.5)
-    s9 = T.ist('made').get('state'); said = T.log().count('a key was paired with it'); f9 = T.ifile()
-    tu, _ = wait(lambda: U.end('taken')[0] == 'failed', 60, 0.3); eu = U.end('taken')
-    check('FI9', text is not None and tk == 'ok' and td is not None and fd and s9 == 'none' and said == 1 and not f9 and tu is not None and eu in (('failed', 'expired'), ('failed', 'no answer')) and not T.mutual() and not U.mutual(),
-          'T stops right after PAIRED (%s s after the take "%s"; its file still there %s) and is started again: its made side %s, "a key was paired with it" said %d, the file then %s; U %s after %s s (the text\'s 45 s; "used" is not told after a restart: named); mutual on T %d, on U %d' % (
-              td, tk, fd, s9, said, f9, eu, tu, len(T.mutual()), len(U.mutual())))
+    s9 = T.ist('made').get('state'); said = T.log().count('the invite on the disk was used before this start'); f9 = T.ifile()
+    tu, _ = wait(lambda: U.end('taken')[0] == 'failed', 60, 0.3); eu = U.end('taken'); time.sleep(1.0); nu = ulines(T); il = ilines(T); uo = num(T.line('INVITE side=made', 'dir friend invite-status'), 'used_out')
+    # round 965 (v9.8v; 3b.12, FRI-I11, FRI-I12): turned. The spent invite is kept as used: U is told "used" (or ends "no answer"
+    # when its session was sealed before T stopped), never "expired"; T's invite.used holds one line; its peers file no line of the invite
+    check('FI9', text is not None and tk == 'ok' and td is not None and fd and s9 == 'none' and said == 1 and not f9 and tu is not None and eu in (('failed', 'used'), ('failed', 'no answer')) and nu == 1 and il == 0 and (eu[1] != 'used' or uo >= 1) and not T.mutual() and not U.mutual(),
+          'T stops right after PAIRED (%s s after the take "%s"; its file still there %s) and is started again: its made side %s, "used before this start" said %d, the file then %s; U %s after %s s (never "expired"); T\'s invite.used lines %d, its peers file\'s lines of an invite %d, used_out %d; mutual on T %d, on U %d' % (
+              td, tk, fd, s9, said, f9, eu, tu, nu, il, uo, len(T.mutual()), len(U.mutual())))
     T.stop(); U.stop()
+
+# ======== round 965 (mt-node v9.8v): written, not run. Neither file's lines are ever printed: counts alone
+def ulines(n):   # the lines of its D\owner\invite.used
+    try: return len([l for l in open(os.path.join(n.d, 'owner', 'invite.used')).read().split('\n') if l])
+    except OSError: return 0
+def tfile(n): return os.path.exists(os.path.join(n.d, 'owner', 'invite.take'))
+def ilines(n):   # its peers file's lines under an invite's role (i and 16 hex)
+    try: return len([l for l in open(n.peers).read().split('\n') if re.match(r'i[0-9a-f]{16}\s', l)])
+    except OSError: return 0
+def usedrs_chain():   # FI17 (3b.12 "Used after the inviting home's restart"): a third home takes a spent text after the home's restart
+    A = Node('A7', 30, owner=owner_key(60)); B = Node('B7', 31, owner=owner_key(61)); C = Node('C7', 32, owner=owner_key(62)); ENG.extend([A, B, C])
+    text, kn, r = inew(A); tk = itake(B, text) if text else '-'; f = iends(A, B) if tk == 'ok' else dict(ok=False, h=A.end('made'), n=('-', tk), s=0); time.sleep(1.5); n0 = ulines(A)
+    A.stop(); time.sleep(2.0); A.start(); time.sleep(1.5); n1 = ulines(A); u0 = num(A.line('INVITE side=made', 'dir friend invite-status'), 'used_out')
+    tkc = itake(C, text) if text else '-'; tc, _ = wait(lambda: C.ist('taken').get('state') in ('done', 'failed'), 40, 0.2); ec = C.end('taken'); u1 = num(A.line('INVITE side=made', 'dir friend invite-status'), 'used_out')
+    check('FI17', f.get('ok') and n0 == 1 and n1 == 1 and tkc == 'ok' and ec == ('failed', 'used') and tc is not None and u1 > u0 and C.fl()[2] == 'ok 0' and A.one('state') == 'mutual' and B.one('state') == 'mutual' and not tfile(C),
+          'B took A\'s invite (%s, %s); A\'s invite.used lines %d; A stopped and started: lines %d; C takes the text "%s": %s after %s s (40), A said "used" %d -> %d; C\'s list "%s", A and B still %s and %s; C\'s invite.take then %s' % (
+              f.get('h'), f.get('n'), n0, n1, tkc, ec, tc, u0, u1, C.fl()[2], A.one('state'), B.one('state'), tfile(C)))
+    for n in (A, B, C): n.stop()
+def takers_chain():   # FI18 (3b.12 "The taking side's run kept"): the taker stopped while looking, started again without a new take
+    A = Node('A8', 33, owner=owner_key(63)); B = Node('B8', 34, owner=owner_key(64)); ENG.extend([A, B])
+    text, kn, r = inew(A); A.stop()   # (A off: B looks)
+    tk = itake(B, text) if text else '-'; time.sleep(1.5); s0 = B.ist('taken').get('state'); f0 = tfile(B); l0 = num(B.line('INVITE side=taken', 'dir friend invite-status'), 'left')
+    B.stop(); time.sleep(3.0); A.start(); time.sleep(1.0); B.start(); time.sleep(1.0); s1 = B.ist('taken').get('state'); said = B.log().count('the invite being taken before this start is looked for again')
+    l1 = num(B.line('INVITE side=taken', 'dir friend invite-status'), 'left'); f = iends(A, B, 90); time.sleep(1.5)
+    check('FI18', text is not None and tk == 'ok' and s0 == 'looking' and f0 and s1 in ('looking', 'pairing', 'signing', 'done') and said == 1 and 0 < l1 <= l0 and f.get('ok') and A.one('state') == 'mutual' and B.one('state') == 'mutual' and not tfile(B),
+          'B takes the invite of a home that is off "%s": %s, its invite.take %s (left %d); B stopped, A started, B started with no new take: %s (left %d), said once %d; the ends %s and %s after %s s; the lists %s and %s; B\'s invite.take then %s' % (
+              tk, s0, f0, l0, s1, l1, said, f.get('h'), f.get('n'), f.get('s'), A.one('state'), B.one('state'), tfile(B)))
+    # a file whose time is over is removed and nothing is taken up
+    B.stop(); open(os.path.join(B.d, 'owner', 'invite.take'), 'w').write('DNFI1T %s %s %d it-old 0\n' % (A.link, os.urandom(32).hex(), int(time.time()) - 10)); B.start(); time.sleep(1.5)
+    check('FI18 a dead file', not tfile(B) and B.ist('taken').get('state') in ('none', 'done', 'failed') and B.log().count('its time is over') == 1 and B.one('state') == 'mutual',
+          'an invite.take whose time is over at B\'s start: the file then %s, its taken side %s, said %d; its friendship still %s' % (tfile(B), B.ist('taken').get('state'), B.log().count('its time is over'), B.one('state')))
+    for n in (A, B): n.stop()
+def lines_chain():   # FI19 (FRI-I11): a spent invite's peers line leaves on both sides; a line under another role stays
+    A = Node('A9', 35, owner=owner_key(65)); A2 = Node('A29', 36); B = Node('B9', 37, owner=owner_key(66)); ENG.extend([A, A2, B])
+    p = pair(A, A2, NAME_2, SYS_2); w0 = len([l for l in open(A.peers).read().split('\n') if l]); f = ipair(A, B)
+    t, _ = wait(lambda: ilines(A) == 0 and ilines(B) == 0, 40, 0.5); w1 = len([l for l in open(A.peers).read().split('\n') if l]); time.sleep(8.0); look(A, B)
+    sa = A.log().count('the peers file\'s line of a spent invite taken out'); sb = B.log().count('the peers file\'s line of a spent invite taken out'); d, _ = A.devs()
+    check('FI19', p.get('ok') and f.get('ok') and t is not None and w0 >= 1 and w1 == w0 and sa == 1 and sb == 1 and A.one('state') == 'mutual' and B.one('state') == 'mutual' and A2.dev in d and ulines(A) == 1,
+          'A2 paired with A by a code (%s; A\'s peers file\'s lines %d); B took A\'s invite (%s, %s): no line of an invite in either peers file %s s after the ends (40), A\'s lines then %d; said on A %d, on B %d; 8 s later the lists %s and %s, A2 among A\'s computers %s; A\'s invite.used lines %d' % (
+              p.get('ok'), w0, f.get('h'), f.get('n'), t, w1, sa, sb, A.one('state'), B.one('state'), A2.dev in d, ulines(A)))
+    for n in (A, A2, B): n.stop()
 
 def cut_chain():   # FI10
     for c in (1, 2, 3):
@@ -440,7 +483,7 @@ try:
             except Exception as e: check(name, False, 'the test itself failed: %r' % (e,))
         return run
     def small():
-        for key, fn, nm in (('own', own_chain, 'FI3'), ('life', life_chain, 'FI5-FI6'), ('slots', slots_chain, 'FI7'), ('restart', restart_chain, 'FI8-FI9'), ('lan', lan_chain, 'FI14'), ('hard', hard_chain, 'FI15'), ('hardold', hardold_chain, 'FI16')):
+        for key, fn, nm in (('own', own_chain, 'FI3'), ('life', life_chain, 'FI5-FI6'), ('slots', slots_chain, 'FI7'), ('restart', restart_chain, 'FI8-FI9'), ('lan', lan_chain, 'FI14'), ('hard', hard_chain, 'FI15'), ('hardold', hardold_chain, 'FI16'), ('usedrs', usedrs_chain, 'FI17'), ('takers', takers_chain, 'FI18'), ('lines', lines_chain, 'FI19')):
             if key in ONLY: guard(fn, nm)()
     side = [threading.Thread(target=small, daemon=True)] + ([threading.Thread(target=guard(cut_chain, 'FI10'), daemon=True)] if 'cut' in ONLY else [])
     for th in side: th.start(); time.sleep(0.5)

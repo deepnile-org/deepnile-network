@@ -621,6 +621,20 @@ def oldt_chain():   # FC26 (FRC-I11 beside a v9.8t node; --old-t; not in the def
               'a v9.8t home of 256 friends ("%s") and a v9.8u home: the older %s, the newer %s after %s s (it was told nothing: f_said %s, f_bad %s); the newer keeps %s' % (rf, f['h'], f['n'], f.get('s'), b2.get('f_said'), b2.get('f_bad'), k or 'nothing'))
     finally: give(E, N)
 
+# ======== round 965 (mt-node v9.8v): written, not run
+def lost_chain():   # FC27 (3b.10 "a lost datagram between the two offers", FRC-I13; `--only lost`; not in the default list)
+    # A home of 256 friends fails at the other side's offer; MTL_TEST_FR_DROP_OFFER makes it send neither its own offer nor its
+    # refusal at that moment, as if both were lost. The other side says its offer again; the failed side answers it (v9.8v), so
+    # the other ends with the true word. The control: the same frame with a v9.8u node as the failing side cannot be had (the
+    # switch is new); the count f_out of the failing side says the answer went out after its end.
+    E = Node('E7', take(), owner=owner_key(96), env={'MTL_TEST_FR_DROP_OFFER': '1'}); F = Node('F7', take(), owner=owner_key(97)); ENG.extend([E, F])
+    try:
+        rf = ctl(E.ctl, 'dir friend test-fill 256', 20.0).strip(); f = fpair(E, F, 40); time.sleep(0.5); a, b2 = E.fpst(), F.fpst(); le = E.fl()[2]; k = kept(F)
+        check('FC27', rf == 'ok 256' and f['h'] == ('failed', 'too many friends') and f['n'] == ('failed', 'too many friends') and b2.get('f_said') == 'other' and a.get('f_bad') == '0' and b2.get('f_bad') == '0' and le == 'ok 256' and not k,
+              'a home of 256 friends ("%s") whose own offer and refusal are not sent at its failure: it %s, the other %s after %s s (told by the other side: f_said %s); f_bad %s and %s; its list "%s"; the other keeps %s' % (
+                  rf, f['h'], f['n'], f.get('s'), b2.get('f_said'), a.get('f_bad'), b2.get('f_bad'), le, k or 'nothing'))
+    finally: give(E, F)
+
 if not os.path.exists(BIN) or not os.path.exists(CARD): sys.exit('test_frcarry: %s or %s missing' % (BIN, CARD))
 start([sys.executable, os.path.join(HERE, 'fake_dht.py'), '%d,%d,%d' % (DHTP, DHTP + 1, DHTP + 2)], Fp('dht.out'))
 start([sys.executable, os.path.join(HERE, 'stun_fake.py'), str(STUNP), '127.0.0.1'], Fp('stun1.out'))
@@ -635,7 +649,7 @@ try:
         return run
     def small():
         for key, fn, nm in (('own', own_chain, 'FC2'), ('replay', replay_chain, 'FC5'), ('max', max_chain, 'FC11'), ('early', early_chain, 'FC14-FC16'),
-                             ('clock', clock_chain, 'FC17'), ('old', old_chain, 'FC18'), ('unconf', unconf_chain, 'FC21'), ('oldm', oldm_chain, 'FC22'), ('early2', early2_chain, 'FC23'), ('unchk', unchk_chain, 'FC24'), ('oldt', oldt_chain, 'FC26'), ('flist', flist_chain, 'FC19'), ('meet', meet_chain, 'FC20'), ('inmeet', inmeet_chain, 'FC25')):
+                             ('clock', clock_chain, 'FC17'), ('old', old_chain, 'FC18'), ('unconf', unconf_chain, 'FC21'), ('oldm', oldm_chain, 'FC22'), ('early2', early2_chain, 'FC23'), ('unchk', unchk_chain, 'FC24'), ('oldt', oldt_chain, 'FC26'), ('flist', flist_chain, 'FC19'), ('meet', meet_chain, 'FC20'), ('inmeet', inmeet_chain, 'FC25'), ('lost', lost_chain, 'FC27')):
             if key in ONLY: guard(fn, nm)()
     side = [threading.Thread(target=small, daemon=True)] + ([threading.Thread(target=guard(cut_chain, 'FC4'), daemon=True)] if 'cut' in ONLY else [])
     for th in side: th.start(); time.sleep(0.5)

@@ -511,6 +511,113 @@
 // (14) dir_sess_of finds a link partner's session by its device key, learned from its card. (15) `dir pay status` ends
 // with key=ok|none|moving|replaced. (16) The recnew event's `cancelled` says why. The selftest's NEW lines M962 and IMK.
 // Built, the self check alone ran.
+// v9.8v (round 965; directory-spec 3b.9-3b.12, 5a, 10.1, 10.13, 13.2; link-pake-spec 12.1 (b); link-spec PORT-I5): the lane's
+//       medium open items. (a) The hour between two unsigned RECNEWs is REC-I5's rule with the hour: over when the clock
+//       passes first + 3,600 s, at the latest after 3,600 s run with it held. (b) A side that fails at the other's FR_OFFER
+//       keeps its session 2 s and answers each further offer with its own (and its refusal's frame) again, 3 times at most
+//       (FRC-I13). (c) A spent invite's line leaves the peers file when its session has ended (FRI-I11); a spent invite is
+//       kept in D\owner\invite.used until its time, so "used" is told after a restart. (d) The taking side's run is kept in
+//       D\owner\invite.take and taken up at the start. (e) What each computer said it holds is kept in D\owner\held and told
+//       on by a computer that heard it itself: NEW directory datagram OWN_HEARD 0x74 (v9.8u drops it as unknown); the DEVICE
+//       line's NEW last field rec-by=own|kept|told|-. (f) W1's and W2's clocks per trusted key in D\gbchecks.txt. (g) An
+//       address a lookup gives again 40 s after its burst began gets a new burst of openers, 6 an address at most. (h) A
+//       second model of one key with the same layers: KEYHEX-FIRST-LAST-MODELHEX.card. (j) At the system's suspend notice
+//       every held core says its LEAVE and every core's tick is held 6 s (Windows: powrprof.dll's notification by a callback;
+//       Linux: --suspend-notice, logind's signal read from `gdbus monitor`; macOS: only with -DMTL_MAC_POWER). (k) A comment:
+//       a listening TCP port is never shared on Linux or macOS. (l) The list below. (m) `dir relays`' cards hand their
+//       addresses to the link as relay candidates, beside the DHT name's. (n) The home carries each REVOKE of its owner key
+//       to the ledger as a statement, once (D\pay\revoked). The selftest's NEW line M965. NOT built, named: the relay's
+//       one-second window (link-path-spec 8d, read and written down); --dir-quiet. Built, the self check alone ran.
+//
+// The environment names this file reads, in one list (round 965; open item E.8 (a); tools\mt-link\test\lint_switches.py
+// checks it: a name of the two families read anywhere below and not here, or here and read nowhere, is a finding).
+// A test switch is read only when MTL_TEST is set too, unless its line says "read without MTL_TEST" (the lint checks
+// that word against the reads; the ones read without the gate are older rounds' and are named, not mended, here).
+// TEST-SWITCHES-BEGIN
+//   MTL_TEST: the one gate: without it no name below that says "with MTL_TEST" does anything
+//   MTD_TEST_ACK_DELAY_MS: the swarm's ACKs held back that many ms (5a.17's measure in real processes)
+//   MTD_TEST_ADVICE_NOW: the advice's one-shot clock (AD3); read without MTL_TEST
+//   MTD_TEST_AGG_EPOCH_S: the aggregate's epoch in seconds; read without MTL_TEST
+//   MTD_TEST_ANSWER_CAP_S: the answer time's cap (5a.17's real-process measure)
+//   MTD_TEST_CLOCK_OFFSET_S: the directory's clock moved by that many seconds (03.2's L4); read without MTL_TEST
+//   MTD_TEST_DIALBACK_PORT: a dial-back request naming another port (DB4); read without MTL_TEST
+//   MTD_TEST_DIALBACK_S: the dial-back's period, its validity and the voters' limits in proportion; read without MTL_TEST
+//   MTD_TEST_NOT_YOUNG: no key counts as young (a lab of a few new keys); read without MTL_TEST
+//   MTD_TEST_REACHABLE: REACHABLE with a held core where no third device can dial back (10.13's frame)
+//   MTD_TEST_REGION: the node's region, 1 to 27 (5.1b: the tests' regions on one PC); read without MTL_TEST
+//   MTD_TEST_SHORT_ONE_S: 5a.27's short_one_s (2.5 by default; 0: off)
+//   MTD_TEST_VIEW_CAP: every block's view capped (10.14's DK6)
+//   MTL_TEST_BCN_SPEED: the beacon keeper's clock, 1 to 1,000 times faster (link-spec 17.2)
+//   MTL_TEST_BS_ANY_SEEN: v9.6s's rule, every sender a path (B6's measure)
+//   MTL_TEST_BS_NEAR: the first N probes are the N ports above the partner's mapped one (BS5)
+//   MTL_TEST_CANDS_EXTRA: more candidate addresses for a session, IP:PORT,IP:PORT
+//   MTL_TEST_CWND_MAX: the window's ceiling (21b (4))
+//   MTL_TEST_FD_NOSTUN: a first dial with no STUN answer (FD4); read without MTL_TEST
+//   MTL_TEST_FRC_MEET_MAX: the bound of friends' meetings at a time, 1 to 8
+//   MTL_TEST_FR_BADHASH: an FR_OFFER made for another session's hash (FC5)
+//   MTL_TEST_FR_CUT: 1 U sends no FR_DONE; 2 L sends none; 3 L ends the session at its FR_DONE (FC4)
+//   MTL_TEST_FR_DROP_OFFER: a side that fails at the other's offer sends neither its own offer nor its refusal at the failure itself (round 965, FC27)
+//   MTL_TEST_FR_EARLY: 1 this side begins its friend's step 1.5 s late; 2 with v9.8n's rule (FC14-FC16)
+//   MTL_TEST_FR_HELLO_S: the FHELLO period (the entries' 15 minutes are three of them)
+//   MTL_TEST_FR_LIFE_SCALE: the friends' records' lives by this scale
+//   MTL_TEST_FR_UNCONF_S: the 24 hours of a FRIEND not confirmed, in seconds
+//   MTL_TEST_GB_AGE_S: the go-betweens' 7 days as that many seconds, the list's other clocks alike
+//   MTL_TEST_GB_SESS_MAX: a go-between's 32 sessions
+//   MTL_TEST_GB_WITHHOLD: a go-between that answers every get 1 and every put 0 with nothing put
+//   MTL_TEST_GLARE_WINDOW_S: v8.1's glare window; read without MTL_TEST
+//   MTL_TEST_IDLE_S: a dialled partner's 10 idle minutes (DL6); read without MTL_TEST
+//   MTL_TEST_IGNORE_WINDOW: the stream's window not enforced (the measure of what it protects)
+//   MTL_TEST_INV_LIFE_S: an invite's 24 hours as that many seconds (FI5)
+//   MTL_TEST_INV_NO_MEET: no meeting key for an invite, as v9.8r-v9.8t (FI16)
+//   MTL_TEST_LOOPBACK_CARDS: the lab's processes on 127/8 publish loopback addresses; read without MTL_TEST
+//   MTL_TEST_MAP_POOL: the pool of maps (DL8 with a few members); read without MTL_TEST
+//   MTL_TEST_MONTH: the meter's month, YYYY-MM; read without MTL_TEST
+//   MTL_TEST_MV_HOLD_S: the hold after a goodbye for a version below the minimum (MV-L1); read without MTL_TEST
+//   MTL_TEST_NET4_BITS: the bits of an IPv4 network (natbox's homes all sit in 127.0/16); read without MTL_TEST
+//   MTL_TEST_NO_FCARD: a stranger that sends no card (DL4); read without MTL_TEST
+//   MTL_TEST_ODV_NO_GONE: this computer, removed, answers no OWN_GONE (ODV-I9)
+//   MTL_TEST_ODV_NO_OWND: no OWND answers an OWND_ASK (ODV-I9)
+//   MTL_TEST_OPEN: the open device's rule for the tests on one PC
+//   MTL_TEST_PAIR_DIE: the node stops right after a pairing was written (T5); read without MTL_TEST
+//   MTL_TEST_PAY_CLOCK_ADD: the clock the statements and the questions carry, moved by that many seconds
+//   MTL_TEST_PAY_FWD_FLIP: a forwarder that changes one byte of every answer it carries (PY4)
+//   MTL_TEST_PAY_LIFE_S: a transfer's life at this node
+//   MTL_TEST_PAY_START_S: the first question's delay
+//   MTL_TEST_PAY_WATCH_S: the 6 hours between two questions
+//   MTL_TEST_PUBLIC: tests on one machine: a node with no router model sends no opener; read without MTL_TEST
+//   MTL_TEST_PV: a node of another protocol version; read without MTL_TEST
+//   MTL_TEST_REC_HEAR_S: 3b.11's listening time as that many seconds (RC7, RC12, RC13)
+//   MTL_TEST_REC_WAIT_S: 3b.11's two days as that many seconds; the hour and the writes by the same scale (RC2-RC9)
+//   MTL_TEST_RELAY_ANN_S: 8d's 600 s between two announces; read without MTL_TEST
+//   MTL_TEST_RELAY_PROOF_S: 8d's 24 hours of a proof; read without MTL_TEST
+//   MTL_TEST_RELAY_RETRY_S: 8d's 6 hours before a new trial; read without MTL_TEST
+//   MTL_TEST_RELAY_TRIAL_S: 8d's 30 minutes of a trial; read without MTL_TEST
+//   MTL_TEST_UN_SLOT_S: the unsends' slot of 300 s (link-spec 17.1)
+//   MTL_TEST_V6: with MTL_FW6, the tests' IPv6 firewall model; read without MTL_TEST
+// TEST-SWITCHES-END
+// The other names (lab knobs and test aids of older rounds, not of the two families; none is needed by a member):
+// OTHER-ENV-BEGIN
+//   MTL_DROP_FROM_PORTS: packets from these ports dropped (only with MTL_TEST, said either way: link-spec 16 (c))
+//   MTL_FIXED_PORT: the first socket's port (v6)
+//   MTL_FW6: with MTL_TEST_V6, the tests' IPv6 firewall model
+//   MTL_HS_LOAD: the handshakes a second above which the door asks a cookie (20)
+//   MTL_NATBOX: the tests' router model's address (v8)
+//   MTL_NO_HOME: no home address among the candidates (round 246b's bisection)
+//   MTL_NO_SPLIT: the second socket off
+//   MTL_NO_V6: no IPv6
+//   MTL_PAKE_LIFE_S: a pairing code's 300 s (12.5: PK7)
+//   MTL_PORTMAP_LEASE: a short lease of an opened port, 10 to 3,600 s (to see the renewal)
+//   MTL_REKEY_S: the 120 s between two rekeys (only with MTL_TEST)
+//   MTL_RELAY_BORROW: 0: v9.3b's relay, no borrowing (the like-for-like measure)
+//   MTL_RELAY_QUEUE_MS: the relay's Q (0: v9.2's drops only)
+//   MTL_RELAY_REG_LOAD: the registrations a second above which a relay asks a proof (50)
+//   MTL_RELEASE_KEY: the release key in place of the file's and the built-in list (the lab's and the tests')
+//   MTL_RELEASE_KEYS: several release keys (as mt-block's MT_BLOCK_RELEASE_KEYS)
+//   MTL_ROUTER: the tests' router model in the node, its kind
+//   MTL_ROUTER_TU: that model's time unit
+//   MTL_STREAM_WIN: a stream's window in bytes (4 MiB)
+//   MTL_STRICT_PORT: a packet is taken only from a port this node sent to
+// OTHER-ENV-END
 // v9.8r (round 959; docs\directory-spec.md 3b.12; link-pake-spec 9's invite link): a friendship from an invite. The invite is
 //       link-pairing-spec 2's: the inviting home's link key, 32 random bytes and its end (24 hours), 75 bytes with a check, as the
 //       letter k and 120 base32 characters. `dir friend invite-new NAME` makes one (kept in D\owner\invite until spent, cancelled
@@ -1124,7 +1231,7 @@ static bool os_random(uint8_t * p, size_t n) { while (n > 0) { const size_t k = 
 // secret; signed cards come with the directory)
 static bool v7 = false; static uint8_t my_sk[32], my_pk[32]; static std::map<std::string, std::string> peer_pk;   // role -> 32 bytes
 static const char V7_PROLOGUE[] = "MTL3 lab";
-static const char * const MT_NODE_VERSION = "mt-node v9.8u" " (round 962; mt-id.h E.9 (e))";   // v9.0: the one version string (the start line and the selftest)
+static const char * const MT_NODE_VERSION = "mt-node v9.8v" " (round 965; mt-id.h E.9 (e))";   // v9.0: the one version string (the start line and the selftest)
 static uint64_t own_echo = 0;   // v9.3l (link-security-spec 8b, SEC-I1): our own broadcast come back, dropped before any check
 static uint64_t v7_hs_ok = 0, v7_hs_bad = 0, v7_drops = 0, v7_plain_refused = 0, v7_replays = 0, v7_stale = 0, v7_glare = 0;   // v8.0: sealed packets of an old session number, dropped; v8.1: crossing first messages left unanswered
 // v8.8 (docs\link-security-spec.md 9a): WireGuard's cookie under load. First messages 'J' carry mac1 (keyed with the
@@ -1165,8 +1272,9 @@ static std::string v7_dht_name(const uint8_t announcer[32], const uint8_t other[
 static std::string secret;   // the lab's shared secret (--secret-file): empty = v2 behaviour, no proofs, no seek
 static bool same_mac(const char * a, const std::string & b) { unsigned char d = 0; for (int i = 0; i < 16; i++) d |= (unsigned char) (a[i] ^ b[i]); return d == 0; }
 // v8.2: pairing (docs\link-pairing-spec.md): an invite, given once, brings the partner's key; then everything is v8.1's
-struct PairInv { std::string file, secret; uint64_t expires = 0; bool spent = false; std::string expect; int inv = 0; };   // (v9.8r, directory-spec 3b.12: inv 1 an invite this node made, 2 one it is taking)   // v9.8a (link-pake-spec 12.1 (e)): expect, a PAKE's invite: the one key it may bring (its file empty: no .spent)
+struct PairInv { std::string file, secret; uint64_t expires = 0; bool spent = false; std::string expect; int inv = 0; std::string taker; bool own_line = false, line_out = false; };   /* v9.8v (3b.12, FRI-I11): taker, the key that took an invite this node made; own_line, the peers line under this role is the invite's own; line_out, looked at once its session ended */   // (v9.8r, directory-spec 3b.12: inv 1 an invite this node made, 2 one it is taking)   // v9.8a (link-pake-spec 12.1 (e)): expect, a PAKE's invite: the one key it may bring (its file empty: no .spent)
 static std::map<std::string, PairInv> pair_inv;   // the partner's role -> its invite
+static bool pair_used_dirty = false;   // v9.8v (3b.12): the spent invites changed: D\owner\invite.used is written at the next tick
 static std::string peers_path;   // the peers file: the inviter adds the new key to it (PA4)
 static uint64_t pair_ok = 0, pair_bad = 0, pair_taken = 0, pair_nowrite = 0, pair_expired = 0, pair_clock = 0, pair_beacon_bad = 0, pair_beacons_in = 0, pair_beacons_out = 0;
 static PairInv * pair_open(const std::string & peer_role) { auto it = pair_inv.find(peer_role); return it != pair_inv.end() && !it->second.spent ? &it->second : nullptr; }
@@ -1563,6 +1671,45 @@ static volatile sig_atomic_t g_quit = 0;   // v6.4: asked to stop: a goodbye to 
 static BOOL WINAPI on_ctrl(DWORD) { g_quit = 1; Sleep(400); return TRUE; }
 #else
 static void on_quit_sig(int) { g_quit = 1; }
+#endif
+// v9.8v (round 965; directory-spec 5a "LEAVE at the suspend notice", DIR-I115): the system says it is about to sleep. The
+// notice sets a flag on the system's thread; the loop says every held core's LEAVE and holds every core's tick 6 s, so the
+// first tick after it is a wake (the swarm raises its incarnation: a LEAVE is never left standing against a member that stayed)
+static volatile sig_atomic_t g_suspend = 0;   // 1 the notice came; 2 the loop took it
+static bool sus_arg = false;                  // --suspend-notice (Linux: read the system's own `gdbus monitor`)
+static bool sus_hold(double t, double t_notice) { return t_notice > -1e17 && t - t_notice < 6.0; }   // (pure) the cores' ticks are held
+#ifdef _WIN32
+struct MtPowerSub { ULONG (CALLBACK * fn)(PVOID, ULONG, PVOID); PVOID ctx; };   // (DEVICE_NOTIFY_SUBSCRIBE_PARAMETERS, written out: no header of the power library is needed)
+static ULONG CALLBACK on_power(PVOID, ULONG type, PVOID) { if (type == 4) { g_suspend = 1; for (int i = 0; i < 40 && g_suspend == 1; i++) Sleep(10); } return 0; }   // 4: PBT_APMSUSPEND; the loop is given 400 ms, as on_ctrl gives it
+static bool sus_register() {   // PowerRegisterSuspendResumeNotification of the system folder's powrprof.dll (Windows 8 on); false: none
+    static MtPowerSub sub = { on_power, nullptr }; static PVOID reg = nullptr;
+    HMODULE h = LoadLibraryExA("powrprof.dll", nullptr, 0x00000800);   // LOAD_LIBRARY_SEARCH_SYSTEM32
+    if (!h) return false;
+    typedef DWORD (WINAPI * RegFn)(DWORD, HANDLE, PVOID *); const RegFn f = (RegFn) (void *) GetProcAddress(h, "PowerRegisterSuspendResumeNotification");
+    return f && f(2, (HANDLE) &sub, &reg) == 0;   // 2: DEVICE_NOTIFY_CALLBACK
+}
+#elif defined(__linux__)
+static void sus_watch() {   // logind's PrepareForSleep(true), as the system's own tool prints it (no delay lock: best effort)
+    FILE * f = popen("gdbus monitor --system --dest org.freedesktop.login1 --object-path /org/freedesktop/login1 2>/dev/null", "r"); if (!f) return;
+    char l[512]; while (fgets(l, sizeof l, f)) if (strstr(l, "PrepareForSleep") && strstr(l, "true")) g_suspend = 1;
+    pclose(f);
+}
+static bool sus_register() { mt_detach(sus_watch); return true; }
+#elif defined(__APPLE__) && defined(MTL_MAC_POWER)
+#include <IOKit/pwr_mgt/IOPMLib.h>
+#include <IOKit/IOMessage.h>
+static io_connect_t sus_port = 0;   // (only with -DMTL_MAC_POWER and the IOKit and CoreFoundation frameworks: the default Mac build names neither)
+static void sus_cb(void *, io_service_t, natural_t type, void * arg) {
+    if (type == kIOMessageSystemWillSleep) { g_suspend = 1; for (int i = 0; i < 40 && g_suspend == 1; i++) usleep(10000); IOAllowPowerChange(sus_port, (long) arg); }
+    else if (type == kIOMessageCanSystemSleep) IOAllowPowerChange(sus_port, (long) arg);
+}
+static void sus_watch() {
+    IONotificationPortRef np = nullptr; io_object_t n = 0; sus_port = IORegisterForSystemPower(nullptr, &np, sus_cb, &n); if (!sus_port || !np) return;
+    CFRunLoopAddSource(CFRunLoopGetCurrent(), IONotificationPortGetRunLoopSource(np), kCFRunLoopCommonModes); CFRunLoopRun();
+}
+static bool sus_register() { mt_detach(sus_watch); return true; }
+#else
+static bool sus_register() { return false; }
 #endif
 static int hello_pad = 0; static double hello_gap_fast = 0.1, hello_gap_slow = 2.0;   // v4.2: fast 100 ms (was 50)
 // (mapped_a, mapped_ok: declared above, beside mapped_r; v8 needs them earlier)   // the punch's shape (set by the control port)   // a random number for this run of the program: a hello carries it, so a partner sees a restart
@@ -2955,7 +3102,7 @@ static std::string pair_take(const uint8_t rs[32], const mtl3::bytes & pl) {
     if (ok) ok = replace_file(tmp, peers_path);
     if (!ok) { remove(tmp.c_str()); if (pair_nowrite++ % 50 == 0) tlog("PAIR %s: the peers file %s cannot be written: refused (nothing kept)\n", role.c_str(), peers_path.c_str()); return ""; }
     if (!v.file.empty()) if (FILE * f = fopen((v.file + ".spent").c_str(), "wb")) { fprintf(f, "spent %llu %s\n", (unsigned long long) time(nullptr), dev.c_str()); fclose(f); }   // (v9.8a: a PAKE's invite has no file)
-    v.spent = true; peer_pk[role] = std::string((const char *) rs, 32); if (ps->meet_id.empty()) ps->peer_id = key_id(rs);   /* v9.8u (3b.12): an invite's session stays named by its meeting key at a relay */ pair_ok++; if (ps->keys_only) ps->ko_t_paired = now();
+    v.spent = true; if (v.inv == 1) { v.taker.assign((const char *) rs, 32); pair_used_dirty = true; }   /* v9.8v (3b.12): kept for "used" after a restart */ peer_pk[role] = std::string((const char *) rs, 32); if (ps->meet_id.empty()) ps->peer_id = key_id(rs);   /* v9.8u (3b.12): an invite's session stays named by its meeting key at a relay */ pair_ok++; if (ps->keys_only) ps->ko_t_paired = now();
     tlog("PAIRED %s device %s (the inviter: its key is in %s; the invite is spent)\n", role.c_str(), dev.c_str(), peers_path.c_str()); fflush(stdout);
     if (getenv("MTL_TEST_PAIR_DIE")) { tlog("TEST: stopping right after the pairing was written\n"); fflush(stdout); exit(9); }   // tests (T5)
     return role;
@@ -2972,11 +3119,12 @@ static std::string pair_used_tag(const std::string & sec, uint64_t t_ms, const u
 static void pair_inv_first(const uint8_t rs[32], const mtl3::bytes & pl, const std::string & pr, std::string & role, const sockaddr_in & from, int sock) {
     if (pr.empty()) return; auto it = pair_inv.find(pr); if (it == pair_inv.end() || it->second.inv != 1) return; PairInv & v = it->second;
     auto pk = peer_pk.find(pr);
-    if (pk == peer_pk.end()) { if (!v.spent && role != pr) role.clear(); return; }
+    if (pk == peer_pk.end() && !(v.spent && v.taker.size() == 32)) { if (!v.spent && role != pr) role.clear(); return; }
+    const std::string & tk = pk != peer_pk.end() ? pk->second : v.taker;   // v9.8v (FRI-I11): the peers line of a spent invite has left: the key it kept
     if (!v.spent || pl.size() < 1 || pl.size() < (size_t) 1 + pl[0] + 8 + 17) return;
     const uint64_t tai = get64le((const char *) pl.data() + 1 + pl[0]); const uint8_t * pb = pl.data() + 1 + pl[0] + 8;
     if (pb[0] != 'P' || !same_mac((const char *) pb + 1, pair_proof(v, rs, my_pk, tai))) return;
-    const bool same = pk->second.size() == 32 && memcmp(pk->second.data(), rs, 32) == 0; bool has = false; for (auto & sp : sessions) if (sp->seek && sp->peer_role == pr) has = true;
+    const bool same = tk.size() == 32 && memcmp(tk.data(), rs, 32) == 0; bool has = false; for (auto & sp : sessions) if (sp->seek && sp->peer_role == pr) has = true;
     if (same && has) return;   // the one that took it, its session living: its own first message again
     const double t = now(); if (t - pair_used_t < 1.0) return; pair_used_t = t;
     std::string m = "MTL3U"; const uint64_t ms = unix_ms(); put64le(m, ms); m += pair_used_tag(v.secret, ms, rs, my_pk); shaped_send(m, from, sock); note_sent(from); pair_used_out++;
@@ -6040,7 +6188,11 @@ static int dir_view_file(const std::string & f) {
         size_t j = i; while (j < e && f[j] >= '0' && f[j] <= '9') j++;
         if (j - i < 1 || j - i > 5) return 0;
         parts++; if (j == e) break;
-        if (f[j] != '-' || parts == 2) return 0;
+        if (f[j] != '-') return 0;
+        if (parts == 2) {   // v9.8v (10.3, DIR-I114): a fourth part: the model's 32 hex characters
+            if (e - (j + 1) != 32) return 0;
+            for (size_t q = j + 1; q < e; q++) { const char c = f[q]; if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return 0; }
+            return kind; }
         i = j + 1;
     }
     return parts == 2 ? kind : 0;
@@ -6370,6 +6522,13 @@ static std::string dir_clock_str() {   // the median over at least 5 networks of
     if (v.size() < 5) return "-"; std::sort(v.begin(), v.end()); char b[32]; snprintf(b, sizeof b, "%.0f", v[v.size() / 2]); return b;
 }
 static bool dir_card_wanted(const std::string & f6);   // v9.5p (14.4)
+// v9.8v (round 965; directory-spec 10.3's table, DIR-I114): the name of a card new to the view: KEYHEX-FIRST-LAST, or, when
+// a card in the view holds that name (the same key and layers, another model), KEYHEX-FIRST-LAST-MODELHEX; never changed after
+static std::string dir_fname_pick(const std::string & base, const std::string & model16, bool taken) { return taken && model16.size() == 16 ? base + "-" + hex_of((const uint8_t *) model16.data(), 16) : base; }   // (pure)
+static std::string dir_fname_new(const mtcard::Card & c, const DirView * self) {
+    const std::string n = dir_fname(c); bool taken = false; for (auto & kv : dir_view) if (&kv.second != self && kv.second.name == n) { taken = true; break; }
+    const std::string & b = mtcard::fld(c, mtcard::F_BLOCK); return dir_fname_pick(n, b.size() >= 16 ? b.substr(0, 16) : std::string(), taken);
+}
 static std::string dir_take(const std::string & w) {   // a card into the head's view: "" taken (or the same again), else why not
     mtcard::Card c; const std::string e = dc_check(w, c, dir_unix_s()); if (e == "wait") return "its proof waits its turn: try again"; if (!e.empty()) return e;
     if (!mtcard::has(c, mtcard::F_BLOCK)) return "it names no block";
@@ -6381,7 +6540,7 @@ static std::string dir_take(const std::string & w) {   // a card into the head's
         if (nw == -2) { tlog("DIR: a key signed two cards with one sequence (TWICE): both dropped (%s)\n", it->second.name.c_str()); fflush(stdout); dir_view.erase(it); return "TWICE: both dropped"; }
         if (nw < 0) return "older than the one held";
     }
-    DirView & v = dir_view[k]; const bool fresh = v.bytes.empty(); v.bytes = w; v.c = c; v.name = dir_fname(c); v.seq = mtcard::get(mtcard::fld(c, mtcard::F_SEQ), 0, 8);
+    DirView & v = dir_view[k]; const bool fresh = v.bytes.empty(); v.bytes = w; v.c = c; if (fresh) v.name = dir_fname_new(c, &v);   /* v9.8v (DIR-I114): given once */ v.seq = mtcard::get(mtcard::fld(c, mtcard::F_SEQ), 0, 8);
     dir_clock_note(v);
     if (!fresh && v.dialing) { if (Session * ds = dc_find_dial(mtcard::fld(c, mtcard::F_LINK))) dc_dial_more(*ds, c); }   // v9.6a (10.9 (3), 19c (2)): a newer card to the route's dial that waits
     if (fresh) { tlog("DIR: in the view: %s (sequence %llu)\n", v.name.c_str(), (unsigned long long) v.seq); fflush(stdout); }
@@ -7232,9 +7391,10 @@ static std::map<std::string, OdvRec> odv_recs;        // the DEVRECs of this dev
 static std::map<std::string, std::string> odv_gones;  // the GONEs held, by device key
 struct OdvRev { uint64_t from = 0; std::string raw; };
 static std::map<std::string, OdvRev> odv_revd; static size_t odv_revd_n = (size_t) -1; static std::string odv_revd_owner;   // the held REVOKEs of our owner by device (read again when the list grows)
-struct OdvPeer { double t_seen = -1e18, t_gets0 = -1e18; bool up = false, fresh = false, stat_have = false; int fails = 0; uint32_t stat_seq = 0; std::string stat; uint64_t rec_made = 0; double t_rec = -1e18; };   // (v9.8t: rec_made the made time of the OWNREC it said it holds, t_rec when it said so)
+struct OdvPeer { double t_seen = -1e18, t_gets0 = -1e18; bool up = false, fresh = false, stat_have = false; int fails = 0; uint32_t stat_seq = 0; std::string stat; uint64_t rec_made = 0; double t_rec = -1e18; int rec_how = 0; };   /* v9.8v (3b.11, REC-I8): rec_how 0 nothing, 1 its own word in this run, 2 its own word kept from before this node's restart, 3 told by another computer */   // (v9.8t: rec_made the made time of the OWNREC it said it holds, t_rec when it said so)
 static std::map<std::string, OdvPeer> odv_peers;      // what this node knows of each other computer: its last sign of life, its session, the engine's words (memory only)
-static void odv_rec_forget() { for (auto & kv : odv_peers) { kv.second.rec_made = 0; kv.second.t_rec = -1e18; } }   // v9.8u (3b.11): what each computer said it holds, forgotten at a change of owner key
+static bool odv_held_dirty = false, odv_held_moved = false;   // v9.8v (3b.11): D\owner\held is due (a value or its source changed; only a time moved)
+static void odv_rec_forget() { for (auto & kv : odv_peers) { kv.second.rec_made = 0; kv.second.t_rec = -1e18; kv.second.rec_how = 0; } odv_held_dirty = true; }   // v9.8u (3b.11): what each computer said it holds, forgotten at a change of owner key
 static std::string odv_stat; static uint32_t odv_stat_seq = 0;   // rule 7: our engine's own words for the owner's other computers
 static double odv_t_look = -1e18, odv_t_ev = -1e18; static bool odv_ev_due = false;
 static uint64_t odv_n_bad = 0, odv_n_met = 0, odv_n_sum_out = 0, odv_n_sum_in = 0;
@@ -7321,7 +7481,7 @@ static double odv_period(int misses, double since_gets, bool looking) {   // rul
 // the real date, not its running time) and is shown, and a RECNO of any computer of the owner drops it (REC-I1). The home's node replaces its OWNREC in memory and
 // its engine writes the two files; a joined computer's node writes <device key file>.owner again. No recovery key, signature or
 // hash goes to a log, a status line or an event (REC-I6)
-enum : uint8_t { OWN_RECS = 0x6E, OWNR_ASK = 0x6F, OWNR = 0x70, OWN_HELD = 0x73 };   // (v9.8t: OWN_HELD, which v9.8s drops as unknown; 0x71 and 0x72 are the credits path's)   // the directory's datagrams (user 1): type | 8 zero bytes | body, over an own session alone (v9.8n drops them as unknown)
+enum : uint8_t { OWN_RECS = 0x6E, OWNR_ASK = 0x6F, OWNR = 0x70, OWN_HELD = 0x73, OWN_HEARD = 0x74 };   /* v9.8v (round 965): OWN_HEARD, which v9.8u drops as unknown */   // (v9.8t: OWN_HELD, which v9.8s drops as unknown; 0x71 and 0x72 are the credits path's)   // the directory's datagrams (user 1): type | 8 zero bytes | body, over an own session alone (v9.8n drops them as unknown)
 static const size_t REC_NOS_MAX = 8; static const double REC_WAIT_S = 172800, REC_WRITE_S = 600, REC_AGAIN_S = 3600, REC_HEAR_S = 3600, REC_ASK_S = 60, REC_REASK_S = 1.5, REC_DUE_WRITE_S = 60;   // (v9.8q: the listening time of the return rule, the wait for the computers in touch, the ask said again, the line written while due)
 static double rec_wait_s() { static const double v = getenv("MTL_TEST") && getenv("MTL_TEST_REC_WAIT_S") && atof(getenv("MTL_TEST_REC_WAIT_S")) >= 1 ? atof(getenv("MTL_TEST_REC_WAIT_S")) : REC_WAIT_S; return v; }   // a test switch (named, 3b.11's RC2-RC9): the two days as that many seconds; the 10 minutes between writes and the hour between two unsigned ones by the same scale
 static double rec_write_s() { return std::max(0.5, REC_WRITE_S * rec_wait_s() / REC_WAIT_S); }
@@ -7353,8 +7513,48 @@ static std::string rec_held_words(bool me, uint64_t own_made, uint64_t peer_made
     const uint64_t m = me ? own_made : t_heard < -1e17 ? 0 : peer_made; const long long h = !m ? -1 : me ? 0 : (long long) std::max(0.0, t - t_heard);
     return " rec=" + std::to_string((unsigned long long) m) + " rec-heard=" + std::to_string(h);
 }
+// ---- v9.8v (round 965; directory-spec 3b.11 "kept across a restart, and told on"; REC-I8 as rewritten, REC-I11)
+static const char * rec_by_word(bool me, uint64_t m, int how) { return !m ? "-" : me || how == 1 ? "own" : how == 2 ? "kept" : how == 3 ? "told" : "-"; }   // (pure) the DEVICE line's rec-by=
+static std::string rec_heldf_line(const std::string & key, uint64_t made, uint64_t unix_s, int how) {   // (pure) a line of D\owner\held: KEYHEX MADE UNIX HOW (1 its own word, 3 told)
+    return hex_of((const uint8_t *) key.data(), key.size()) + " " + std::to_string((unsigned long long) made) + " " + std::to_string((unsigned long long) unix_s) + (how == 3 ? " 3\n" : " 1\n");
+}
+static bool rec_heldf_read(const std::string & ln, std::string & key, uint64_t & made, uint64_t & unix_s, int & how) {   // (pure) a line in form: how 2 (kept) or 3 (told); false: dropped
+    char k[65] = { 0 }, more[4] = { 0 }; unsigned long long m = 0, u = 0; int h = 0;
+    if (sscanf(ln.c_str(), "%64s %llu %llu %d %3s", k, &m, &u, &h, more) != 4 || strlen(k) != 64 || !m || (h != 1 && h != 3)) return false;
+    for (size_t i = 0; i < 64; i++) if (!((k[i] >= '0' && k[i] <= '9') || (k[i] >= 'a' && k[i] <= 'f'))) return false;
+    key.assign(32, '\0'); if (!mtid::unhex(std::string(k), (uint8_t *) &key[0], 32)) return false;
+    made = m; unix_s = u; how = h == 1 ? 2 : 3; return true;
+}
+struct RecHeard { std::string key; uint64_t made = 0; uint32_t age = 0; };
+static const size_t REC_HEARD_E = 44, REC_HEARD_N = 8, REC_HEARD_MEET = 16;   // an entry's bytes, the entries a frame, the entries a meeting
+static std::string rec_heard_body(const std::vector<RecHeard> & v, size_t from) {   // (pure) an OWN_HEARD's body: n | n x (device key 32 | made u64 | age u32, seconds)
+    std::string b; const size_t n = from < v.size() ? std::min(REC_HEARD_N, v.size() - from) : 0; b.push_back((char) n);
+    for (size_t i = 0; i < n; i++) { b += v[from + i].key; mtcard::put(b, v[from + i].made, 8); mtcard::put(b, v[from + i].age, 4); }
+    return b;
+}
+static bool rec_heard_read(const std::string & body, std::vector<RecHeard> & out) {   // (pure) 1 to 8 entries and nothing else, or false
+    out.clear(); if (body.empty()) return false; const size_t n = (uint8_t) body[0]; if (n < 1 || n > REC_HEARD_N || body.size() != 1 + n * REC_HEARD_E) return false;
+    for (size_t i = 0; i < n; i++) { RecHeard x; x.key = body.substr(1 + i * REC_HEARD_E, 32); x.made = mtcard::get(body, 1 + i * REC_HEARD_E + 32, 8); x.age = (uint32_t) mtcard::get(body, 1 + i * REC_HEARD_E + 40, 4); out.push_back(x); }
+    return true;
+}
+static bool rec_heard_take(int how, double held_age, double new_age) { return how != 1 && (how == 0 || new_age < held_age); }   // (pure) the hearer's rule: never over that computer's own word of this run; else the younger word
 static std::string rec_held_rk() { std::string o, k; return mtcard::ownrec_check(rec_held(), o, k).empty() ? k : std::string(); }
 static double rec_clock() { return rec_clock_test >= 0 ? rec_clock_test : (double) dir_unix_us() / 1e6; }   // the directory's clock, in seconds
+static double odv_held_t_w = -1e18;
+static void odv_held_save(double t) {   // v9.8v (3b.11): D\owner\held, by a rename: what each computer of the owner said it holds, and when by this clock
+    odv_held_dirty = odv_held_moved = false; odv_held_t_w = t; if (dir_d.empty() || rec_quiet) return; std::string s; const double c = rec_clock();
+    for (auto & kv : odv_peers) { const OdvPeer & p = kv.second; if (!p.rec_made || !p.rec_how || !odv_recs.count(kv.first)) continue;
+        s += rec_heldf_line(kv.first, p.rec_made, (uint64_t) std::max(0.0, c - std::max(0.0, t - p.t_rec)), p.rec_how); }
+    dir_mkdir(dir_d + "/owner");
+    if (!dir_write(dir_d + "/owner/held", s, false)) { static bool said = false; if (!said) { said = true; tlog("DIR: the owner's held file could not be written: kept in memory (directory-spec 3b.11)\n"); fflush(stdout); } }
+}
+static void odv_held_load(double t) {   // at the start, after the device records: a line of a computer whose DEVREC is held is taken as kept or told, its age by the clock
+    if (dir_d.empty()) return; const std::string s = dc_read(dir_d + "/owner/held", 65536), self = odv_self(); const double c = rec_clock(); size_t i = 0;
+    while (i < s.size()) { size_t j = s.find('\n', i); if (j == std::string::npos) j = s.size(); std::string ln = s.substr(i, j - i); i = j + 1; if (!ln.empty() && ln.back() == '\r') ln.pop_back();
+        std::string k; uint64_t m = 0, u = 0; int h = 0; if (!rec_heldf_read(ln, k, m, u, h) || k == self || !odv_recs.count(k)) continue;
+        OdvPeer & p = odv_peers[k]; if (p.rec_how) continue; p.rec_made = m; p.rec_how = h; p.t_rec = t - std::max(0.0, c - (double) u); }
+}
+static void odv_held_tick(double t) { if (odv_held_dirty || (odv_held_moved && t - odv_held_t_w >= 600.0)) odv_held_save(t); }
 // REC-I5 (pure, v9.8q): the seconds to the date: the smaller of the date less the clock and the whole wait less what this computer
 // has run with the RECNEW held; 0: the date has come. So the time a node is off counts (the date is the date), a clock set back
 // never lengthens the wait beyond one whole wait of this computer's running (and never shortens it: running time is never more
@@ -7428,7 +7628,7 @@ static int rec_take(const std::string & raw, double t, bool mine, bool at_once) 
     if (!rec_wait.empty()) {   // REC-I4: one waits at most
         if (raw == rec_wait) return 0;
         if (made <= mtcard::ownrec_made(rec_wait.substr(5, mtcard::OWNREC_B))) return 0;   // v9.8u: not above the waiting one's: a duplicate on its way, dropped, not bad (v9.8o-v9.8t: -1, counted)
-        if (t - rec_t_begin < rec_again_s()) { rec_n_soon++; return 0; }   // only a higher made replaces it, once an hour at most (REC-I4); v9.8u: inside the hour it is held back and counted `soon`, not bad: it is taken when it comes again after the hour
+        if (rec_left_calc((double) rec_first + rec_again_s(), rec_clock(), rec_ran + std::max(0.0, t - rec_t_mark), rec_again_s()) > 0) { rec_n_soon++; return 0; }   /* v9.8v (round 965): the hour by the real date: over at first + the hour by the clock, at the latest after one hour run with it held (REC-I5's rule; v9.8o-v9.8u: running time since it was taken or since this start) */   // only a higher made replaces it, once an hour at most (REC-I4); v9.8u: inside the hour it is held back and counted `soon`, not bad: it is taken when it comes again after the hour
     }
     const double c = rec_clock(); rec_wait = raw; rec_first = (uint64_t) c; rec_until = std::ceil(c + rec_wait_s()); rec_ran = rec_gran = 0; rec_t_due = -1; rec_t_mark = rec_t_begin = t; rec_mine = mine; rec_gen++; rec_save(t); rec_ev("waiting"); return 1;   // counted from when this device first held it (never from its `made`); v9.8q: the date, a whole second, never moved after
 }
@@ -7759,7 +7959,7 @@ namespace pk { static void own_frame(Session & s, uint8_t ty, const std::string 
 static void dir_own_in(Session & s, const std::string & b) {   // an OWN frame from a session
     if (b.size() < 9) return; const uint8_t ty = (uint8_t) b[0]; const std::string body = b.substr(9), from_link = dc_link_of(s);
     if (ty >= FR_OFFER && ty <= OWN_FLIST) { if (s.keys_only || ty <= FR_DONE) pk::fr_frame(s, ty, body); else frc_in(s, ty, body); return; }   // v9.8n (3b.10, FRC-I9): the friend's step's frames over its pairing's keys-only session alone; the others over a friends' session or an own session
-    if ((ty >= OWN_RECS && ty <= OWNR) || ty == OWN_HELD) { if (s.keys_only) odv_n_bad++; else rec_in(s, ty, body); return; }   // (v9.8t: and OWN_HELD)   // v9.8o (3b.11, REC-I3): the recovery change's frames: an own session's alone; any other dropped and counted
+    if ((ty >= OWN_RECS && ty <= OWNR) || ty == OWN_HELD || ty == OWN_HEARD) { if (s.keys_only) odv_n_bad++; else rec_in(s, ty, body); return; }   /* v9.8v: and OWN_HEARD */   // (v9.8t: and OWN_HELD)   // v9.8o (3b.11, REC-I3): the recovery change's frames: an own session's alone; any other dropped and counted
     if (!s.keys_only && ty >= OWN_SUM && ty <= OWN_STAT) { odv_in(s, ty, body); return; }   // v9.8m (3b.9, ODV-I5): the device records' frames: an own session's, a session to tell's GONE; any other dropped and counted
     if (s.keys_only || ty >= OWN_OFFER) { pk::own_frame(s, ty, body); return; }   // v9.8j (3b.8, OWS-I1): a keys-only session's OWN frames, and the step's three (v9.8m: and OWN_DEV), the own pairing's alone
     switch (ty) {
@@ -7846,6 +8046,7 @@ static std::string dir_own_load() {   // at the start: "" or why the start is re
     odv_load();   // v9.8m (3b.9): the device records and the GONEs of this device's owner
     frc_load();   // v9.8n (3b.10): the friendships of this device's owner
     rec_load();   // v9.8o (3b.11): the owner's change of recovery words, where it was
+    odv_held_load(now());   // v9.8v (3b.11): what each computer said it holds, as it was kept
     if (rec_succeeded()) succ_drop(now());   // v9.8u (ODV-I12, FRC-I12): a SUCCEED of this device's owner was held before this start
     return "";
 }
@@ -7924,7 +8125,8 @@ static std::string pay_address(const PaySt & st, const dnecon::Net & net) {   //
 // ---- the node's state
 struct PaySend { std::string bytes; int state = 0, code = 0; uint32_t back_epoch = 0; };   // state: 0 waiting, 1 registered, 2 applied, 3 dropped, 4 refused, 5 dead
 static const char * pay_send_word(int st) { static const char * const w[6] = { "waiting", "registered", "applied", "dropped", "refused", "dead" }; return st >= 0 && st <= 5 ? w[st] : "?"; }
-struct PayOp { int kind = 0; std::string stmt, sealed, eph_sk, intake; double next = 0, gap = PAY_SEND_GAP_S; };   // a statement on its way: 1 PAYREG, 2 SUCCEED, 3 SEND, 4 RECNEW
+struct PayOp { int kind = 0; std::string stmt, sealed, eph_sk, intake; double next = 0, gap = PAY_SEND_GAP_S; };   // a statement on its way: 1 PAYREG, 2 SUCCEED, 3 SEND, 4 RECNEW, 5 REVOKE (v9.8v)
+static std::set<std::string> pay_rev_done; static double pay_t_rev = -1e18; static size_t pay_rev_seen = 0; static uint64_t pay_n_rev = 0;   // v9.8v (round 965; directory-spec 3b.9 "A removal told to the ledger", ODV-I13): the REVOKEs a BACK was held for, by owner key | device key
 struct PayPage { bool have = false; uint32_t before = 0, first = 0, total = 0, epoch = 0; uint8_t limit = 0; std::vector<dnecon::Entry> e; };
 struct PayX {   // the one exchange in flight
     bool on = false, direct = false; int what = 0;   // what: 0 the question, 1 the statement pay_ops[0]
@@ -8051,6 +8253,21 @@ static bool pay_ask(double t, uint32_t hb, uint8_t hl, bool user) {
     return pay_x_start(t, 0, intake, sealed);
 }
 static void pay_op_put(int kind, const std::string & stmt, double t) { for (auto & o : pay_ops) if (o.kind == kind && o.stmt == stmt) return; if (pay_ops.size() >= 16) return; PayOp o; o.kind = kind; o.stmt = stmt; o.next = t; pay_ops.push_back(o); }
+// v9.8v (round 965; economy-protocol-spec 16.2's statement; directory-spec 3b.9, ODV-I13): the home carries each REVOKE of
+// its own owner key to the ledger, once: after an answer that proves a payee, the ones not yet answered, 4 at a look, once
+// an hour (at once when a new REVOKE is held). D\pay\revoked: one line a REVOKE told, owner key | device key in hex
+static std::string pay_rev_text(const std::set<std::string> & done) { std::string s; size_t n = 0; for (auto & x : done) { if (x.size() != 64 || n++ >= 256) continue; s += dir_hexs(x) + "\n"; } return s; }   // (pure)
+static void pay_rev_read(const std::string & text, std::set<std::string> & out) { out.clear(); for (auto & x : dir_hex_lines(text)) if (x.size() == 64 && out.size() < 256) out.insert(x); }   // (pure)
+static std::vector<std::string> pay_rev_due(const std::vector<std::string> & revokes, const std::string & owner, const std::set<std::string> & done, size_t most) {   // (pure) this owner's, in form, not told yet
+    std::vector<std::string> v; for (auto & x : revokes) { if (v.size() >= most) break; if (x.size() != dnecon::REVOKE_B || x.compare(0, 5, "DNOR1") != 0 || x.compare(5, 32, owner) != 0 || done.count(x.substr(5, 64))) continue; v.push_back(x); }
+    return v;
+}
+static void pay_op_put(int kind, const std::string & stmt, double t);
+static void pay_revokes(double t) {
+    if (!dir_owner_ok) return; if (dir_revokes.size() != pay_rev_seen) { pay_rev_seen = dir_revokes.size(); pay_t_rev = -1e18; }
+    if (t - pay_t_rev < PAY_REG_S) return; pay_t_rev = t; const std::string me((const char *) dir_owner.pk, 32);
+    for (auto & x : pay_rev_due(dir_revokes, me, pay_rev_done, 4)) pay_op_put(5, x, t);
+}
 static void pay_register(double t) {   // the home alone, after an answer that says "no payee" for its owner key: once an hour
     if (!dir_owner_ok || t - pay_t_reg < PAY_REG_S) return; pay_t_reg = t; const std::string me((const char *) dir_owner.pk, 32);
     if (!pay_succ_refused) for (auto & x : dir_succeeds) if (x.size() == dnecon::SUCCEED_B && x.compare(37, 32, me) == 0) { pay_op_put(2, x, t); return; }   // this key replaced another: that SUCCEED and no PAYREG (a PAYREG would begin a second payee)
@@ -8086,6 +8303,7 @@ static bool pay_answer_in(const std::string & bytes, double t) {
             whole = a.hist_first == 1 || (!a.hist.empty() && a.hist.front().time + dnecon::TIME_AHEAD_S < dnecon::get(x.bytes, 81, 8)); }   // the page reaches back past the transfer's own time
         if (seen) pay_send_set(x, 2, 0); else if (x.state == 1 && whole && st.have && st.epoch >= x.back_epoch) pay_send_set(x, 3, 0);
     }
+    if (st.have) pay_revokes(t);   // v9.8v (ODV-I13): the removals the ledger was not told
     if (!st.have) pay_register(t);
     else if (t - pay_t_recnew >= PAY_REG_S && rec_last.size() == mtcard::RECNEW_B) {   // 15.8: the leaf still names the recovery key before the last change of words, and that change was signed by it
         const std::string held = rec_held_rk(); if (held.size() == 32 && st.s.rec != held && rec_last.compare(5 + 37, 32, held) == 0 && mtcard::recnew_signed(rec_last, st.s.rec)) { pay_t_recnew = t; pay_op_put(4, rec_last, t); }
@@ -8096,12 +8314,13 @@ static bool pay_answer_in(const std::string & bytes, double t) {
 }
 static bool pay_back_in(PayOp & op, const std::string & bytes, double t) {
     std::string m; dnecon::Back k; const std::string signer = pay_signer_of(op.intake);
-    if (signer.empty() || op.eph_sk.size() != 32 || !dnecon::seal_open(op.eph_sk, bytes, m).empty() || !dnecon::back_check(m, pay_rules.net, signer, op.sealed, k).empty()) return false;
+    if (signer.empty() || op.eph_sk.size() != 32 || !dnecon::seal_open(op.eph_sk, bytes, m).empty() || !(op.kind == 5 ? dnecon::back_check5(m, pay_rules.net, signer, op.sealed, k) : dnecon::back_check(m, pay_rules.net, signer, op.sealed, k)).empty()) return false;   /* v9.8v: a REVOKE's refusal is of kind 6, which back_check5 reads */
     const PayOp done = op; pay_ops.pop_front();
     if (done.kind == 3) { for (auto & x : pay_sends) if (x.bytes == done.stmt && (x.state == 0 || x.state == 5)) {
             if (k.taken || k.code == 8) { x.back_epoch = k.taken ? k.epoch : (uint32_t) (pay_now() / 86400); pay_send_set(x, 1, 0); }   // (8: an earlier try of the same bytes was registered: read as registered)
             else pay_send_set(x, 4, k.code); }
         pay_t_next = std::min(pay_t_next, t + 5); }   // (a question soon: the next root is what shows it)
+    else if (done.kind == 5) { if (k.taken && done.stmt.size() == dnecon::REVOKE_B) { pay_rev_done.insert(done.stmt.substr(5, 64)); pay_n_rev++; if (!dir_d.empty()) { dir_mkdir(dir_d + "/pay"); dir_write(dir_d + "/pay/revoked", pay_rev_text(pay_rev_done), false); } } }   // v9.8v (ODV-I13): registered, or held already: never sent again; a refusal: again in an hour
     else if (done.kind == 2 && !k.taken && k.code == 4) { pay_succ_refused = true; pay_t_reg = -1e18; }   // the ledger's state refuses the SUCCEED: the key it replaced was never a payee's: a PAYREG is right
     tlog("PAY: a statement was %s by the ledger%s (economy-protocol-spec 15.3)\n", k.taken ? "registered" : "refused", k.taken ? "" : (", refusal " + std::to_string(k.code)).c_str()); fflush(stdout);
     return true;
@@ -8144,6 +8363,7 @@ static std::string pay_load() {
     pay_on = true; const std::string ow = odv_owner();
     if (!dir_d.empty()) {
         { const std::vector<std::string> v = dir_hex_lines(dc_read(dir_d + "/pay/payee", 256)); if (!v.empty() && v[0].size() == 32) pay_payee = v[0]; }
+        pay_rev_read(dc_read(dir_d + "/pay/revoked", 65536), pay_rev_done);   // v9.8v (ODV-I13)
         { PaySt st; if (pay_st_read(dc_read(dir_d + "/pay/state", 8192), st) && st.owner == ow) pay_st = st; }
         const std::string ss = dc_read(dir_d + "/pay/sends", 65536); size_t o = 0;
         while (o < ss.size() && pay_sends.size() < PAY_SENDS_MAX) { size_t nl = ss.find('\n', o); if (nl == std::string::npos) nl = ss.size(); const std::vector<std::string> w = pay_words(ss.substr(o, nl - o)); o = nl + 1;
@@ -8351,7 +8571,8 @@ static std::string dir_own_control(const std::vector<std::string> & w) {
             o += "DEVICE " + dir_hexs(kv.first) + " seq=" + std::to_string(r.seq) + " since=" + std::to_string((unsigned long long) r.since) + " home=" + ((r.flags & mtcard::DEVREC_HOME) ? "1" : "0") + " self=" + (me ? "1" : "0")
                + " revoked=" + (rv ? std::to_string((unsigned long long) rf) : std::string("0")) + " gone=" + (odv_gones.count(kv.first) ? "1" : "0") + " up=" + (up ? "1" : "0") + " seen=" + std::to_string(seen)
                + " name=" + odv_pct(r.name) + " system=" + odv_pct(r.system) + " stat=" + (st.empty() ? std::string("-") : dir_hexs(st))
-               + rec_held_words(me, rec_held_made(), have ? p->second.rec_made : 0, have ? p->second.t_rec : -1e18, t) + "\n"; n++; }   // v9.8t (3b.11): rec= and rec-heard=
+               + rec_held_words(me, rec_held_made(), have ? p->second.rec_made : 0, have ? p->second.t_rec : -1e18, t)
+               + " rec-by=" + rec_by_word(me, me ? rec_held_made() : have && p->second.t_rec > -1e17 ? p->second.rec_made : 0, have ? p->second.rec_how : 0) + "\n"; n++; }   /* v9.8v (3b.11): rec-by= */   // v9.8t (3b.11): rec= and rec-heard=
         return o + "ok " + std::to_string(n) + "\n";
     }
     if (w.size() >= 3 && w[1] == "owner" && w[2] == "name") {   // v9.8m (3b.9 rule 1): the owner's node signs a new name (the program's rename; the home's own name at its engine's first start)
@@ -8663,6 +8884,7 @@ static Session * dir_sess_of(const std::string & key) {   // the session with th
     { const std::string lk = dc_part_link(key); if (!lk.empty()) for (auto & sp : sessions) { Session & s = *sp; if (!s.dc_closing && s.dk == 0 && dc_link_of(s) == lk) return &s; } }   // v9.8u (E.17 (d)): a link partner by its device key
     return nullptr;
 }
+static double dir_sus_t = -1e18; static bool dir_sus_pub = false; static uint64_t dir_n_suspend = 0, dir_n_relay_dir = 0;   // v9.8v (5a, DIR-I115): when the suspend notice was taken, the cards to issue again after the hold, the notices; (13.2) the directory's relay addresses handed to the link
 static bool dir_bye_quit = false; static uint64_t dir_bye_unsent = 0;   // v9.5s (directory-spec 5a.5): at quit, the goodbye goes over the sessions up only
 static void dir_dg_send(DirBlk & b, const std::string & key, const std::string & bytes) {   // over its session, else queued while a short contact is dialled from the card the core holds of that key
     if (bytes.size() > 1200) { dg_big++; return; }
@@ -9330,9 +9552,17 @@ static std::map<const void *, OdvSess> odv_sess;   // the own sessions (a sessio
 struct OdvTell { double t_up = 0, t_last = -1e18; std::string key; int n = 0; };
 static std::map<const void *, OdvTell> odv_tells;   // the sessions to tell
 static void odv_seen(const std::string & k, double t) { OdvPeer & p = odv_peers[k]; p.t_seen = t; p.fails = 0; auto f = fr_peers.find(k); if (f != fr_peers.end()) f->second.t_life = t; }   // a sign of life: an FHELLO that checked, or a frame of this section taken over its own session
-static void rec_held_to(Session & s, OdvSess & o) { const uint64_t m = rec_held_made(); if (!m) return; dir_own_send(s, OWN_HELD, rec_held_body(m)); o.held_out = m; }   // v9.8t (3b.11): the OWNREC this computer holds now, by its made time
+static void rec_held_to(Session & s, OdvSess & o) { const uint64_t m = rec_held_made(); if (!m) return; dir_own_send(s, OWN_HELD, rec_held_body(m)); o.held_out = m; }
+static uint64_t rec_n_heard_out = 0, rec_n_heard_in = 0;
+static void rec_heard_to(Session & s, OdvSess & o) {   // v9.8v (3b.11): what this computer heard from the others themselves (in this run, or kept), never what it was told; never about the computer it speaks to
+    std::vector<RecHeard> v; const double t = now(); const std::string self = odv_self();
+    for (auto & kv : odv_peers) { const OdvPeer & p = kv.second; if (v.size() >= REC_HEARD_MEET) break;
+        if (!p.rec_made || (p.rec_how != 1 && p.rec_how != 2) || kv.first == o.key || kv.first == self || !odv_recs.count(kv.first)) continue;
+        RecHeard x; x.key = kv.first; x.made = p.rec_made; x.age = (uint32_t) std::min(4294967295.0, std::max(0.0, t - p.t_rec)); v.push_back(x); }
+    for (size_t i = 0; i < v.size(); i += REC_HEARD_N) { dir_own_send(s, OWN_HEARD, rec_heard_body(v, i)); rec_n_heard_out++; }
+}   // v9.8t (3b.11): the OWNREC this computer holds now, by its made time
 static void odv_sum_to(Session & s, OdvSess & o) { o.sum_out = odv_devs() + mtcard::revokes_hash(dir_revokes); dir_own_send(s, OWN_SUM, o.sum_out); odv_n_sum_out++;
-    o.rec_out = rec_recs(); dir_own_send(s, OWN_RECS, o.rec_out); rec_held_to(s, o); }   // v9.8t: and OWN_HELD   // v9.8o (3b.11): `recs` with each OWN_SUM (the session's count of changes is not touched here: the OWNR's push in odv_tick alone marks it level)
+    o.rec_out = rec_recs(); dir_own_send(s, OWN_RECS, o.rec_out); rec_held_to(s, o); rec_heard_to(s, o); }   /* v9.8v: and OWN_HEARD */   // v9.8t: and OWN_HELD   // v9.8o (3b.11): `recs` with each OWN_SUM (the session's count of changes is not touched here: the OWNR's push in odv_tick alone marks it level)
 static void odv_stat_to(Session & s, OdvSess & o) { std::string b; put32le(b, odv_stat_seq); b += odv_stat; dir_own_send(s, OWN_STAT, b); o.stat_out = odv_stat_seq; }
 static void odv_meet(Session & s, OdvSess & o, double t) { odv_tc_meets++; o.asked = o.echoed = o.rec_asked = false; o.t_meet = t; odv_sum_to(s, o); if (odv_stat_seq) odv_stat_to(s, o); }   // what a meeting says first: OWN_SUM, and OWN_STAT when there is one
 static void odv_tell_send(Session & s, OdvTell & x, double t) {   // the removed computer's REVOKE alone (0x56, one REVOKE)
@@ -9410,7 +9640,16 @@ static void rec_in(Session & s, uint8_t ty, const std::string & body) {   // 0x6
     OdvSess & o = odv_sess[&s]; if (o.t_up != s.t_up || o.key != key) { o = OdvSess(); o.t_up = s.t_up; o.key = key; o.t_meet = t; o.rec_gen = rec_gen; odv_tc_meets++; }
     if (ty == OWN_HELD) {   // v9.8t (3b.11): the made time of the OWNREC that computer holds now: kept for `dir owner devices` alone (REC-I9)
         uint64_t made = 0; if (!rec_held_read(body, made)) { odv_n_bad++; return; } odv_seen(key, t);
-        OdvPeer & pr = odv_peers[key]; if (rec_held_keep(made, o.held_in, pr.rec_made, pr.t_rec, t) == 1) odv_ev_due = true;   // (another value: the engine asks the list again; no key and no time in the event)
+        OdvPeer & pr = odv_peers[key]; const int kr = rec_held_keep(made, o.held_in, pr.rec_made, pr.t_rec, t);
+        if (kr >= 0) { if (kr == 1 || pr.rec_how != 1) { odv_ev_due = true; odv_held_dirty = true; } else odv_held_moved = true; pr.rec_how = 1; }   /* v9.8v: its own word of this run, over a kept or a told one */   // (another value: the engine asks the list again; no key and no time in the event)
+        return;
+    }
+    if (ty == OWN_HEARD) {   // v9.8v (round 965; 3b.11, REC-I8 as rewritten): what that computer heard from the owner's others themselves: for the DEVICE line alone (REC-I9)
+        std::vector<RecHeard> v; if (!rec_heard_read(body, v)) { odv_n_bad++; return; } odv_seen(key, t); const std::string self = odv_self();
+        for (auto & x : v) { if (!x.made || x.key == self || x.key == key || !odv_recs.count(x.key)) continue;   // about this computer, about the teller, about a key no held DEVREC names: passed by
+            OdvPeer & pr = odv_peers[x.key]; if (!rec_heard_take(pr.rec_how, t - pr.t_rec, (double) x.age)) continue;
+            if (pr.rec_made != x.made || pr.rec_how != 3) { odv_ev_due = true; odv_held_dirty = true; } else odv_held_moved = true;
+            pr.rec_made = x.made; pr.t_rec = t - (double) x.age; pr.rec_how = 3; rec_n_heard_in++; }
         return;
     }
     if (ty == OWN_RECS) { if (body.size() != 16) { odv_n_bad++; return; } odv_seen(key, t); o.rec_peer = body; if (body != rec_recs() && !o.rec_asked) { o.rec_asked = true; dir_own_send(s, OWNR_ASK, std::string()); } return; }
@@ -9448,6 +9687,7 @@ static bool rec_heard(bool touch_only) {
 static void odv_tick(double t) {   // every 0.5 s: the own sessions' meetings, the sessions to tell, which computers are on, the `devices` event (once a second at most)
     static double t_next = 0; if (t < t_next) return; t_next = t + 0.5;
     rec_tick(t);   // v9.8o (3b.11): the wait's end, the time left written
+    odv_held_tick(t);   // v9.8v (3b.11): D\owner\held
     for (auto it = odv_sess.begin(); it != odv_sess.end();) { if (!fr_live(it->first, it->second.t_up)) it = odv_sess.erase(it); else ++it; }
     for (auto it = odv_tells.begin(); it != odv_tells.end();) { if (!fr_live(it->first, it->second.t_up)) it = odv_tells.erase(it); else ++it; }
     std::set<std::string> upk;
@@ -10143,8 +10383,29 @@ struct GbCop {   // one of the client's operations (a friends' put or get, a che
 };
 static std::map<int, GbCop> gb_cops; static int gb_cop_next = 1; static uint32_t gb_op_next = 0;
 struct GbPut { double t = 0; int64_t seq = 0; uint32_t day = 0; std::string via; };
-struct GbPeer { std::deque<GbPut> puts; double none0 = 0, w1 = -1e18, w2 = -1e18; std::string none_via; };   // a trusted key's puts the primary answered done (W1), its first miss there since a find and the go-between that missed (W2)
+struct GbPeer { std::deque<GbPut> puts; double none0 = 0, w1 = -1e18, w2 = -1e18; std::string none_via; bool none = false; };   /* v9.8v: none, a first miss is held (its time may lie before this start) */   // a trusted key's puts the primary answered done (W1), its first miss there since a find and the go-between that missed (W2)
 static std::map<std::string, GbPeer> gb_peers;
+// ---- v9.8v (round 965; directory-spec 10.13 "W1's and W2's clocks kept across a restart", GB-I8): D\gbchecks.txt, one
+// line a trusted key: KEYHEX W1 W2 NONE VIA (unix seconds, 0: never; VIA the go-between that missed, - with NONE 0)
+static bool gb_chk_dirty = false;
+struct GbChk { std::string key, via; uint64_t w1 = 0, w2 = 0, none = 0; };
+static std::string gbc_text(const std::vector<GbChk> & v) {   // (pure)
+    std::string s; for (auto & x : v) { if (x.key.size() != 32 || (!x.w1 && !x.w2 && !x.none) || (x.none && x.via.size() != 32)) continue;
+        s += hex_of((const uint8_t *) x.key.data(), 32) + " " + std::to_string((unsigned long long) x.w1) + " " + std::to_string((unsigned long long) x.w2) + " " + std::to_string((unsigned long long) x.none) + " " + (x.none ? hex_of((const uint8_t *) x.via.data(), 32) : std::string("-")) + "\n"; }
+    return s;
+}
+static int gbc_parse(const std::string & text, std::vector<GbChk> & out) {   // (pure) the lines in form (4,096 at most); returns the lines dropped
+    out.clear(); int bad = 0; size_t i = 0; auto hx = [](const char * x) { if (strlen(x) != 64) return false; for (size_t q = 0; q < 64; q++) if (!((x[q] >= '0' && x[q] <= '9') || (x[q] >= 'a' && x[q] <= 'f'))) return false; return true; };
+    while (i < text.size()) { size_t j = text.find('\n', i); if (j == std::string::npos) j = text.size(); std::string ln = text.substr(i, j - i); i = j + 1; if (!ln.empty() && ln.back() == '\r') ln.pop_back(); if (ln.empty()) continue;
+        char k[65] = { 0 }, vv[65] = { 0 }, more[4] = { 0 }; unsigned long long a = 0, b2 = 0, c = 0; GbChk x;
+        bool ok = sscanf(ln.c_str(), "%64s %llu %llu %llu %64s %3s", k, &a, &b2, &c, vv, more) == 5 && hx(k) && (c ? hx(vv) : std::string(vv) == "-");
+        if (ok) { x.key.assign(32, '\0'); ok = mtid::unhex(std::string(k), (uint8_t *) &x.key[0], 32); }
+        if (ok && c) { x.via.assign(32, '\0'); ok = mtid::unhex(std::string(vv), (uint8_t *) &x.via[0], 32); }
+        if (!ok) { bad++; continue; }
+        x.w1 = a; x.w2 = b2; x.none = c; if (out.size() < 4096) out.push_back(x); }
+    return bad;
+}
+static double gbc_back(double t, double clock_s, uint64_t unix_s) { return t - std::max(0.0, clock_s - (double) unix_s); }   // (pure) a kept second as a time of this run: that long ago by the clock; one in the future: now
 static bool gb_keep(const Session & s) {   // a session that carried GOPs: kept 120 s idle, on both sides (10.13)
     if (s.dk == 3) { auto it = gb_srv.find(s.dc_link); return it != gb_srv.end() && it->second.s == &s; }
     if (s.dk == 1 || s.dk == 2) for (auto & e : gb_list) if (e.link.size() == 32 && e.link == s.dc_link) return true;
@@ -10253,7 +10514,7 @@ static void gb_note(const GbCop & c, double t) {   // the primary's answers: its
     if (gb_list.empty() || c.via != gb_list[0].key) return;
     GbPeer & gp = gb_peers[c.peer];
     if (c.mode == 2 && c.status == 0) { GbPut p; p.t = t; p.seq = c.seq; p.day = c.day; p.via = c.via; gp.puts.push_back(p); while (gp.puts.size() > 6) gp.puts.pop_front(); }
-    if (c.mode == 1) { if (c.status == 1) { if (gp.none0 <= 0) { gp.none0 = t; gp.none_via = c.via; } } else gp.none0 = 0; }
+    if (c.mode == 1) { if (c.status == 1) { if (!gp.none) { gp.none = true; gp.none0 = t; gp.none_via = c.via; gb_chk_dirty = true; } } else { if (gp.none) gb_chk_dirty = true; gp.none = false; gp.none0 = 0; } }   /* v9.8v: none, the flag (v9.6q-v9.8u: none0 > 0) */
 }
 static void gb_check_done(GbCop & c, int cid) {
     const uint64_t u = dir_unix_s();
@@ -10297,11 +10558,11 @@ static void gb_checks(double t) {   // W1 and W2, through the first spare, a key
     if (gb_list.size() < 2 || !fr_part_on()) return;
     const double sc = gb_sc(), day = 86400.0 * sc; const std::string own((const char *) dir_key.pk, 32); const uint32_t today = (uint32_t) (dir_unix_s() / 86400);
     for (auto & kv : fr_peers) { FrPeer & p = kv.second; if (p.s_st != 1) continue; GbPeer & gp = gb_peers[p.key];
-        if (gp.none0 > 0 && gp.none_via != gb_list[0].key) gp.none0 = 0;   // (another primary now: its 24 h start again)
-        if (gp.none0 > 0 && t - gp.none0 >= day && t - gp.w2 >= day && !(!p.link.empty() && fr_sess(p.link, true))) {   // W2: its gets through the primary found nothing for 24 h (asked before a W1 due at the same look)
-            gp.w2 = t; gp.none0 = t; gb_check_new(2, p.key, today, fr_rec_keys(p.S, p.key, today), -1, gb_list[0].key, t); }
+        if (gp.none && gp.none_via != gb_list[0].key) { gp.none = false; gp.none0 = 0; gb_chk_dirty = true; }   // (another primary now: its 24 h start again)
+        if (gp.none && t - gp.none0 >= day && t - gp.w2 >= day && !(!p.link.empty() && fr_sess(p.link, true))) {   // W2: its gets through the primary found nothing for 24 h (asked before a W1 due at the same look)
+            gp.w2 = t; gp.none0 = t; gb_chk_dirty = true; gb_check_new(2, p.key, today, fr_rec_keys(p.S, p.key, today), -1, gb_list[0].key, t); }
         if (t - gp.w1 >= day) { const GbPut * ref = nullptr; for (auto & x : gp.puts) if (x.via == gb_list[0].key && t - x.t >= 600.0 * sc) ref = &x;   // W1: the newest put the primary answered done, over 10 minutes old
-            if (ref) { gp.w1 = t; gb_check_new(1, p.key, ref->day, fr_rec_keys(p.S, own, ref->day), ref->seq, gb_list[0].key, t); } }
+            if (ref) { gp.w1 = t; gb_chk_dirty = true; gb_check_new(1, p.key, ref->day, fr_rec_keys(p.S, own, ref->day), ref->seq, gb_list[0].key, t); } }
     }
 }
 static void gb_ctick(double t) {   // the client's operations: a wait, an answer 30 s late, the 60 s rule
@@ -10334,11 +10595,22 @@ static void gb_dial_tick(double t) {   // while an operation waits: each go-betw
     if (need) for (auto & e : gb_list) { if (gb_up(e)) break; gb_dial_one(e, t); }
     if (check && gb_list.size() >= 2 && !gb_up(gb_list[1])) gb_dial_one(gb_list[1], t);
 }
+static void gb_chk_save(double t) {   // v9.8v (GB-I8): by a rename; a trusted key's line only
+    gb_chk_dirty = false; std::vector<GbChk> v; const double c = (double) dir_unix_s(); auto u = [&](double x) -> uint64_t { return x < -1e17 ? 0 : (uint64_t) std::max(1.0, c - std::max(0.0, t - x)); };
+    for (auto & kv : gb_peers) { const GbPeer & g = kv.second; if (kv.first.size() != 32 || !fr_peers.count(kv.first)) continue; GbChk x; x.key = kv.first; x.w1 = u(g.w1); x.w2 = u(g.w2); if (g.none && g.none_via.size() == 32) { x.none = u(g.none0); x.via = g.none_via; } v.push_back(x); }
+    if (!dir_write(dir_d + "/gbchecks.txt", gbc_text(v), false)) { static bool said = false; if (!said) { said = true; tlog("GOBETWEEN: %s/gbchecks.txt cannot be written: the checks' clocks are kept in memory\n", dir_d.c_str()); fflush(stdout); } }
+}
+static void gb_chk_load(double t) {   // at the start: each kept second taken as that long ago
+    const std::string s = dc_read(dir_d + "/gbchecks.txt", 1 << 20); if (s.empty()) return; std::vector<GbChk> v; const int bad = gbc_parse(s, v); const double c = (double) dir_unix_s();
+    for (auto & x : v) { GbPeer & g = gb_peers[x.key]; if (x.w1) g.w1 = gbc_back(t, c, x.w1); if (x.w2) g.w2 = gbc_back(t, c, x.w2); if (x.none) { g.none = true; g.none0 = gbc_back(t, c, x.none); g.none_via = x.via; } }
+    if (bad) { tlog("GOBETWEEN: gbchecks.txt: %d damaged lines dropped: those keys' checks start as never asked (directory-spec 10.13)\n", bad); fflush(stdout); }
+}
 static void gb_start() {   // the list and the ages at the start (the list is never chosen again by a restart: GB-I2)
     gb_client = true; { uint8_t r[4] = { 0 }; if (os_random(r, 4)) memcpy(&gb_op_next, r, 4); }
     const std::string gt = dc_read(dir_d + "/guards.txt", 1 << 16);
     if (gt.empty()) { tlog("GOBETWEEN: no guards.txt: the go-betweens are chosen as candidates come (directory-spec 10.13)\n"); }
     else { const int bad = gb_parse(gt, gb_list, gb_left); gb_written = gt; if (bad) { tlog("GOBETWEEN: guards.txt: %d damaged lines dropped (directory-spec 10.13)\n", bad); gb_dirty = true; } }
+    gb_chk_load(now());   // v9.8v (GB-I8)
     const std::string st = dc_read(dir_d + "/seen.txt", 1 << 20); const int sb = st.empty() ? 0 : gb_seen_parse(st, gb_seen);
     if (st.empty() || sb > 0) { gb_seen.clear(); tlog("GOBETWEEN: seen.txt %s: every key's age starts now (directory-spec 10.13)\n", st.empty() ? "missing" : "damaged"); }
     fflush(stdout); gb_t_look = now() + 5;
@@ -10351,6 +10623,7 @@ static void gb_tick(double t) {
     gb_ctick(t); gb_dial_tick(t);
     if (t >= t_chk) { t_chk = t + 0.5; gb_checks(t); }
     if (gb_dirty) gb_save();
+    if (gb_chk_dirty) gb_chk_save(t);   // v9.8v (GB-I8)
 }
 static std::string gb_status() {
     int up = 0; for (auto & e : gb_list) if (gb_up(e)) { up = 1; break; }
@@ -10473,7 +10746,7 @@ static bool gb_selftest(std::string & why) {
 static bool dir_dgram_in(Session & s, const char * p, size_t n) {   // user 1 (DC-I5: in-process only): by the frame's swarm id; a WHO by the block it names
     if (!dir_on) return false;
     if (n < dir::HDR) { dir_n_dg_unknown++; return true; }
-    if (((uint8_t) p[0] >= OWN_ASK && (uint8_t) p[0] <= OWN_REV) || ((uint8_t) p[0] >= OWN_OFFER && (uint8_t) p[0] <= OWN_DEV) || ((uint8_t) p[0] >= OWN_SUM && (uint8_t) p[0] <= OWN_FLIST) || ((uint8_t) p[0] >= OWN_RECS && (uint8_t) p[0] <= OWNR) || (uint8_t) p[0] == OWN_HELD) { dir_own_in(s, std::string(p, n)); return true; }   // (v9.8t: and OWN_HELD)   // (v9.8o: and 3b.11's three)   // (v9.8n: and 3b.10's seven)   // v9.5j (3b): the owner key's frames (v9.8j: and 3b.8's three; v9.8m: and 3b.9's six)
+    if (((uint8_t) p[0] >= OWN_ASK && (uint8_t) p[0] <= OWN_REV) || ((uint8_t) p[0] >= OWN_OFFER && (uint8_t) p[0] <= OWN_DEV) || ((uint8_t) p[0] >= OWN_SUM && (uint8_t) p[0] <= OWN_FLIST) || ((uint8_t) p[0] >= OWN_RECS && (uint8_t) p[0] <= OWNR) || (uint8_t) p[0] == OWN_HELD || (uint8_t) p[0] == OWN_HEARD) { dir_own_in(s, std::string(p, n)); return true; }   /* v9.8v: and OWN_HEARD */   // (v9.8t: and OWN_HELD)   // (v9.8o: and 3b.11's three)   // (v9.8n: and 3b.10's seven)   // v9.5j (3b): the owner key's frames (v9.8j: and 3b.8's three; v9.8m: and 3b.9's six)
 #ifdef MT_PAY
     if ((uint8_t) p[0] == PAY_FWD || (uint8_t) p[0] == PAY_FWDA) { pay_dgram_in(s, std::string(p, n)); return true; }   // v9.8s (economy-protocol-spec 15.2): a sealed input for an intake, and its answer's parts
 #endif
@@ -10831,7 +11104,9 @@ static void dir_core_tick(double t) {
       static uint64_t last_map = 0; const uint64_t mk = mapped_ok ? ((uint64_t) mapped_a.sin_addr.s_addr << 16 | mapped_a.sin_port) : 0;
       for (auto & kv : dir_blks) if (kv.second.n) { const bool on = &kv.second == ask; if (kv.second.n->dialback().asker() != on) kv.second.n->set_dialback_asker(on); if (on && mk != last_map && last_map != 0) kv.second.n->dialback().ask_now(); }
       last_map = mk; }
-    for (auto & kv : dir_blks) { DirBlk & b = kv.second; b.n->set_unix0(u0); b.n->set_reachable(reach && b.held); if (know) dir_core_know(b); b.n->on_tick(t); dir_core_drain(b); }
+    const bool sus = sus_hold(t, dir_sus_t);   // v9.8v (5a, DIR-I115): after a suspend notice no core ticks for 6 s: the next tick is a wake
+    if (!sus && dir_sus_t > -1e17) { dir_sus_t = -1e18; if (g_suspend == 2) g_suspend = 0; if (dir_sus_pub) { dir_sus_pub = false; for (auto & kv : dir_owns) kv.second.t_pub = -1e18; } }   // (the hold over: every published card issued again at the next look)
+    if (!sus) for (auto & kv : dir_blks) { DirBlk & b = kv.second; b.n->set_unix0(u0); b.n->set_reachable(reach && b.held); if (know) dir_core_know(b); b.n->on_tick(t); dir_core_drain(b); }
     dir_dg_flush(t); dir_core_sync(t); dir_ev_tick(t);   // v9.5d: the evidence folder
     dir_twice_tick(t);   // v9.8d (3a.4's housekeeping, DIR-I102)
     dir_cache_tick(t);   // v9.5y (10.8 (1)): the cache from the held swarms
@@ -11228,8 +11503,8 @@ static std::string pv_status() {
 static std::string dir_status_line() {
     int pub = 0; for (auto & kv : dir_owns) if (!kv.second.pub.empty()) pub++;
     int routes = 0, relayed = 0; for (auto & kv : dir_view) if (!kv.second.route.empty()) { routes++; if (kv.second.relayed) relayed++; }   // v9.5o (10.7): relayed
-    char b[340]; snprintf(b, sizeof b, "DIR own=%zu published=%d view=%zu routes=%d relayed=%d wanted=%zu hints=%zu seq=%llu clock_off=%s refused=%llu reissued=%llu\n", dir_owns.size(), pub, dir_view.size(), routes, relayed,
-                          dir_wanted.size(), dir_hints.size(), (unsigned long long) dir_seq_last, dir_clock_str().c_str(), (unsigned long long) dir_n_refused, (unsigned long long) dir_n_pub);
+    char b[440]; snprintf(b, sizeof b, "DIR own=%zu published=%d view=%zu routes=%d relayed=%d wanted=%zu hints=%zu seq=%llu clock_off=%s refused=%llu reissued=%llu suspends=%llu relay_dir=%llu\n", dir_owns.size(), pub, dir_view.size(), routes, relayed,
+                          dir_wanted.size(), dir_hints.size(), (unsigned long long) dir_seq_last, dir_clock_str().c_str(), (unsigned long long) dir_n_refused, (unsigned long long) dir_n_pub, (unsigned long long) dir_n_suspend, (unsigned long long) dir_n_relay_dir);   /* v9.8v: suspends=, relay_dir= */
     std::string ev; if (!dir_ev_d.empty()) { char e[300]; snprintf(e, sizeof e, "DIREV folder=%s read=%llu offered=%llu not_new=%llu written=%llu\n", dir_ev_d.c_str(), (unsigned long long) dir_ev_read, (unsigned long long) dir_ev_offered, (unsigned long long) dir_ev_not_new, (unsigned long long) dir_ev_written); ev = e; }   // v9.5d
     std::string dbl; { char d2[420]; const DirBlk * ask = nullptr; for (auto & kv : dir_blks) if (kv.second.n && kv.second.n->dialback().asker()) { ask = &kv.second; break; }   // v9.5i (13): DIRDB
         if (ask) { auto & db = const_cast<DirBlk *>(ask)->n->dialback(); snprintf(d2, sizeof d2, "DIRDB asker=%s.. verdict=%s count=%d said=%d age=%.0f rounds=%llu silent=%llu b_out=%llu b_in=%llu refused=%llu wit=%d wit_n=%llu reach=%s by=%s j_noted=%llu j_taken=%llu\n", hex_of((const uint8_t *) ask->blk20.data(), 4).c_str(),
@@ -11265,6 +11540,7 @@ static std::string dir_control(const std::vector<std::string> & w) {
     if (w.size() >= 2 && w[1] == "load-ask") return dir_load_ask(w);   // v9.5p (directory-spec 15.2; member-offer-spec 17)
     if (w.size() == 2 && w[1] == "advice") return dir_adv_json.empty() ? std::string("none\n") : dir_adv_json + "\n";   // v9.5l (12b.6)
     if (w.size() == 3 && w[1] == "invite") return dir_invite(w[2]);
+    if (getenv("MTL_TEST") && w.size() == 2 && w[1] == "test-suspend") { g_suspend = 1; return "ok\n"; }   // v9.8v: a test word (named, N3s): as the system's suspend notice
     if (w.size() == 2 && w[1] == "relays") {   // v9.5i (13): KEYHEX KBIT NET TRIP_MS, by the node's own measured trip, 2 a network and 1 young key a network, 16 at most
         std::map<std::string, double> best; for (auto & kv : dir_blks) if (kv.second.n) for (auto & x : kv.second.n->relays(16)) { auto it = best.find(x.first); if (it == best.end() || (x.second >= 0 && (it->second < 0 || x.second < it->second))) best[x.first] = x.second; }
         std::vector<std::pair<double, std::string>> v; for (auto & kv : best) v.push_back({ kv.second < 0 ? 1e12 : kv.second, kv.first }); std::sort(v.begin(), v.end());
@@ -12044,6 +12320,25 @@ static std::string ctl_status_line() {
 }
 static std::string status_version_line() { return std::string("VERSION ") + MT_NODE_VERSION + "\n"; }   // round 430 (link-spec 16 (a)): v6.4's label was never changed
 static std::string un_status();   // v9.7l (link-spec 17.1): defined beside unsend, below
+// v9.8v (round 965; directory-spec 13.2 "The link's use of the list", DIR-I116): the cards `dir relays` lists hand their
+// first IPv4 address of field 11 to the link as a relay candidate, as an address found under the DHT name: never given, its
+// key proven by its own answer
+static bool dir_relay_addr(const mtcard::Card & c, sockaddr_in & a) {   // (pure) a card with field 14: its first IPv4 address
+    a = sockaddr_in(); if (mtcard::fld(c, mtcard::F_RELAY).size() != 4) return false; const std::string & f = mtcard::fld(c, mtcard::F_ADDRS); size_t p = 0;
+    while (p < f.size()) { const uint8_t fam = (uint8_t) f[p];
+        if (fam == 4 && p + 7 <= f.size()) { a.sin_family = AF_INET; memcpy(&a.sin_addr, f.data() + p + 1, 4); a.sin_port = htons((uint16_t) mtcard::get(f, p + 5, 2)); return a.sin_port != 0 && a.sin_addr.s_addr != 0; }
+        if (fam == 6 && p + 19 <= f.size()) { p += 19; continue; }
+        break; }
+    return false;
+}
+static void dir_relay_cands() {
+    const std::string l = dir_control({ "dir", "relays" }); size_t i = 0;
+    while (i < l.size()) { size_t j = l.find('\n', i); if (j == std::string::npos) j = l.size(); const std::string ln = l.substr(i, j - i); i = j + 1;
+        std::string k(32, '\0'); if (ln.size() < 65 || ln[64] != ' ' || !mtid::unhex(ln.substr(0, 64), (uint8_t *) &k[0], 32)) continue;
+        std::string card; for (auto & kv : dir_blks) if (kv.second.n) { card = kv.second.n->card_wire(k); if (!card.empty()) break; }
+        mtcard::Card c; sockaddr_in a{}; if (card.empty() || !mtcard::parse(card, c).empty() || !dir_relay_addr(c, a)) continue;
+        relay_add(a, false, " (from the directory)"); dir_n_relay_dir++; }
+}
 namespace pk { static std::string status_line(); }   // v9.8a (link-pake-spec 12.4): defined in namespace pk below
 static std::string status_all() {
     std::string s = "MAPPED " + mapped + "\n";
@@ -12279,7 +12574,7 @@ static void ko_end_for(const std::string & nm, const std::string & role) {   // 
 namespace pk {
 static const uint16_t LAN_PORT = 41797; static const char * const GROUP = "239.255.77.80";
 enum Side { NONE = 0, HOME = 1, NEW = 2 };
-struct Op { sockaddr_in a{}; double t_first = 0, t_last = -1e18; };
+struct Op { sockaddr_in a{}; double t_first = 0, t_last = -1e18; int n = 1; };   /* v9.8v (12.1 (b)): t_first, when its burst began; n, its bursts */
 struct Fnd { sockaddr_in a{}; std::string nH, nN; bool lan = false; };   // (v9.8u: lan, the H answered a query on the home network)
 // v9.8u (link-pake-spec 12.4, open item E.20 (f)): which way the two met, for the log's found and confirm lines alone. N: the
 // nonces of its queries on the home network; H: the sources whose query it answered there. Shared by the slots (random nonces,
@@ -12343,10 +12638,11 @@ static bool inv_on = false, inv_run = false; static std::string inv_sec, inv_key
     X(c_q_out) X(c_q_in) X(c_p_out) X(c_p_in) X(c_h_out) X(c_h_in) X(c_a_in) X(c_b_out) X(c_c_in) X(c_d_out) X(c_bad) X(c_bad_sid) X(c_limited) X(c_found) X(own_on) X(os_sig_ok) X(os_hist_ok) X(hist_have) X(ost) \
     X(os_t0) X(os_t_up) X(os_t_first) X(os_t_last) X(peer_key_s) X(os_dev) X(os_owner) X(os_offer) X(os_ask) X(os_sig) X(os_fin) X(hist_out) X(hist_in) X(os_devs_out) X(os_devs_in) X(os_devs_n) X(os_n_out) X(os_n_in) X(os_n_bad) X(ktag) X(frs_on) \
     X(inv_on) X(inv_run) X(inv_sec) X(inv_key) X(inv_exp) X(inv_q) X(fst) X(fs_n) X(fs_t0) X(fs_t_last) X(fs_t_ans) X(fs_low) X(fs_unconf) X(fs_peer) X(fs_one) X(fs_half) X(fs_full) X(fs_peer_dev) X(fs_friend_ev) X(fs_n_out) X(fs_n_in) X(fs_n_bad) \
-    X(fs_t_held) X(fs_early) X(fs_early_hh) X(fs_offered) X(fs_n_early) X(fs_no_early) X(fs_said)
+    X(fs_t_held) X(fs_early) X(fs_early_hh) X(fs_offered) X(fs_n_early) X(fs_no_early) X(fs_said) X(fs_linger) X(fs_no_sent)
 enum FSt { FS_NONE = 0, FS_UP, FS_OFFER, FS_SIGN, FS_WAIT, FS_OK, FS_FAILED };   // (v9.8r: the friend's step's state, declared before the slots: a slot's own since the invites)
 static int fst = FS_NONE, fs_n = 0; static double fs_t0 = 0, fs_t_last = -1e18, fs_t_ans = -1e18; static bool fs_low = false, fs_unconf = false;
 static std::string fs_peer, fs_one, fs_half, fs_full, fs_peer_dev, fs_friend_ev; static uint64_t fs_n_out = 0, fs_n_in = 0, fs_n_bad = 0;
+static int fs_linger = 0, fs_no_sent = 0;   // v9.8v (3b.10, FRC-I13): the answers left to a further offer after this side failed at the other's; its refusal's reason, 0 for a word not told
 static int fs_no_early = 0; static bool fs_said = false;   // v9.8u (3b.10 rule 4, FRC-I11): the other side's refusal that came before this side's step began (its reason); the failing word is the other side's
 static double fs_t_held = -1; static std::string fs_early; static std::vector<std::string> fs_early_hh; static bool fs_offered = false; static uint64_t fs_n_early = 0;   // v9.8o (3b.10 rule 1, round 957): an FR_OFFER that came before the step began, with its session's hashes then; whether our own offer went
 // v9.8r (directory-spec 3b.12): four slots. 0 the pairing code's, 1 the friend's code's, 2 an invite this node made, 3 an invite it
@@ -12476,12 +12772,12 @@ static void unlink_all() {   // 12.1 (e): the link pairing given up: the invite,
     if (side == NEW && wrote) { peer_pk.erase(role_peer); peers_edit(role_peer, ""); }
     made = wrote = false;
 }
-static void inv_file_clear();
+static void inv_file_clear(); static void inv_take_clear();
 static void finish(const char * st, const std::string & w0) {   // done or failed: every socket, opener and lookup of the pairing stopped; the run's secrets wiped (the objects' destructors)
     const bool failed = std::string(st) == "failed"; const std::string w = inv_on && w0 == "your own code" ? std::string("your own invite") : w0;   // (v9.8r, 3b.12: the step's word for an invite)
     if (frs_on && (fst == FS_UP || fst == FS_OFFER || fst == FS_SIGN || fst == FS_WAIT)) {   // v9.8n (3b.10 rules 4 and 5): the friend's step's end ends its session (2 s after a done, at once at a failure); the link pairing's lines stay
         linking = false; const bool unc = failed && fs_unconf; fst = failed ? FS_FAILED : FS_OK;
-        if (Session * s = fsess()) { if (failed) s->ko_now = "its friend's step failed"; else s->ko_t_step = now(); }
+        if (Session * s = fsess()) { if (failed && fs_linger <= 0) s->ko_now = "its friend's step failed"; else s->ko_t_step = now(); }   // (v9.8v, FRC-I13: a failure at the other side's offer ends it 2 s later, as a done)
         if (unc) { auto it = frc_fr.find(fs_peer); if (it != frc_fr.end() && frc_state(it->second) == 2 && !it->second.said) { it->second.said = true; frc_ev("made"); } }   // (U holds a FRIEND not confirmed yet: the list changed)
     }
     if (own_on && (ost == OS_UP || ost == OS_OFFER || ost == OS_ASK)) {   // v9.8j (12.8 rules 6 and 7): the step's end ends its session (H at once, N at a failure, N's done 10 s later); a failed step undoes nothing
@@ -12493,16 +12789,19 @@ static void finish(const char * st, const std::string & w0) {   // done or faile
     if (failed && linking) unlink_all();
     if (ph) { tries_left = ph->tries; wrong = ph->n_wrong; }
     if (failed && side == HOME && ph && ph->st == dnpake::PakeH::CONFIRM) { const std::string d = ph->approve(now(), false); if (!d.empty()) { snd(d, win_from); c_d_out++; } }   // (a cancel in CONFIRM: N told, PKD 0)
-    if (inv_on) { if (side == HOME) inv_file_clear(); wipe_s(inv_sec); inv_run = false; for (auto & sp : sessions) if (sp->keys_only && sp->ko_fr && sp->name == sname) wipe_s(sp->meet_sk); }   /* v9.8u (FRI-I10): the meeting key's private half wiped with the secret */   // v9.8r (3b.12, FRI-I4): an invite's run over: its file gone, its secret wiped here (a spent one's stays with the link pairing until its time, for "used")
+    if (inv_on) { if (side == HOME) inv_file_clear(); else inv_take_clear();   /* v9.8v (3b.12): the taking side's kept run ends with the run */ wipe_s(inv_sec); inv_run = false; for (auto & sp : sessions) if (sp->keys_only && sp->ko_fr && sp->name == sname) wipe_s(sp->meet_sk); }   /* v9.8u (FRI-I10): the meeting key's private half wiped with the secret */   // v9.8r (3b.12, FRI-I4): an invite's run over: its file gone, its secret wiped here (a spent one's stays with the link pairing until its time, for "used")
     lan_close(); ops.clear(); waiting.clear(); run_from.clear(); my_n.clear(); gone.clear(); cur_on = false; linking = false;
     ph.reset(); pn.reset(); st_word = st; why_word = w; conf_name.clear(); conf_sys.clear();
     tlog("%s: %s%s%s\n", inv_on ? "INVITE" : "PAKE", st, w.empty() ? "" : ": ", w.c_str()); fflush(stdout);
     ev_now();
 }
 static std::string h_why(const std::string & w) { return w == "5 wrong tries" ? w : w == "not approved" ? w : w.compare(0, 7, "no link") == 0 ? std::string("no link pairing") : std::string("expired"); }
+static uint64_t op_n_again = 0;
+static bool op_again(double since_begin, int n) { return since_begin >= 40.0 && n < 6; }   // (pure) v9.8v (link-pake-spec 12.1 (b), E.20 (g)): an address found again 40 s after its burst began: a new burst, 6 an address
 static void op_add(const sockaddr_in & a) {
     if (a.sin_port == 0 || (mapped_ok && ep_eq(a, mapped_a))) return;
-    if (ops.count(ep_key(a)) || ops.size() >= 64) return;
+    { auto it = ops.find(ep_key(a)); if (it != ops.end()) { const double t = now(); if (op_again(t - it->second.t_first, it->second.n)) { it->second.t_first = t; it->second.n++; op_n_again++; } return; } }
+    if (ops.size() >= 64) return;
     Op o; o.a = a; o.t_first = now(); ops[ep_key(a)] = o;
 }
 static void take(int id) { auto it = lookups.find(id); if (it == lookups.end()) return; for (auto & a : it->second.found) op_add(a); it->second.found.clear(); }
@@ -12664,8 +12963,14 @@ static int fs_no_read(const std::string & body) {   // (pure) an FRMSG's body: 0
     if (body.size() < 2 || body.size() > 17 || !fs_no_word((uint8_t) body[1])) return -1;
     return (uint8_t) body[1];
 }
+// v9.8v (round 965; directory-spec 3b.10 "a lost datagram between the two offers", FRC-I13): a side that fails at the other
+// side's offer keeps its session 2 s (finish) and answers each further FR_OFFER with its own offer and its refusal again:
+// 0.5 s apart, 3 times at most. (pure) May one more answer go now
+static bool fs_again_ok(int left, bool offer, double since_last) { return left > 0 && offer && since_last >= 0.5; }
+static bool fs_test_drop() { static const bool v = getenv("MTL_TEST") && getenv("MTL_TEST_FR_DROP_OFFER"); return v; }   // a test switch (named, FC27): the failing side's own offer and refusal not sent at the failure itself, as if both were lost
 static void fs_refuse(const std::string & w) {   // this side's step fails with w: the other side told first, when w is one of the three
-    if (const int c = fs_no_code(w)) if (Session * s = fsess()) if (s->up && dc_dgram_ok(*s, 1)) { const std::string b = std::string(1, '\x05') + std::string(1, (char) c); dir_own_send(*s, FR_MSG, b); dir_own_send(*s, FR_MSG, b); fs_n_out += 2; }
+    fs_no_sent = fs_no_code(w);
+    if (const int c = fs_test_drop() && fs_linger > 0 ? 0 : fs_no_code(w)) if (Session * s = fsess()) if (s->up && dc_dgram_ok(*s, 1)) { const std::string b = std::string(1, '\x05') + std::string(1, (char) c); dir_own_send(*s, FR_MSG, b); dir_own_send(*s, FR_MSG, b); fs_n_out += 2; }
     finish("failed", w);
 }
 // v9.8o (3b.10 rule 1; round 957, the mend round 956 owed). An FR_OFFER judged: nullptr, or the word the step fails with at it
@@ -12686,7 +12991,8 @@ static void fs_on_offer(Session & s, const std::string & body, const std::vector
         const std::string w = bad;
         if (w == "bad offer") { fs_n_bad++; frc_n_bad++; tlog("%s: an FR_OFFER that does not check for this session: the step fails (directory-spec 3b.10)\n", inv_on ? "INVITE" : "PAKE"); fflush(stdout); }
         else { fs_n_in++; if (w == "too many friends") frc_n_over++; }
-        if (!fs_offered && s.up && dc_dgram_ok(s, 1)) { const std::string o = fs_offer(s); if (!o.empty()) { dir_own_send(s, FR_OFFER, o); fs_n_out++; fs_offered = true; } }   // a side that fails at the offer makes sure its own went first: the other side then reads it and says its own word, not "no answer"
+        fs_linger = 3; fs_t_ans = t;   // v9.8v (FRC-I13): the session stays 2 s; a further offer is answered again
+        if (!fs_test_drop() && !fs_offered && s.up && dc_dgram_ok(s, 1)) { const std::string o = fs_offer(s); if (!o.empty()) { dir_own_send(s, FR_OFFER, o); fs_n_out++; fs_offered = true; } }   // a side that fails at the offer makes sure its own went first: the other side then reads it and says its own word, not "no answer"
         fs_refuse(w); return;   // (v9.8u, FRC-I11: and tells the three words)
     }
     fs_n_in++; const std::string me((const char *) dir_owner.pk, 32);
@@ -12723,7 +13029,11 @@ static void fs_tick(double t) {   // the timers and the repeats; the session gon
 static void fr_frame1(Session & s, uint8_t ty, const std::string & body) {   // 0x67-0x69 (and, over the step's session, an FRMSG of kind 3: FRC-I9)
     const double t = now();
     if (!s.keys_only || !s.ko_fr || !frs_on || s.name != sname) { frc_n_bad++; return; }   // never over another session, nor a keys-only one of a pairing without `friend sign`
-    if (fst == FS_FAILED) return;
+    if (fst == FS_FAILED) {   // v9.8v (FRC-I13): the other side says its offer again: ours was lost on the way
+        if (fs_again_ok(fs_linger, ty == FR_OFFER, t - fs_t_ans) && s.up && dc_dgram_ok(s, 1)) { fs_t_ans = t; fs_linger--;
+            const std::string o = fs_offer(s); if (!o.empty()) { dir_own_send(s, FR_OFFER, o); fs_n_out++; }
+            if (fs_no_sent) { dir_own_send(s, FR_MSG, std::string(1, '\x05') + std::string(1, (char) fs_no_sent)); fs_n_out++; } }
+        return; }
     fs_sync(t); if (fst == FS_UP && s.up) { fst = FS_OFFER; fs_n = 0; fs_t_last = -1e18; }
     if (ty == FR_MSG) if (const int no = fs_no_read(body)) {   // v9.8u (3b.10 rule 4, FRC-I11): the other side's refusal
         if (fst == FS_OK) return;   // (after the step's end: ignored)
@@ -12821,13 +13131,76 @@ static bool inv_file_save(const std::string & sec_hex, uint64_t exp, const std::
     std::string s = "DNFI1 " + sec_hex + " " + std::to_string((unsigned long long) exp) + " " + nm + "\n"; dir_mkdir(dir_d + "/owner");
     const bool ok = dir_write(p, s, true); wipe_s(s); return ok;
 }
+// ---- v9.8v (round 965; directory-spec 3b.12, FRI-I11, FRI-I12): a spent invite kept for "used" across a restart
+// (D\owner\invite.used: DNFI1U secret end takerkey, 16 lines, each until its end and 120 s), and the taking side's run kept
+// (D\owner\invite.take: DNFI1T homekey secret end name wrote). Both as private as the invite's own file; nothing of them is logged
+struct InvUsed { std::string sec, taker; uint64_t exp = 0; };
+static bool inv_hex64(const char * x) { if (strlen(x) != 64) return false; for (size_t i = 0; i < 64; i++) if (!((x[i] >= '0' && x[i] <= '9') || (x[i] >= 'a' && x[i] <= 'f'))) return false; return true; }
+static std::string inv_used_text(std::vector<InvUsed> v, uint64_t un) {   // (pure) the lines whose time has not passed, the 16 with the latest end
+    std::sort(v.begin(), v.end(), [](const InvUsed & a, const InvUsed & b2) { return a.exp > b2.exp; }); std::string s; size_t n = 0;
+    for (auto & x : v) { if (n >= 16) break; if (x.sec.size() != 64 || x.taker.size() != 32 || x.exp + 120 < un) continue;
+        s += "DNFI1U " + x.sec + " " + std::to_string((unsigned long long) x.exp) + " " + hex_of((const uint8_t *) x.taker.data(), 32) + "\n"; n++; }
+    for (auto & x : v) wipe_s(x.sec);
+    return s;
+}
+static int inv_used_read(const std::string & text, uint64_t un, std::vector<InvUsed> & out) {   // (pure) the lines that read and whose time has not passed; returns the lines dropped for their form
+    out.clear(); int bad = 0; size_t i = 0;
+    while (i < text.size()) { size_t j = text.find('\n', i); if (j == std::string::npos) j = text.size(); std::string ln = text.substr(i, j - i); i = j + 1;
+        if (!ln.empty() && ln.back() == '\r') ln.pop_back(); if (ln.empty()) continue;
+        char tag[8] = { 0 }, sec[65] = { 0 }, tk[65] = { 0 }, more[4] = { 0 }; unsigned long long exp = 0; InvUsed x;
+        bool ok = sscanf(ln.c_str(), "%7s %64s %llu %64s %3s", tag, sec, &exp, tk, more) == 4 && std::string(tag) == "DNFI1U" && inv_hex64(sec) && inv_hex64(tk);
+        if (ok) { x.sec = sec; x.exp = exp; x.taker.assign(32, '\0'); ok = mtid::unhex(std::string(tk), (uint8_t *) &x.taker[0], 32); }
+        crypto_wipe(sec, sizeof sec); wipe_s(ln);
+        if (!ok) { bad++; continue; }
+        if (x.exp + 120 >= un && out.size() < 16) out.push_back(x); wipe_s(x.sec); }
+    return bad;
+}
+static std::string inv_take_text(const std::string & key, const std::string & sec_hex, uint64_t exp, const std::string & nm, bool wr) {   // (pure)
+    return "DNFI1T " + hex_of((const uint8_t *) key.data(), key.size()) + " " + sec_hex + " " + std::to_string((unsigned long long) exp) + " " + nm + (wr ? " 1\n" : " 0\n");
+}
+static bool inv_take_read(const std::string & text, std::string & key, std::string & sec_hex, uint64_t & exp, std::string & nm, bool & wr) {   // (pure) one line in form, or false
+    char tag[8] = { 0 }, kx[65] = { 0 }, sec[65] = { 0 }, n2[65] = { 0 }, more[4] = { 0 }; unsigned long long e = 0; int w2 = -1;
+    bool ok = sscanf(text.c_str(), "%7s %64s %64s %llu %64s %d %3s", tag, kx, sec, &e, n2, &w2, more) == 6 && std::string(tag) == "DNFI1T" && inv_hex64(kx) && inv_hex64(sec) && (w2 == 0 || w2 == 1);
+    if (ok) { key.assign(32, '\0'); ok = mtid::unhex(std::string(kx), (uint8_t *) &key[0], 32); }
+    if (ok) { sec_hex = sec; exp = e; nm = n2; wr = w2 == 1; }
+    crypto_wipe(sec, sizeof sec); return ok;
+}
+static std::string inv_used_path() { return dir_d.empty() ? std::string() : dir_d + "/owner/invite.used"; }
+static std::string inv_take_path() { return dir_d.empty() ? std::string() : dir_d + "/owner/invite.take"; }
+static void inv_take_clear() { const std::string p = inv_take_path(); if (!p.empty()) remove(p.c_str()); }
+static bool inv_take_save(const std::string & key, const std::string & sec_hex, uint64_t exp, const std::string & nm, bool wr) {
+    const std::string p = inv_take_path(); if (p.empty()) return true;   // (no --dir: the selftest)
+    std::string s = inv_take_text(key, sec_hex, exp, nm, wr); dir_mkdir(dir_d + "/owner"); const bool ok = dir_write(p, s, true); wipe_s(s); return ok;
+}
+static void inv_used_save() {   // the spent invites this home made, while their time lasts; the file leaves with its last line
+    const std::string p = inv_used_path(); if (p.empty()) return; std::vector<InvUsed> v;
+    for (auto & kv : pair_inv) if (kv.second.inv == 1 && kv.second.spent && kv.second.taker.size() == 32) { InvUsed x; x.sec = kv.second.secret; x.exp = kv.second.expires; x.taker = kv.second.taker; v.push_back(x); wipe_s(x.sec); }
+    std::string s = inv_used_text(v, (uint64_t) time(nullptr)); for (auto & x : v) wipe_s(x.sec);
+    if (s.empty()) remove(p.c_str()); else { dir_mkdir(dir_d + "/owner"); if (!dir_write(p, s, true)) { static bool said = false; if (!said) { said = true; tlog("INVITE: the used invites could not be written: kept in memory (directory-spec 3b.12)\n"); fflush(stdout); } } }
+    wipe_s(s);
+}
+static void inv_used_load() {   // at the start: each line whose time has not passed is a spent invite as before the stop
+    const std::string p = inv_used_path(); if (p.empty() || !(dir_owner_ok && dir_on && dir_key_ok && v7 && !peers_path.empty())) return;
+    std::string s = dc_read(p, 4096); if (s.empty()) return; std::vector<InvUsed> v; const int bad = inv_used_read(s, (uint64_t) time(nullptr), v); wipe_s(s);
+    for (auto & x : v) { const std::string r = inv_role(x.sec); if (!pair_inv.count(r)) { PairInv u; u.secret = x.sec; u.expires = x.exp; u.inv = 1; u.spent = true; u.taker = x.taker; u.own_line = true; pair_inv[r] = u; wipe_s(u.secret); } wipe_s(x.sec); }
+    if (bad) { tlog("INVITE: %d line(s) of the used invites do not read: dropped (directory-spec 3b.12)\n", bad); fflush(stdout); }
+    pair_used_dirty = true;   // (written again without the lines that left)
+}
+static void inv_lines_tick() {   // FRI-I11: a spent invite's session has ended: the peers file's line under its role leaves, when it is the invite's own
+    for (auto & kv : pair_inv) { PairInv & v = kv.second; if (!v.inv || !v.spent || v.line_out) continue;
+        bool has = false; for (auto & sp : sessions) if (sp->seek && sp->peer_role == kv.first) has = true; if (has) continue;
+        v.line_out = true; if (!v.own_line || !peer_pk.count(kv.first)) continue;
+        if (peers_edit(kv.first, "")) { peer_pk.erase(kv.first); tlog("INVITE: the peers file's line of a spent invite taken out (directory-spec 3b.12, FRI-I11)\n"); }
+        else tlog("INVITE: the peers file cannot be written: a spent invite's line stays until the next start (directory-spec 3b.12)\n");
+        fflush(stdout); }
+}
 static std::string inv_link_start(double t) {   // link-pairing-spec 5 and 6 with the invite: "" or why not
     const std::string ir = inv_role(inv_sec);
     if (side == HOME) { role_me = role_of(my_pk); role_peer = ir; knew = false; }
     else { role_me = ir; role_peer = role_of((const uint8_t *) inv_key.data()); knew = peer_pk.count(role_peer) > 0 && peer_pk[role_peer] == inv_key; }
     for (auto & sp : sessions) if (sp->seek && sp->peer_role == role_peer && !sp->keys_only) return "no answer";   // (3b.10: the step never over a lasting session)
     if (side == NEW && !knew) { if (peer_pk.count(role_peer) || !peers_edit(role_peer, inv_key)) return "peers file"; wrote = true; peer_pk[role_peer] = inv_key; }   // the inviter's key on disk before the first message (PA4's way)
-    { PairInv v; v.secret = inv_sec; v.expires = inv_exp + (side == HOME ? 0 : 60); v.inv = side == HOME ? 1 : 2;
+    { PairInv v; v.secret = inv_sec; v.expires = inv_exp + (side == HOME ? 0 : 60); v.inv = side == HOME ? 1 : 2; v.own_line = side == HOME || wrote;   /* v9.8v (FRI-I11) */
       auto old = pair_inv.find(role_peer); if (old != pair_inv.end()) crypto_wipe(&old->second.secret[0], old->second.secret.size());
       pair_inv[role_peer] = v; crypto_wipe(&v.secret[0], v.secret.size()); }
     ko_end_for("", role_peer);
@@ -12978,7 +13351,7 @@ static void reset_counts() {
     os_devs_out.clear(); os_devs_in.clear(); os_devs_n = 0;
     frs_on = frs_next; frs_next = false; ktag = frs_on ? FTAG : Z16;   // v9.8n (3b.10): the friend's slot's run
     inv_on = inv_run = false; wipe_s(inv_sec); inv_key.clear(); inv_exp = 0; inv_q = 0;   // v9.8r (3b.12)
-    { fst = FS_NONE; fs_n = 0; fs_t0 = 0; fs_t_last = fs_t_ans = -1e18; fs_low = fs_unconf = false; fs_peer.clear(); fs_one.clear(); fs_half.clear(); fs_full.clear(); fs_peer_dev.clear(); fs_friend_ev.clear(); fs_n_out = fs_n_in = fs_n_bad = 0; fs_early.clear(); fs_early_hh.clear(); fs_offered = false; fs_n_early = 0; fs_t_held = -1; fs_no_early = 0; fs_said = false; }
+    { fst = FS_NONE; fs_n = 0; fs_t0 = 0; fs_t_last = fs_t_ans = -1e18; fs_low = fs_unconf = false; fs_peer.clear(); fs_one.clear(); fs_half.clear(); fs_full.clear(); fs_peer_dev.clear(); fs_friend_ev.clear(); fs_n_out = fs_n_in = fs_n_bad = 0; fs_early.clear(); fs_early_hh.clear(); fs_offered = false; fs_n_early = 0; fs_t_held = -1; fs_no_early = 0; fs_said = false; fs_linger = fs_no_sent = 0; }
 }
 static double life_of(bool fr) {
     if (getenv("MTL_TEST") && getenv("MTL_PAKE_LIFE_S")) { const double v = atof(getenv("MTL_PAKE_LIFE_S")); if (v >= 1 && v <= 86400) return v; }   // a test switch, named (12.5: PK7)
@@ -12987,10 +13360,10 @@ static double life_of(bool fr) {
 static std::string status_line1() {   // 12.4: states and counts only (v9.8n: the slot's that is in)
     if (side == NONE) return "";
     std::string w = why_word; for (auto & ch : w) if (ch == ' ') ch = '_'; if (w.empty()) w = "-";
-    char b[900]; snprintf(b, sizeof b, "PAKE side=%s state=%s why=%s tries_left=%d wrong=%llu dropped=%llu runs=%llu lan=%s dht=%s found=%llu q_out=%llu q_in=%llu p_out=%llu p_in=%llu h_out=%llu h_in=%llu a_in=%llu b_out=%llu c_in=%llu d_out=%llu bad=%llu bad_sid=%llu limited=%llu tail=%s ko_ended=%llu own=%s ostep=%s o_out=%llu o_in=%llu o_bad=%llu\n",
+    char b[900]; snprintf(b, sizeof b, "PAKE side=%s state=%s why=%s tries_left=%d wrong=%llu dropped=%llu runs=%llu lan=%s dht=%s found=%llu q_out=%llu q_in=%llu p_out=%llu p_in=%llu h_out=%llu h_in=%llu a_in=%llu b_out=%llu c_in=%llu d_out=%llu bad=%llu bad_sid=%llu limited=%llu tail=%s ko_ended=%llu own=%s ostep=%s o_out=%llu o_in=%llu o_bad=%llu again=%llu\n",
         side == HOME ? "home" : "new", st_word.c_str(), w.c_str(), tries_left, (unsigned long long) wrong, (unsigned long long) dropped_b, (unsigned long long) runs, lan_st == 1 ? "yes" : lan_st == 2 ? "no" : "-", dht_on ? "yes" : "no", (unsigned long long) c_found,
         (unsigned long long) c_q_out, (unsigned long long) c_q_in, (unsigned long long) c_p_out, (unsigned long long) c_p_in, (unsigned long long) c_h_out, (unsigned long long) c_h_in, (unsigned long long) c_a_in, (unsigned long long) c_b_out,
-        (unsigned long long) c_c_in, (unsigned long long) c_d_out, (unsigned long long) c_bad, (unsigned long long) c_bad_sid, (unsigned long long) c_limited, tail.empty() ? "keys" : "forward", (unsigned long long) ko_ended, own_on ? "yes" : "no", os_word(), (unsigned long long) os_n_out, (unsigned long long) os_n_in, (unsigned long long) os_n_bad);   // (v9.8j: own= to o_bad=, 12.8 rule 8)
+        (unsigned long long) c_c_in, (unsigned long long) c_d_out, (unsigned long long) c_bad, (unsigned long long) c_bad_sid, (unsigned long long) c_limited, tail.empty() ? "keys" : "forward", (unsigned long long) ko_ended, own_on ? "yes" : "no", os_word(), (unsigned long long) os_n_out, (unsigned long long) os_n_in, (unsigned long long) os_n_bad, (unsigned long long) op_n_again);   // (v9.8j: own= to o_bad=, 12.8 rule 8; v9.8v: again=, the bursts begun after an address's first, by every slot of this run)
     return b;
 }
 static std::string control_pk1(const std::vector<std::string> & w) {   // 12.2 (v9.8n: the slot's that is in)
@@ -13074,12 +13447,14 @@ static int fr_slot_of(const Session & s) {   // v9.8r (3b.12): the slot whose ru
     return 1;
 }
 static void fr_frame(Session & s, uint8_t ty, const std::string & body) { SlotIn b(fr_slot_of(s)); fr_frame1(s, ty, body); }
-static void inv_restore(double t);
+static void inv_restore(double t); static void inv_take_restore(double t);
 static void tick(double t) {
-    { static bool first = true; if (first) { first = false; inv_restore(t); } }   // v9.8r (3b.12): an invite this home made before its stop, taken up again
+    { static bool first = true; if (first) { first = false; inv_used_load(); inv_restore(t); inv_take_restore(t); } }   // v9.8r (3b.12): an invite this home made before its stop, taken up again; v9.8v: the spent ones, and one it was taking
+    if (pair_used_dirty) { pair_used_dirty = false; inv_used_save(); }
+    inv_lines_tick();
     for (int k = 0; k < NSLOT; k++) { SlotIn a(k); tick1(t); }
     { static double t_sw = -1e18; if (t - t_sw >= 60.0) { t_sw = t; const uint64_t un = (uint64_t) time(nullptr);   // a spent invite is known until its time, for "used"; then forgotten, its secret wiped
-        for (auto it = pair_inv.begin(); it != pair_inv.end();) { if (it->second.inv && it->second.spent && it->second.expires + 120 < un) { if (!it->second.secret.empty()) crypto_wipe(&it->second.secret[0], it->second.secret.size()); it = pair_inv.erase(it); } else ++it; } } }
+        for (auto it = pair_inv.begin(); it != pair_inv.end();) { if (it->second.inv && it->second.spent && it->second.expires + 120 < un) { if (!it->second.secret.empty()) crypto_wipe(&it->second.secret[0], it->second.secret.size()); if (it->second.inv == 1) pair_used_dirty = true; it = pair_inv.erase(it); } else ++it; } } }
 }
 static void inv_used_in(const char * p, double t) {   // "MTL3U" | ms (8) | tag (16): the home that made the invite this node is taking says it was used
     (void) t; SlotIn a(3); if (!inv_run || side != NEW || fst != FS_NONE || inv_sec.empty() || inv_key.size() != 32) return;
@@ -13149,7 +13524,7 @@ static std::string control_inv(const std::vector<std::string> & w) {
     if (key == me) { wipe_s(sh); return "err your own invite\n"; }
     if ((uint64_t) time(nullptr) >= exp) { wipe_s(sh); return "err the invite is over\n"; }
     ko_end_for(nm, "");
-    const std::string e = inv_begin(t, false, nm, key, sh, exp); wipe_s(sh);
+    const std::string e = inv_begin(t, false, nm, key, sh, exp); if (e.empty()) inv_take_save(key, sh, exp, nm, wrote);   /* v9.8v (3b.12): the run kept over a restart */ wipe_s(sh);
     if (!e.empty()) return "err " + e + "\n";
     tlog("INVITE: an invite taken: looking for the home that made it%s\n", dht_on ? " (the home network and the DHT)" : " (the home network; no DHT)"); fflush(stdout);
     return "ok\n";
@@ -13159,6 +13534,10 @@ static void inv_restore(double t) {   // at the start: D\owner\invite, when its 
     std::string s; if (FILE * f = fopen(p.c_str(), "rb")) { char b[512]; const size_t n = fread(b, 1, sizeof b, f); fclose(f); s.assign(b, n); crypto_wipe(b, sizeof b); } else return;
     char tag[8] = { 0 }, sec[65] = { 0 }, nm[65] = { 0 }; unsigned long long exp = 0; const bool form = sscanf(s.c_str(), "%7s %64s %llu %64s", tag, sec, &exp, nm) == 4 && std::string(tag) == "DNFI1" && std::string(sec).size() == 64 && std::string(sec).find_first_not_of("0123456789abcdef") == std::string::npos;
     wipe_s(s); std::string sh = sec; crypto_wipe(sec, sizeof sec);
+    if (form && (uint64_t) time(nullptr) < exp + 120 && peer_pk.count(inv_role(sh)) && peer_pk[inv_role(sh)].size() == 32) {   // v9.8v (3b.12): paired before the stop: spent, kept as used until its time (v9.8r-v9.8u: only removed, and silent after)
+        const std::string r = inv_role(sh); PairInv u; u.secret = sh; u.expires = exp; u.inv = 1; u.spent = true; u.taker = peer_pk[r]; u.own_line = true; pair_inv[r] = u; wipe_s(u.secret); pair_used_dirty = true;
+        tlog("INVITE: the invite on the disk was used before this start: kept as used until its time, its file removed\n"); fflush(stdout);
+        wipe_s(sh); remove(p.c_str()); return; }
     if (!form || (uint64_t) time(nullptr) >= exp || peer_pk.count(inv_role(sh)) || !tail_check(nm, "").empty()) {
         tlog("INVITE: the invite on the disk is not taken up (%s): removed\n", !form ? "its line does not read" : peer_pk.count(inv_role(sh)) ? "a key was paired with it" : (uint64_t) time(nullptr) >= exp ? "its time is over" : "its name is in use"); fflush(stdout);
         wipe_s(sh); remove(p.c_str()); return; }
@@ -13166,7 +13545,101 @@ static void inv_restore(double t) {   // at the start: D\owner\invite, when its 
     const std::string e = inv_begin(t, true, nm, std::string((const char *) my_pk, 32), sh, exp); wipe_s(sh);
     tlog("INVITE: the invite made before this start %s\n", e.empty() ? "waits again" : "could not be taken up: removed"); fflush(stdout);
 }
+static void inv_take_line_out(const std::string & key) {   // the peers line a taking run wrote, when that run is not taken up
+    const std::string r = role_of((const uint8_t *) key.data()); auto it = peer_pk.find(r); if (it == peer_pk.end() || it->second != key) return;
+    for (auto & sp : sessions) if (sp->seek && sp->peer_role == r) return;   // (a session uses it: left alone)
+    if (peers_edit(r, "")) peer_pk.erase(r);
+}
+static void inv_take_restore(double t) {   // v9.8v (3b.12): at the start: D\owner\invite.take, the run this home was taking before its stop
+    const std::string p = inv_take_path(); if (p.empty() || !(dir_owner_ok && dir_on && dir_key_ok && v7 && !peers_path.empty())) return;   // (a node not started as the owner's home leaves the file as it is)
+    std::string s = dc_read(p, 512); if (s.empty()) return; std::string key, sh, nm; uint64_t exp = 0; bool wr = false;
+    const bool form = inv_take_read(s, key, sh, exp, nm, wr); wipe_s(s);
+    const bool over = form && (uint64_t) time(nullptr) >= exp, own = form && key == std::string((const char *) my_pk, 32); bool named = form && !tail_check(nm, "").empty();
+    SlotIn a(3);
+    if (form && !named) for (int k = 0; k < NSLOT; k++) if (k != slot_now && alts[k].sname_ == nm && (alts[k].ph_ || alts[k].pn_ || alts[k].inv_run_)) named = true;
+    if (!form || over || own || named || running()) {
+        tlog("INVITE: the invite being taken before this start is not taken up (%s): removed\n", !form ? "its line does not read" : over ? "its time is over" : own ? "it is this home's own" : named ? "its name is in use" : "another is being taken"); fflush(stdout);
+        if (form && wr) inv_take_line_out(key);
+        wipe_s(sh); remove(p.c_str()); return; }
+    const std::string e = inv_begin(t, false, nm, key, sh, exp);
+    if (e.empty()) { if (wr) { wrote = true; auto it = pair_inv.find(role_peer); if (it != pair_inv.end()) it->second.own_line = true; } inv_take_save(key, sh, exp, nm, wrote); }
+    else if (wr) inv_take_line_out(key);
+    wipe_s(sh);
+    tlog("INVITE: the invite being taken before this start %s\n", e.empty() ? "is looked for again" : "could not be taken up: removed"); fflush(stdout);
+}
 // M962 (round 962): the mends' pure rules, each with its own values (no state of the node is touched but dc_part_dev, put back)
+// M965 (round 965): the round's pure rules, each with its own values (no state of the node is touched)
+static bool m965_selftest(std::string & why) {
+    auto bad = [&](const char * w) { why = w; return false; };
+    { const double F = 1700000000.0, A = 3600.0;   // a (REC-I4): the hour by the date, by the time run, with the clock set back
+      if (!(rec_left_calc(F + A, F + 1800, 1800, A) > 0) || rec_left_calc(F + A, F + A, 10, A) != 0 || rec_left_calc(F + A, F + 90000, 0, A) != 0 || rec_left_calc(F + A, F - 500000, A, A) != 0 || rec_left_calc(F + A, F - 500000, A - 1, A) != 1) return bad("a: the hour between two unsigned RECNEWs"); }
+    if (!fs_again_ok(3, true, 0.5) || fs_again_ok(3, true, 0.49) || fs_again_ok(0, true, 5.0) || fs_again_ok(2, false, 5.0)) return bad("b: the answer to a further offer (0.5 s apart, 3 at most, an offer alone)");
+    { std::unique_ptr<Session> z(new Session()); z->keys_only = true; z->ko_fr = true; z->ko_t_made = 1000; z->ko_life = 150.0; z->ko_t_step = 1010; if (ko_due(*z, 1011.9) || !ko_due(*z, 1012.0)) return bad("b: the failing side's session does not end 2 s after its step"); }
+    {   // c, d (FRI-I11, FRI-I12): the two files' texts
+        const std::string S1(64, 'a'), S2(64, 'b'), K1(32, '\x11'), K2(32, '\x22'); std::vector<InvUsed> v, r; InvUsed x; x.sec = S1; x.exp = 5000; x.taker = K1; v.push_back(x); x.sec = S2; x.exp = 4000; x.taker = K2; v.push_back(x);
+        const std::string t1 = inv_used_text(v, 4100);
+        if (inv_used_read(t1, 4100, r) != 0 || r.size() != 2 || r[0].sec != S1 || r[0].exp != 5000 || r[0].taker != K1 || r[1].sec != S2 || r[1].taker != K2) return bad("c: the used invites' text made and read back");
+        if (inv_used_read(inv_used_text(v, 4121), 4121, r) != 0 || r.size() != 1 || r[0].sec != S1 || !inv_used_text(v, 6000).empty() || inv_used_read(t1, 6000, r) != 0 || !r.empty()) return bad("c: a used invite past its end and 120 s is still kept");
+        if (inv_used_read(t1 + "DNFI1U zz 5 qq\n" + "DNFI1X " + S1 + " 9999 " + std::string(64, '1') + "\n" + "DNFI1U " + S1 + " 9999 " + std::string(64, '1') + " more\n", 4100, r) != 3 || r.size() != 2) return bad("c: a line out of form is not dropped alone");
+        v.clear(); for (int i = 0; i < 17; i++) { x.sec = S1; x.exp = 9000 + (uint64_t) i; x.taker = K1; v.push_back(x); }
+        if (inv_used_read(inv_used_text(v, 100), 100, r) != 0 || r.size() != 16 || r[0].exp != 9016 || r[15].exp != 9001) return bad("c: more than 16 used invites kept, or not the latest");
+        std::string key, sh, nm; uint64_t exp = 0; bool wr = false; const std::string tt = inv_take_text(K1, S2, 7777, "fr-1", true);
+        if (!inv_take_read(tt, key, sh, exp, nm, wr) || key != K1 || sh != S2 || exp != 7777 || nm != "fr-1" || !wr) return bad("d: the taking side's line made and read back");
+        if (!inv_take_read(inv_take_text(K2, S1, 1, "x", false), key, sh, exp, nm, wr) || wr || key != K2 || sh != S1) return bad("d: a line whose run wrote no peers line");
+        if (inv_take_read("DNFI1T " + S1 + " " + S2 + " 7 n 2\n", key, sh, exp, nm, wr) || inv_take_read("DNFI1U " + S1 + " " + S2 + " 7 n 1\n", key, sh, exp, nm, wr) || inv_take_read(tt.substr(0, 40), key, sh, exp, nm, wr)
+            || inv_take_read("DNFI1T " + std::string(64, 'G') + " " + S2 + " 7 n 1\n", key, sh, exp, nm, wr) || inv_take_read("DNFI1T " + S1 + " " + S2 + " 7 n 1 more\n", key, sh, exp, nm, wr)) return bad("d: a line out of form taken");
+    }
+    {   // e (REC-I8 as rewritten, REC-I11): the line's last field, the kept file's line, OWN_HEARD, the hearer's rule
+        if (OWN_HEARD != 0x74 || REC_HEARD_E != 44 || REC_HEARD_N != 8 || REC_HEARD_MEET != 16) return bad("e: the frame's number and its bounds");
+        if (std::string(rec_by_word(true, 5, 0)) != "own" || std::string(rec_by_word(false, 5, 1)) != "own" || std::string(rec_by_word(false, 5, 2)) != "kept" || std::string(rec_by_word(false, 5, 3)) != "told"
+            || std::string(rec_by_word(false, 0, 3)) != "-" || std::string(rec_by_word(false, 5, 0)) != "-" || std::string(rec_by_word(true, 0, 1)) != "-") return bad("e: rec-by=");
+        const std::string K(32, '\x33'); std::string k; uint64_t m = 0, u = 0; int h = 0; const std::string kx = hex_of((const uint8_t *) K.data(), 32);
+        if (!rec_heldf_read(rec_heldf_line(K, 1700000123, 1700009999, 1), k, m, u, h) || k != K || m != 1700000123 || u != 1700009999 || h != 2) return bad("e: a computer's own word kept and read back as kept");
+        if (!rec_heldf_read(rec_heldf_line(K, 7, 9, 2), k, m, u, h) || h != 2 || !rec_heldf_read(rec_heldf_line(K, 7, 9, 3), k, m, u, h) || h != 3 || m != 7 || u != 9) return bad("e: a kept word again, a told word");
+        if (rec_heldf_read(kx + " 0 9 1", k, m, u, h) || rec_heldf_read(kx + " 7 9 2", k, m, u, h) || rec_heldf_read(kx.substr(1) + " 7 9 1", k, m, u, h) || rec_heldf_read(std::string(64, 'A') + " 7 9 1", k, m, u, h)
+            || rec_heldf_read(kx + " 7 9 1 x", k, m, u, h) || rec_heldf_read(kx + " 7 9", k, m, u, h) || rec_heldf_read("", k, m, u, h)) return bad("e: a line of the kept file out of form taken");
+        std::vector<RecHeard> v, r; for (int i = 0; i < 9; i++) { RecHeard x; x.key = std::string(32, (char) (0x40 + i)); x.made = 1700000000ull + (uint64_t) i; x.age = (uint32_t) (10 * i); v.push_back(x); }
+        const std::string b0 = rec_heard_body(v, 0), b1 = rec_heard_body(v, 8);
+        if (b0.size() != 353 || !rec_heard_read(b0, r) || r.size() != 8 || r[7].key != v[7].key || r[7].made != v[7].made || r[7].age != 70 || r[0].age != 0) return bad("e: an OWN_HEARD of 8 entries made and read back");
+        if (b1.size() != 45 || !rec_heard_read(b1, r) || r.size() != 1 || r[0].key != v[8].key || r[0].made != v[8].made || r[0].age != 80) return bad("e: the ninth entry in a second frame");
+        { std::string b9 = b0; b9[0] = 9; b9 += b1.substr(1);
+          if (rec_heard_read(std::string(), r) || rec_heard_read(std::string(1, '\0'), r) || rec_heard_read(b0 + "x", r) || rec_heard_read(b0.substr(0, 352), r) || rec_heard_read(b9, r) || rec_heard_read(rec_heard_body(v, 9), r)) return bad("e: an OWN_HEARD out of form taken"); }
+        if (rec_heard_take(1, 100, 0) || !rec_heard_take(0, 1e18, 50) || !rec_heard_take(2, 100, 50) || rec_heard_take(2, 50, 100) || rec_heard_take(3, 100, 100) || !rec_heard_take(3, 100, 99)) return bad("e: the hearer's rule (its own word of this run wins, else the younger word)");
+    }
+    {   // f (GB-I8): the checks' clocks' file
+        GbChk a; a.key = std::string(32, '\x41'); a.w1 = 1700000000; a.none = 1700000500; a.via = std::string(32, '\x42'); GbChk b2; b2.key = std::string(32, '\x43'); b2.w2 = 17; GbChk z; z.key = std::string(32, '\x44');
+        std::vector<GbChk> v, r; v.push_back(a); v.push_back(b2); v.push_back(z); const std::string t1 = gbc_text(v), kx = hex_of((const uint8_t *) a.key.data(), 32);
+        if (gbc_parse(t1, r) != 0 || r.size() != 2 || r[0].key != a.key || r[0].w1 != a.w1 || r[0].w2 != 0 || r[0].none != a.none || r[0].via != a.via || r[1].key != b2.key || r[1].w2 != 17 || r[1].none != 0 || !r[1].via.empty()) return bad("f: the checks' clocks made and read back (a key with nothing is not written)");
+        if (gbc_parse(kx + " 1 2 3 -\n" + "zz 1 2 0 -\n" + kx + " 1 2 0 -\n" + kx + " 1 2\n" + kx + " 1 2 0 " + kx + "\n", r) != 4 || r.size() != 1 || r[0].w1 != 1 || r[0].w2 != 2) return bad("f: a first miss without its go-between, a damaged line or a go-between without a miss taken");
+        if (gbc_back(1000, 5000, 4000) != 0 || gbc_back(1000, 5000, 6000) != 1000 || gbc_back(1000, 5000, 5000) != 1000) return bad("f: a kept second is not that long ago, or one in the future is not now");
+    }
+    if (op_again(39.9, 1) || !op_again(40.0, 1) || !op_again(1000.0, 5) || op_again(1000.0, 6)) return bad("g: an address found again (40 s after its burst began, 6 bursts)");
+    {   // h (DIR-I114): the two forms of a view's file name
+        const std::string K(64, 'a'), M(32, '0'), m16(16, '\x5a'); std::string mh; for (int i = 0; i < 16; i++) mh += "5a";
+        if (dir_view_file(K + "-0-11.card") != 1 || dir_view_file(K + "-0-11.route") != 2 || dir_view_file(K + "-0-11-" + M + ".card") != 1 || dir_view_file(K + "-0-11-" + M + ".route") != 2) return bad("h: a view's file name of either form not known");
+        if (dir_view_file(K + "-0-11-" + M.substr(1) + ".card") != 0 || dir_view_file(K + "-0-11-" + std::string(32, 'A') + ".card") != 0 || dir_view_file(K + "-0-11-" + M + "-1.card") != 0 || dir_view_file(K + "-0.card") != 0 || dir_view_file(K + "-0-11-.card") != 0) return bad("h: a name of another form taken as a view's file");
+        if (dir_fname_pick("b", m16, false) != "b" || dir_fname_pick("b", m16, true) != "b-" + mh || dir_fname_pick("b", std::string(), true) != "b") return bad("h: the second model's name");
+    }
+    if (sus_hold(100, -1e18) || !sus_hold(100, 100) || !sus_hold(105.9, 100) || sus_hold(106, 100)) return bad("j: the hold after a suspend notice (6 s: the next tick is a wake)");
+    {   // m (DIR-I116): a relay card's address
+        mtcard::Card c; sockaddr_in a{}; c.f[mtcard::F_ADDRS] = std::string("\x04\x7f\x00\x00\x01", 5) + mtcard::f_u(41000, 2);
+        if (dir_relay_addr(c, a)) return bad("m: a card without field 14 gave a relay's address");
+        c.f[mtcard::F_RELAY] = mtcard::f_u(800, 4); if (!dir_relay_addr(c, a) || ntohs(a.sin_port) != 41000 || a.sin_addr.s_addr != htonl(0x7f000001u)) return bad("m: a relay card's first IPv4 address");
+        c.f[mtcard::F_ADDRS] = std::string(1, '\x06') + std::string(18, '\x01') + std::string("\x04\x0a\x00\x00\x02", 5) + mtcard::f_u(7, 2); if (!dir_relay_addr(c, a) || ntohs(a.sin_port) != 7 || a.sin_addr.s_addr != htonl(0x0a000002u)) return bad("m: the IPv4 address after an IPv6 one");
+        c.f[mtcard::F_ADDRS] = std::string(1, '\x06') + std::string(18, '\x01'); if (dir_relay_addr(c, a)) return bad("m: a card with an IPv6 address alone gave one");
+    }
+#ifdef MT_PAY
+    {   // n (ODV-I13): which REVOKEs go to the ledger, the told ones' file
+        const std::string O(32, '\x51'), O2(32, '\x52'), D1(32, '\x61'), D2(32, '\x62'); auto rv = [](const std::string & o, const std::string & d) { std::string x = "DNOR1" + o + d; x.resize(dnecon::REVOKE_B, '\x07'); return x; };
+        std::vector<std::string> all; all.push_back(rv(O, D1)); all.push_back(rv(O2, D1)); all.push_back(rv(O, D2)); all.push_back("short"); std::set<std::string> done, rd;
+        std::vector<std::string> v = pay_rev_due(all, O, done, 4); if (v.size() != 2 || v[0] != all[0] || v[1] != all[2]) return bad("n: the owner's own REVOKEs alone are due");
+        if (pay_rev_due(all, O, done, 1).size() != 1 || !pay_rev_due(all, O, done, 0).empty()) return bad("n: more at a look than asked");
+        done.insert(O + D1); v = pay_rev_due(all, O, done, 4); if (v.size() != 1 || v[0] != all[2]) return bad("n: a REVOKE told is due again");
+        pay_rev_read(pay_rev_text(done) + "zz\n", rd); if (rd != done) return bad("n: the told REVOKEs' file made and read back");
+    }
+#endif
+    why = "ok"; return true;
+}
 static bool m962_selftest(std::string & why) {
     auto bad = [&](const char * w) { why = w; return false; };
     // 3b.10's bound (FRC-I10)
@@ -14879,7 +15352,7 @@ int main(int argc, char ** argv) {
             printf("invite written to %s: it goes once, with this device's public key, to the device that joins\n", f.c_str()); return 0;
         }
         else if (a == "--secret-file") secret_file = next(); else if (a == "--dht-boot") dht_s = next(); else if (a == "--seek") seeks.push_back(next());
-        else if (a == "--relay-serve") relay_serve = true; else if (a == "--relay") relay_args.push_back(next());   // v5
+        else if (a == "--relay-serve") relay_serve = true; else if (a == "--suspend-notice") sus_arg = true;   /* v9.8v (directory-spec 5a): Linux reads the system's suspend notice */ else if (a == "--relay") relay_args.push_back(next());   // v5
         else if (a == "--meter-ceiling-mb") {   // v9.3l (link-path-spec 20): the month's bytes, both ways, in MB; off by default (plan 05's offer owns the number)
             const std::string v = next(); char * end = nullptr; const long long mb = strtoll(v.c_str(), &end, 10);
             if (v == "off") meter_ceiling_mb = -1; else if (v.empty() || *end != '\0' || mb <= 0) { fprintf(stderr, "--meter-ceiling-mb N|off (N: megabytes a month, both ways)\n"); return 2; } else meter_ceiling_mb = mb;
@@ -15031,6 +15504,8 @@ int main(int argc, char ** argv) {
               st_line("selftest: round 962's mends M962 %s%s\n", mok ? "ok (3b.10, FRC-I10: a friends' session counts 60 s from its meeting and a dial 20 s, a dial of a key whose session is there not twice; 3b.2: a held SUCCEED that checks against a kept OWNREC stays, one signed by another key, out of form or short is dropped, a home's own line kept for the ledger alone and trusted for nothing; \"old owner\" by a checked SUCCEED's replaced key or a checked REVOKE of that owner naming that device, by no other; FRC-I11: the refusal's kind 5, its three reasons, 0 to 15 later bytes, every other form refused; 3b.11: the recnew event's why; the path's two words; E.17 (d): a partner's device key to its link key; 5a.27: (A)-(H), and 2.5 s in this node's cores)" : "WRONG at ", mok ? "" : mwhy.c_str());
               std::string kwhy; const bool kok = pk::imk_selftest(kwhy);
               st_line("selftest: the invite's meeting key IMK %s%s\n", kok ? "ok (3b.12, FRI-I10: an X25519 key from the first 32 bytes of BLAKE2b-512 over \"DNFI-MEET1\" and the secret, its vector; the same on both sides, another for another secret, none for a secret out of form; a registration by it is 61 bytes before its MAC, which the relay makes the same from its own key, and never this node's own key's)" : "WRONG at ", kok ? "" : kwhy.c_str()); }
+            { std::string vwhy; const bool vok = pk::m965_selftest(vwhy);   // v9.8v (round 965)
+              st_line("selftest: round 965's pieces M965 %s%s\n", vok ? "ok (3b.11, REC-I4: the hour between two unsigned RECNEWs over at first + 3,600 s by the clock, at the latest after 3,600 s run, a clock set back never longer; 3b.10, FRC-I13: a side that failed at the other's offer answers a further offer 0.5 s apart, 3 times, its session ended 2 s after; 3b.12, FRI-I11, FRI-I12: the used invites' file made and read back, 16 at most, each until its end and 120 s, a line out of form dropped alone, the taking side's line and its refusals; 3b.11, REC-I8: rec-by= own, kept, told; the kept file's line and its refusals; OWN_HEARD 0x74 of 1 to 8 entries of 44 bytes made and read back, the ninth in a second frame, a frame out of form refused; a hearer never takes a told word over the computer's own of this run, else the younger; 10.13, GB-I8: the checks' clocks made and read back, a first miss without its go-between refused, a kept second in the future taken as now; link-pake-spec 12.1 (b): an address found again 40 s after its burst began, 6 bursts; 10.3, DIR-I114: a view's file name with the model's 32 hex characters known, another form not; 5a, DIR-I115: the cores' ticks held 6 s after a suspend notice; 13.2, DIR-I116: a relay card's first IPv4 address, none without field 14; 3b.9, ODV-I13: the owner's own REVOKEs not yet told are due, 4 at a look, the told ones kept)" : "WRONG at ", vok ? "" : vwhy.c_str()); }
             std::string invwhy; const bool invok = pk::inv_selftest(invwhy);   // v9.8r (directory-spec 3b.12)
             st_line("selftest: invite INV %s%s\n", invok ? "ok (3b.12: the invite's text, k and 120 base32 characters of 75 bytes: its vector made and read back, upper case as lower; one character changed, a cut or longer text, nine digits, another first letter, a character outside base32, another form's byte refused; base32 there and back, its last bits; the taking side's role's vector; the query's and \"used\"'s tags; four slots kept apart, one brought in inside another; a keys-only session's 150 s, an invite's session's life, its 150 s from the pairing; no invite made or taken without the owner key; cancel and status with none)" : "", invok ? "" : invwhy.c_str());
 #ifdef MT_PAY
@@ -15434,7 +15909,7 @@ int main(int argc, char ** argv) {
 #ifdef _WIN32
         setsockopt(s, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, (const char *) &one, sizeof one);   // v9.6l (PORT-I5): no other socket shares it (with SO_REUSEADDR, Windows let another program listen on it too)
 #else
-        setsockopt(s, SOL_SOCKET, SO_REUSEADDR, (const char *) &one, sizeof one);   // (a restart takes back a port its last run left in TIME_WAIT)
+        setsockopt(s, SOL_SOCKET, SO_REUSEADDR, (const char *) &one, sizeof one);   // (a restart takes back a port its last run left in TIME_WAIT); round 965 (PORT-I5, B.52 (g)): exclusive here by the system's own rule: Linux and macOS refuse a second listener on the address and port unless both sockets ask to share the port, which this file never does
 #endif
         if (bind(s, (sockaddr *) &a, sizeof a) != 0 || listen(s, 8) != 0) { if (err) *err = sock_err(); CLOSESOCK(s); return INVALID_SOCKET; }
         set_nonblock(s); return s;
@@ -15473,6 +15948,14 @@ int main(int argc, char ** argv) {
     { const char * e = getenv("MTL_DROP_FROM_PORTS");   // v5, tests; round 430 (link-spec 16 (c)): only with MTL_TEST, said either way
       if (e && getenv("MTL_TEST")) { test_drop_set(e); tlog("TESTDROP %s (MTL_DROP_FROM_PORTS)\n", e); fflush(stdout); }
       else if (e) { tlog("TESTDROP: MTL_DROP_FROM_PORTS without MTL_TEST: ignored (link-spec 16)\n"); fflush(stdout); } }
+    {   // v9.8v (round 965; directory-spec 5a, DIR-I115): the system's suspend notice, for a node with the directory
+#ifdef _WIN32
+        const bool want = dir_on;
+#else
+        const bool want = dir_on && sus_arg;
+#endif
+        if (want) { const bool ok = sus_register(); tlog("DIR: the system's suspend notice %s (directory-spec 5a)\n", ok ? "is watched: every held core says its LEAVE before a sleep" : "cannot be had on this system: a sleep is a crash, then a wake"); fflush(stdout); }
+    }
     for (auto & ra : relay_args) { sockaddr_in a{}; if (!parse_hostport(ra, a)) { fprintf(stderr, "--relay %s: bad address\n", ra.c_str()); return 2; } relay_add(a, true); }
     if (relay_serve) { tlog(intro_only ? "INTRODUCER: this node introduces partners to each other; it passes no packets\n" : "RELAY: this node passes packets for others and introduces them\n"); fflush(stdout); }
     pv_look(true);   // v9.6l (directory-spec 10.10): the offer's public before any card is handed or the relay is tried
@@ -15630,6 +16113,12 @@ int main(int argc, char ** argv) {
                 else if (s.peer_v65 && s.t_progress > 0 && t - s.t_progress > 60) { tlog("DOWN %s: packets come, but nothing progresses\n", s.name.c_str()); fflush(stdout); s.reset("60 s without progress (v6.5)"); }
             }
         }
+        if (g_suspend == 1) {   // v9.8v (round 965; directory-spec 5a, DIR-I115): the system is about to sleep: 5a.5's goodbye from every held core, over the sessions up only
+            const double ts = now(); int nc = 0; const uint64_t u0 = dir_bye_unsent; dir_bye_quit = true;
+            for (auto & kv : dir_blks) if (kv.second.held && kv.second.n) { kv.second.n->leave(ts); dir_core_drain(kv.second); nc++; }
+            dir_bye_quit = false; dir_sus_t = ts; dir_sus_pub = dir_sus_pub || nc > 0; dir_n_suspend++; g_suspend = 2;
+            tlog("DIR: the system's suspend notice: the goodbye from %d core(s), %llu datagram(s) for keys with no session up not sent; every core's tick held 6 s (directory-spec 5a)\n", nc, (unsigned long long) (dir_bye_unsent - u0)); fflush(stdout);
+        }
         if (g_quit) {   // v6.4: goodbye to every partner (twice: a packet may be lost), then stop
             if (dir_on) dir_cache_write(now());   // v9.5y (directory-spec 10.8 (1)): the cache from the held swarms, before their goodbye
             { dir_bye_quit = true; int nc = 0;   // v9.5s (directory-spec 5a.5): every held core's LEAVE first, over the sessions up only
@@ -15740,6 +16229,11 @@ int main(int argc, char ** argv) {
         bk::tick(t);   // v9.7k (link-spec 17.2): the beacon keeper's mode told, a poll's answer taken, the next poll at its moment
         un_tick(now());   // v9.7l (link-spec 17.1): the unsends settled and answered
         relay_register_all();
+        if (dir_on && !dir_blks.empty()) {   // v9.8v (round 965; directory-spec 13.2): while the link looks for relays, the directory's candidates too, with or without a DHT
+            static double t_rd = -1e18; bool need = false, any = false; for (auto & sp : sessions) if (sp->seek && sp->dk == 0) { any = true; if (!sp->up || sp->repairing) need = true; }
+            if (st_open_member()) { any = true; int held = 0; for (auto & rl : relays) if (!rl.card && rl.w_held && t - rl.w_t_held < ST_HELD_S) held++; if (held < 2) need = true; }
+            if (any && t - t_rd >= (need ? 30 : 60)) { t_rd = t; dir_relay_cands(); }
+        }
         if (dht_on && (!dht_boot.empty() || !dht_known.empty())) {
             bool need = false, any = false; for (auto & sp : sessions) if (sp->seek && sp->dk == 0) { any = true; if (!sp->up || sp->repairing) need = true; }   // (v9.3k: a partner by card uses no relay of ours: ST-I5)
             if (st_open_member()) { any = true; int held = 0; for (auto & rl : relays) if (!rl.card && rl.w_held && t - rl.w_t_held < ST_HELD_S) held++; if (held < 2) need = true; }   // v9.3k (19a): an open member needs relays for its welcome, with no partner too

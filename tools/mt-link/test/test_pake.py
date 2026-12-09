@@ -772,6 +772,32 @@ try:
               p0 == O1[:16] and pr['approve'] == 'ok' and dh.get('state') == 'done' and dn.get('state') == 'done' and h1 == 'history ' + hist.hex() and ostat(N2).get('paired') == O1[:16] and len(owner_lines(N2)) == 2 and peers_lines(H2) == CTX17['ph'] and peers_lines(N2) == CTX17['pn'],
               '(paired at start %s; H %s %s, N %s %s; history %s; peers %s)' % (p0 == O1[:16], dh.get('state'), dh.get('why'), dn.get('state'), dn.get('why'), h1 == 'history ' + hist.hex(), [peers_lines(H2) == CTX17['ph'], peers_lines(N2) == CTX17['pn']]))
         ctl(H2, 'status'); ctl(N2, 'status'); kill(H2['p']); kill(N2['p'])
+    if 24 in PARTS:   # round 965 (mt-node v9.8v; link-pake-spec 12.1 (b), E.20 (g)). WRITTEN, NOT RUN; by --parts 24 only
+        print('PK24. an address found again gets a new burst of openers', flush=True)
+        # A code shown by a home that then stops; a silent socket announced at the code's meeting point stands for a home whose
+        # router was not open yet: it answers nothing and counts what N sends it. v9.8u: one burst of 20 s for the address, then
+        # nothing more for the code's life. v9.8v: found again 40 s after the burst began, a new burst (again= on the PAKE line).
+        H = node('pk24-H', HW, 2, U2(24, 0), C2(24, 0), dht=True); N = node('pk24-N', HL, 5, U2(24, 1), C2(24, 1), dht=True)
+        time.sleep(1.0); code, life = show(H); kill(H['p'])
+        sm = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); sm.bind(('127.0.0.1', FAKEM)); sm.settimeout(0.1)
+        w = int(time.time() // 300); na = (dht_announce(sm, mp(code[:3], w), FAKEM) + dht_announce(sm, mp(code[:3], w + 1), FAKEM)) if code else 0
+        got = []; stop24 = [False]
+        def count24():
+            while not stop24[0]:
+                try: d, _ = sm.recvfrom(65536)
+                except (socket.timeout, OSError): continue
+                if d[:5] == b'DNPK1': got.append(time.time())
+        threading.Thread(target=count24, daemon=True).start()
+        r = enter(N, code) if code else '-'; t_e = time.time()
+        t1, _ = wait_p(N, lambda d: int(d.get('found') or 0) >= 1, 30); time.sleep(max(0.0, 35.0 - (time.time() - t_e))); a35 = pstat(N).get('again')
+        time.sleep(max(0.0, 68.0 - (time.time() - t_e))); d68 = pstat(N); a68 = d68.get('again')
+        first = [x for x in got if x - t_e < 24.0]; gap = [x for x in got if 26.0 <= x - t_e < 38.0]; later = [x for x in got if 40.0 <= x - t_e < 68.0]
+        check('PK24 a second burst for the address found again', r == 'ok' and na >= 2 and t1 is not None and len(first) >= 3 and a35 == '0' and a68 is not None and int(a68) >= 1 and len(later) >= 3 and len(later) > 2 * len(gap),
+              '(enter %s; announced %d; found after %s s; datagrams at the silent address: %d in the first 24 s, %d from 26 to 38 s, %d from 40 to 68 s; again= %s at 35 s, %s at 68 s; N %s)' % (
+                  r, na, t1, len(first), len(gap), len(later), a35, a68, {k: d68.get(k) for k in ('state', 'found', 'p_out', 'q_out')}))
+        time.sleep(max(0.0, 290.0 - (time.time() - t_e))); a_end = pstat(N).get('again')
+        check('PK24 six bursts an address a code at most', a_end is not None and 1 <= int(a_end) <= 5, '(again= %s near the end of the code\'s 300 s: 5 at most after the first burst)' % a_end)
+        stop24[0] = True; time.sleep(0.3); sm.close(); kill(N['p'])
 finally:
     for p in procs: kill(p)
 n_fail = sum(1 for _, ok in RES if not ok)

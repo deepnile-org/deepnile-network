@@ -41,7 +41,7 @@ ap.add_argument('--ledger-exe', default=os.path.join(HERE, '..', '..', 'ledger',
 ap.add_argument('--only', default='main,stale,lie,down,replay,direct,held,fwd,recnew,check'); ap.add_argument('--out', default=''); ap.add_argument('--json', default='')
 AR = ap.parse_args()
 ONLY = set(w for w in AR.only.split(',') if w)
-WORDS = ['main', 'stale', 'lie', 'down', 'replay', 'direct', 'held', 'fwd', 'recnew', 'check']
+WORDS = ['main', 'stale', 'lie', 'down', 'replay', 'direct', 'held', 'fwd', 'recnew', 'check', 'revoke']   # (round 965: revoke, PY-R1, outside the default list)
 if ONLY - set(WORDS): sys.exit('--only takes %s: not %s' % (', '.join(WORDS), AR.only))
 BIN = os.path.abspath(AR.bin); CARD = os.path.abspath(AR.card_exe); LED = os.path.abspath(AR.ledger_exe)
 OUT = os.path.abspath(os.path.join(AR.out or HERE, 'pay-' + time.strftime('%H%M%S'))); os.makedirs(OUT, exist_ok=True)
@@ -368,6 +368,17 @@ def check_chain(L, A, A2, ad_a, ad_b):   # PY13 (round 962, mt-node v9.8u; econo
           'on the home: another payee\'s address, one character changed, its own, no address, a word too many: %s; on its paired computer: the other\'s and its owner\'s own: %s; the ledger\'s SEND lines %d -> %d, the home\'s transfers %d -> %d; the status lines\' key word `%s` and `%s`' % (
               r[:5], r[5:], n0, n1, s0, s1, word(sa, 'key'), word(s2, 'key')))
 
+def revoke_chain(L, A, A2):   # PY-R1 (round 965, mt-node v9.8v; directory-spec 3b.9 "A removal told to the ledger", ODV-I13; economy-protocol-spec 16.2). WRITTEN, NOT RUN
+    # The home removes its paired computer: the REVOKE it holds goes to the ledger as a statement, once; told again neither after
+    # an hour's look nor after a restart (D\pay\revoked). The ledger must be of round L5 (--ledger-exe): an older intake knows no REVOKE.
+    if re.search(r'-l[1-4]\b', os.path.basename(LED)): print('SKIP PY-R1  the ledger %s knows no REVOKE statement (round L5 on: --ledger-exe)' % os.path.basename(LED), flush=True); return
+    rf = os.path.join(A.d, 'pay', 'revoked'); nl = lambda: len([l for l in rd(rf).split('\n') if l]); n0 = len(L.lines('REVOKE')); f0 = nl()
+    r = ctl(A.ctl, 'dir owner revoke ' + A2.dev).strip(); t1, _ = wait(lambda: len(L.lines('REVOKE')) > n0, 200, 0.5); tf, _ = wait(lambda: nl() == f0 + 1, 30, 0.3); n1 = len(L.lines('REVOKE'))
+    A.stop(); time.sleep(1.0); A.start(); ctl(A.ctl, 'dir pay test-clock %d' % L.add); ra, ta, _ = A.ask(); time.sleep(20.0); n2 = len(L.lines('REVOKE')); f2 = nl(); took = L.log().count('REVOKE')
+    check('PY-R1', not r.startswith('bad') and t1 is not None and n1 == n0 + 1 and tf is not None and ta is not None and n2 == n1 and f2 == f0 + 1 and A.on(),
+          'the home removes its paired computer "%s": a REVOKE line at the ledger after %s s (200), %d -> %d; the home\'s file of told removals %d -> %d line(s) after %s s; the home started again and asked (%s, %s s): 20 s later the ledger\'s REVOKE lines %d (none more), the file %d; the word in the intake\'s output %d time(s)' % (
+              r[:24], t1, n0, n1, f0, f0 + 1 if tf is not None else nl(), tf, ra, ta, n2, f2, took))
+
 def recnew_chain(L, Z):   # PY12 (its ledger half)
     new_rec = hashlib.blake2b(b'test_pay new recovery', digest_size=32).digest(); t = L.clock(); orec = R.ownrec(Z.seed, R.ed_pub(new_rec), t)
     signed = R.recnew(Z.rec, orec); rn = signed[:178]
@@ -387,7 +398,7 @@ try:
         try: return fn(*a)
         except Exception as e: check(name, False, 'the test itself failed: %r' % (e,)); return None
     L = Ledger('ledger', LEDP).start(); M = None; Z = Y = None
-    if ONLY & {'main', 'stale', 'lie', 'down', 'held', 'fwd', 'check'}: M = guard(main_chain, 'PY main', L)   # (the chains below stand on the main one's two homes)
+    if ONLY & {'main', 'stale', 'lie', 'down', 'held', 'fwd', 'check', 'revoke'}: M = guard(main_chain, 'PY main', L)   # (the chains below stand on the main one's two homes)
     if M:
         A, B, A2, e0, e1, e2, ad_a, ad_b = M
         if 'stale' in ONLY: guard(stale_chain, 'PY3', L, A, e1)
@@ -399,6 +410,7 @@ try:
         zy = guard(replay_chain, 'PY8', L, M[:3] if M else ())
         if zy: Z, Y = zy
     if 'held' in ONLY and M and Z: guard(held_chain, 'PY10', L, M[0], M[1], Z, Y, M[6])
+    if 'revoke' in ONLY and M: guard(revoke_chain, 'PY-R1', L, M[0], M[2])   # (round 965; last of the chains on the main one's homes: the paired computer is removed)
     if 'recnew' in ONLY and Z: guard(recnew_chain, 'PY12', L, Y)   # (Y: Z may be held by now)
     if 'direct' in ONLY: guard(direct_chain, 'PY9', Ledger('ledger2', LEDP + 1).start())
 except SystemExit: pass

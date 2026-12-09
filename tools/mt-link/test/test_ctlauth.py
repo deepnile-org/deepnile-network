@@ -142,6 +142,21 @@ try:
         print('INFO the reference %s under CA5\'s load: %d answers in 10 s, the slowest %.0f ms, median %.0f ms, %d not answered' % (os.path.basename(REF), len(times), mx * 1000, (statistics.median(times) * 1000) if times else -1, bad), flush=True)
         talk(36819, b'quit\n'); time.sleep(0.8)
         if pr.poll() is None: pr.kill()
+    # CA10 (round 965; link-spec PORT-I5, open item B.52 (g)). WRITTEN, NOT RUN: while the node listens, no other socket is given its
+    # control port on any system: a second bind from here, with SO_REUSEADDR as an ordinary server sets it and without, is refused
+    p10 = node('n10', 36807, 36817, token=False); r10, _ = talk(36817, b'status\n'); got10 = []
+    for reuse in (True, False):
+        s10 = socket.socket()
+        try:
+            if reuse: s10.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            s10.bind(('127.0.0.1', 36817)); s10.listen(1); got10.append('BOUND')
+        except OSError as e: got10.append('refused')
+        finally: s10.close()
+    r10b, _ = talk(36817, b'status\n')
+    check('CA10', r10 is not None and 'CTL ' in r10 and got10 == ['refused', 'refused'] and r10b is not None and 'CTL ' in r10b and alive(p10),
+          '(the node answers %s; a second bind of its control port with SO_REUSEADDR and without: %s; it answers after %s and runs on %s)' % (bool(r10 and 'CTL ' in r10), got10, bool(r10b and 'CTL ' in r10b), p10.poll() is None))
+    talk(36817, b'quit\n'); time.sleep(0.8)
+    if p10.poll() is None: p10.kill()
     # CA9: the token nowhere
     hits = []
     for root, _, files in os.walk(OUT):

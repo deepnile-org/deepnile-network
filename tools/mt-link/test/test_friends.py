@@ -68,7 +68,7 @@ ap.add_argument('--card-exe', default=os.path.join(os.path.dirname(os.path.abspa
 ap.add_argument('--passes', type=int, default=10); ap.add_argument('--old', action='store_true'); ap.add_argument('--out', default=''); ap.add_argument('--json', default='')
 ap.add_argument('--only', default='')   # FD8 alone (after the frame's start): the measure of its fault on a build before it was mended; round 390: FDM, FDP, or FDM,FDP alone; round 392: FG (FG1-FG5 and FGF), FG4, FG5
 AR = ap.parse_args()
-if AR.only and AR.only != 'FD8' and [w for w in AR.only.split(',') if w not in ('FDM', 'FDP', 'FG', 'FG4', 'FG5')]:   # the manager's review of
+if AR.only and AR.only != 'FD8' and [w for w in AR.only.split(',') if w not in ('FDM', 'FDP', 'FG', 'FG4', 'FG5', 'FG9', 'FGR')]:   # (round 965: FG9, by its word alone)   # the manager's review of
     # round 392: a name it does not know was skipped silently (FG1 asked, FG5 alone run): refused before anything starts
     sys.exit('--only takes FD8 alone, or FDM, FDP, FG (FG1-FG3 and FGF, then FG4 and FG5), FG4, FG5: not %s' % AR.only)
 BIN = os.path.abspath(AR.bin); CARD = os.path.abspath(AR.card_exe); HERE = os.path.dirname(os.path.abspath(__file__))
@@ -192,7 +192,12 @@ class Node:
         if trust is not None:
             s.fr = Fp(tag + '.fr'); friends(s.fr, trust)
             if not AR.old: args += ['--friends', s.fr]
-        s.wants = wants or []; s.out = Fp(tag + '.out'); s.p = start(args + list(extra), s.out, env)
+        s.wants = wants or []; s.out = Fp(tag + '.out'); s.args, s.env, s.runs = args + list(extra), env, 1; s.p = start(s.args, s.out, env)
+    def again(s):   # round 965 (FG9): the same node started again, its output in a file of its own
+        s.runs += 1; s.out = Fp('%s-%d.out' % (s.tag, s.runs)); s.p = start(s.args, s.out, s.env)
+        for _ in range(100):
+            if ctl(s.ctl, 'status', 1.0): break
+            time.sleep(0.1)
     def frl(s): return sline(s.ctl, 'FRIENDS ')
     def want(s):
         for (m, a, z) in s.wants: ctl(s.ctl, 'dir want %s %d %d' % (m, a, z))
@@ -387,6 +392,49 @@ try:
               'G5 field 14 after %s s; C1-C3 invited %r, lists 1 after %s s; G5\'s sessions at most %d over 40 s (cap 2); G5 %r; the clients\' refused %s; a refused one\'s operation made by itself %s s after the files; the test GOPs on a served client %r, three answers of 3 after %s s'
               % (tr, invs, tl, mx, gl.strip(), refd, tdir, outs, t3))
         halt([G5] + C)
+    def fg9():   # ---- FG9 (round 965, mt-node v9.8v; 10.13 "W1's and W2's clocks kept across a restart", GB-I8). WRITTEN, NOT RUN
+        # FG4's frame. H9 is stopped right after its W1 strike and started again: v9.8u asked W1 of the same key anew as soon as a
+        # put through the primary was 10 minutes (1 s here) old, a second W1 strike within seconds; v9.8v keeps the clock: no W1 of
+        # that key before the day (144 s) is over, while the withholding go-between is still found by W2 and replaced.
+        A4 = {'MTL_TEST_GB_AGE_S': '1008'}
+        W1 = Node('W1k', 25, '127.0.0.121', member=(MODEL4, 0, 15), env=dict(REACH, MTL_TEST_GB_WITHHOLD='1'))
+        H9 = Node('H9k', 28, '127.0.0.125', head=True, trust=[], wants=[(MODEL4, 0, 15)], env=A4); time.sleep(1.0); H9.want()
+        wait(lambda: relay_ready(W1), 40); t1, _ = wait(lambda: num(gbl(H9), 'list') == 1, 40)
+        W2 = Node('W2k', 26, '127.0.0.122', member=(MODEL4, 0, 15), env=REACH); W3 = Node('W3k', 27, '127.0.0.123', member=(MODEL4, 0, 15), env=REACH)
+        t3, _ = wait(lambda: num(gbl(H9), 'list') == 3, 40); g0 = guards(H9)
+        W4 = Node('W4k', 8, '127.0.0.124', member=(MODEL4, 0, 15), env=REACH); wait(lambda: relay_ready(W4) and os.path.exists(cfile(H9, W4, 0, 15, 'card')), 40); time.sleep(2.0)
+        P9 = Node('P9k', 29, '127.0.0.126', member=(MODEL4, 0, 15), priv=True, trust=[H9.dev]); wait(lambda: pub_ready(P9), 20)
+        friends(H9.fr, [P9.dev]); t0 = time.time(); sw1 = 'GOBETWEEN: %s a strike (W1:' % W1.dev[:8]; out1 = H9.out
+        ts, _ = wait(lambda: sw1 in log(out1), 120, 0.2); chk = os.path.join(H9.d, 'gbchecks.txt')
+        tf, _ = wait(lambda: os.path.exists(chk) and any(l.split()[:1] == [P9.dev] and len(l.split()) == 5 and l.split()[1] != '0' for l in open(chk)), 5, 0.2)
+        n1 = log(out1).count(sw1); t_w1 = time.time(); H9.stop()
+        try: H9.p.wait(5)
+        except Exception: pass
+        time.sleep(2.0); H9.again(); H9.want(); t_up = time.time(); kept = os.path.exists(chk)
+        quiet_s = max(10.0, min(60.0, 144.0 - (time.time() - t_w1) - 20.0))   # (well inside the day of the first W1)
+        time.sleep(quiet_s); early = log(H9.out).count(sw1); ops = num(gbl(H9), 'ops')
+        rx = 'GOBETWEEN: %s replaced (caught withholding' % W1.dev[:8]
+        trep, _ = wait(lambda: rx in log(H9.out), 400); g1 = guards(H9)
+        check('FG9', t1 is not None and t3 is not None and g0[:1] == [W1.dev] and ts is not None and tf is not None and n1 == 1 and kept and early == 0 and ops >= 1 and trep is not None and W1.dev not in g1,
+              'H9\'s list 1 after %s s, 3 after %s s (the withholding one first: %s); its W1 strike %s s after the key was in its file (120), the key\'s line in gbchecks.txt %s s later (5), W1 strikes then %d; stopped and started 2 s later (the file there %s): '
+              'W1 strikes in the %.0f s after the start %d (0: the day of the first W1 is not over; v9.8u asked again within seconds), its operations meanwhile %d; the go-between replaced %s s after that (400), out of the list %s; H9 %r'
+              % (t1, t3, g0[:1] == [W1.dev], ts, tf, n1, kept, quiet_s, early, ops, trep, W1.dev not in g1, gbl(H9).strip()))
+        halt([W1, W2, W3, W4, H9, P9])
+    def fgr():   # ---- FGR (round 965, mt-node v9.8v; directory-spec 13.2 "The link's use of the list", DIR-I116). WRITTEN, NOT RUN
+        # Three open members of one block, each offering to relay and reachable (field 14 in its card); no DHT name gives any of
+        # them a relay. Each needs two held relays (an open member's rule) and, since v9.8v, hands the addresses of the cards its
+        # `dir relays` lists to the link: relay_dir= on its DIR line counts them, and its `status` shows relays it did not have.
+        R = [Node('R%dk' % (j + 1), 25 + j, '127.0.0.%d' % (121 + j), member=(MODEL4, 0, 15), env=REACH) for j in range(3)]
+        tr, _ = wait(lambda: all(relay_ready(x) for x in R), 60)
+        def dirl(n): return next((l for c in ('dir status', 'status') for l in ctl(n.ctl, c).splitlines() if l.startswith('DIR own=')), '')
+        def listed(n): return len([l for l in ctl(n.ctl, 'dir relays').splitlines() if re.match(r'[0-9a-f]{64} ', l)])
+        tl, _ = wait(lambda: all(listed(x) >= 1 for x in R), 90, 0.5); td, _ = wait(lambda: all(num(dirl(x), 'relay_dir') >= 1 for x in R), 90, 0.5)
+        nums = [(listed(x), num(dirl(x), 'relay_dir')) for x in R]; said = [log(x.out).count('(from the directory)') for x in R]
+        sus = [num(dirl(x), 'suspends') for x in R]
+        check('FGR', tr is not None and tl is not None and td is not None and all(a >= 1 and b >= 1 for a, b in nums) and sus == [0, 0, 0],
+              'three open members with field 14 after %s s (60); each one\'s `dir relays` lists another after %s s (90); relay_dir= 1 or more on each after %s s (90): (listed, handed to the link) %s; the phrase in their outputs %s (shown); suspends= %s'
+              % (tr, tl, td, nums, said, sus))
+        halt(R)
     def fg():
         fg_a(); fg4(); fg5()
     if AR.only:
@@ -396,6 +444,8 @@ try:
             elif w == 'FG': fg()
             elif w == 'FG4': fg4()
             elif w == 'FG5': fg5()
+            elif w == 'FG9': fg9()
+            elif w == 'FGR': fgr()
         raise SystemExit
     # ---- FD1: the friends' path and its bound
     t1, _ = wait(lambda: in_view(H, P, 0, 15), 60)
