@@ -609,6 +609,15 @@
 //       D\pay\work\denied-own. The history's kinds 10 to 14 said by words (pool-out, pool-back, pool-work, repaid, pool-in),
 //       three of them with fields: the ONE older line whose text changes, and only for entries no ledger writes until its
 //       pool is on. The selftest's NEW line M982. Every other line of v9.8zb answers as it did.
+// v9.8zd (round 983; directory-spec 10.17.5 and 3b.13e, link-spec 15d, link-path-spec 8d's RM10, written before the code; BUILT,
+//       NOT RUN but the self check): two things, each behind an option that is OFF. --dir-look: `dir holders MODELHEX FIRST LAST`,
+//       a look for the holders of a block nothing here wants: a want with no head behind it, its own bound (2 looks, 4 cores),
+//       ended by itself 600 s after its last asking, its cards in a set and a folder of their own (D/holders), never in the
+//       head's view; a core is the device's or a look's own and changes sides only by being made again. --pay-kinds (round
+//       980's option) now also SUMS, and only sums: relayed bytes by relay at an endpoint and by pair and direction at a relay
+//       (inside the pass, no copy and no wait), directory answers by neighbour inside the core (dir-proto.h); said by `dir pay
+//       kinds relay` and `dir pay kinds directory`; no count of those two kinds is signed. The selftest's NEW line M983. With
+//       neither option a node is v9.8zc's, but that the five-word `dir holders` says "the look is not on".
 //
 // The environment names this file reads, in one list (round 965; open item E.8 (a); tools\mt-link\test\lint_switches.py
 // checks it: a name of the two families read anywhere below and not here, or here and read nowhere, is a finding).
@@ -1072,8 +1081,9 @@ static void loop_woke(double due, double t_wait, bool poked) {   // after the wa
 }
 // v5: a partner reached through a relay has a virtual address 0.x.y.z:1 (never a real one); vaddrs says which relay
 // and which two names (16 bytes each) its packets carry
-struct VRoute { sockaddr_in relay{}; std::string dst, src; };
+struct VRoute { sockaddr_in relay{}; std::string dst, src; uint64_t k_out = 0, k_out_n = 0; /* v9.8zd (round 983; 3b.13e (A)): what this route gave its relay, as its partner receives it; only with --pay-kinds */ };
 static std::map<uint32_t, VRoute> vaddrs; static uint64_t relay_out = 0, relay_in = 0;
+static bool r983k_cnt = false;   // v9.8zd (round 983; directory-spec 3b.13e): the counting of relay and directory work, with --pay-kinds once its needs are met (r980_start); OFF by default
 static bool is_virtual(const sockaddr_in & a) { uint32_t h = ntohl(a.sin_addr.s_addr); return h != 0 && (h >> 24) == 0; }
 // v8.5 (docs\link-path-spec.md section 12): a remote IPv6 endpoint has a stand-in IPv4 address from 240.0.0.0/4 inside the
 // node, so the v8 path machinery is the same for IPv6 paths. Never a relay path (the relay's stand-ins are 0.0.0.0/8: V6-I1)
@@ -1359,7 +1369,7 @@ static bool os_random(uint8_t * p, size_t n) { while (n > 0) { const size_t k = 
 // secret; signed cards come with the directory)
 static bool v7 = false; static uint8_t my_sk[32], my_pk[32]; static std::map<std::string, std::string> peer_pk;   // role -> 32 bytes
 static const char V7_PROLOGUE[] = "MTL3 lab";
-static const char * const MT_NODE_VERSION = "mt-node v9.8zc" " (round 982; mt-id.h E.9 (e))";   // v9.0: the one version string (the start line and the selftest)
+static const char * const MT_NODE_VERSION = "mt-node v9.8zd" " (round 983; mt-id.h E.9 (e))";   // v9.0: the one version string (the start line and the selftest)
 static uint64_t own_echo = 0;   // v9.3l (link-security-spec 8b, SEC-I1): our own broadcast come back, dropped before any check
 static uint64_t v7_hs_ok = 0, v7_hs_bad = 0, v7_drops = 0, v7_plain_refused = 0, v7_replays = 0, v7_stale = 0, v7_glare = 0;   // v8.0: sealed packets of an old session number, dropped; v8.1: crossing first messages left unanswered
 // v8.8 (docs\link-security-spec.md 9a): WireGuard's cookie under load. First messages 'J' carry mac1 (keyed with the
@@ -1865,7 +1875,7 @@ static void shaped_send(const std::string & p, const sockaddr_in & a, int sock =
     if (a.sin_port == 0 || a.sin_addr.s_addr == 0) return;   // v8.1: never to an empty address (a partner not located yet: the matrix saw 0.0.0.0:0)
     if (is_virtual(a)) {   // v5: through the relay: "MTR1" F, to (16), from (16), the packet
         auto it = vaddrs.find(ntohl(a.sin_addr.s_addr)); if (it == vaddrs.end()) return;
-        std::string w = std::string(v7 ? "MTR3F" : "MTR1F") + it->second.dst + it->second.src + p; relay_out += w.size(); shaped_send(w, it->second.relay); return;   // v8.1: MTR3 with keys
+        std::string w = std::string(v7 ? "MTR3F" : "MTR1F") + it->second.dst + it->second.src + p; relay_out += w.size(); if (r983k_cnt && v7 && w.size() > 16) { it->second.k_out += w.size() - 16; it->second.k_out_n++; }   /* v9.8zd (round 983; WK-I29): two additions on the route in hand */ shaped_send(w, it->second.relay); return;   // v8.1: MTR3 with keys
     }
     if (shape_rate <= 0 && shape_delay <= 0) { usendto(sock_of(sock), p.data(), (int) p.size(), 0, (const sockaddr *) &a, sizeof a); return; }
     double tn = now(), ser = shape_rate > 0 ? (p.size() + 28) / shape_rate : 0;
@@ -3206,7 +3216,7 @@ struct RelayReg { sockaddr_in a{}; double t = 0; std::string peer, card; double 
 static bool relay_serve = false, intro_only = false; static std::map<std::string, RelayReg> relay_regs; static uint64_t intros_sent = 0;   // v6.3: intro_only
 struct RelayRate { double t = 0, bytes = 0; };
 static std::map<uint64_t, RelayRate> relay_rate; static uint64_t relay_fwd = 0, relay_fwd_bytes = 0, relay_drop = 0;
-struct RelayInfo { sockaddr_in a{}; double t_k = -1e18, t_reg = 0, t_ack = 0, t_found = 0; bool fixed = false; uint64_t acks = 0; bool passes = true; uint64_t intros = 0; std::string pk; double t_kq = 0; bool door = false; std::string ck; double t_ck = -1e18; std::deque<std::pair<double, std::string>> mac1s; double t_kq0 = -1, kq_rtt = -1; bool proved = false; bool intro = false, card = false, w_held = false; double w_t_held = -1e18, t_card_used = 0; std::deque<uint64_t> w_sent; uint64_t i_stamp = 0; };   // v9.3k (19a): intro ('k' bit 2), card (from a member's card: kept apart), our welcome there   // v8.1: pk, the relay's public key (asked of it: MTR3K)   // v6.3: passes (a v5 relay); an introducer does not
+struct RelayInfo { sockaddr_in a{}; double t_k = -1e18, t_reg = 0, t_ack = 0, t_found = 0; bool fixed = false; uint64_t acks = 0; bool passes = true; uint64_t intros = 0; std::string pk; double t_kq = 0; bool door = false; std::string ck; double t_ck = -1e18; std::deque<std::pair<double, std::string>> mac1s; double t_kq0 = -1, kq_rtt = -1; bool proved = false; bool intro = false, card = false, w_held = false; double w_t_held = -1e18, t_card_used = 0; std::deque<uint64_t> w_sent; uint64_t i_stamp = 0; uint64_t k_in = 0, k_in_n = 0; /* v9.8zd (round 983; 3b.13e (A)): the MTR3D bytes that came from this relay; only with --pay-kinds */ };   // v9.3k (19a): intro ('k' bit 2), card (from a member's card: kept apart), our welcome there   // v8.1: pk, the relay's public key (asked of it: MTR3K)   // v6.3: passes (a v5 relay); an introducer does not
 static std::vector<RelayInfo> relays;
 static int relay_lookup = 0, relay_ann = 0; static double t_relay_lookup = 0, t_relay_ann = 0;
 static std::string relay_dht_name() { return sha256("COMMON relay v1").substr(0, 20); }
@@ -3444,7 +3454,7 @@ static void rs_proof(const sockaddr_in & from, double t) {   // a keyed registra
 // answered and its packets are not passed; the pairs it has are not cut (RM4). Bounded: C / 64 kbit pairs.
 // v9.3 (B.36): a packet over its pair's share waits here (the packet as it will go, where to, when it came, its cost)
 struct RmQ { std::string pkt; sockaddr_in to; double t_in; size_t cost; double stall_in = 0; };   // (round 440, RM8: stall_in, the drain's stall sum at its arrival)
-struct RmPair { double t_last = 0, t_fill = 0, tokens = -1; uint64_t bytes = 0, drops = 0; std::deque<RmQ> q; size_t qb = 0; std::string a, b; };
+struct RmPair { double t_last = 0, t_fill = 0, tokens = -1; uint64_t bytes = 0, drops = 0; std::deque<RmQ> q; size_t qb = 0; std::string a, b; uint64_t k_b[2] = { 0, 0 }, k_n[2] = { 0, 0 }; /* v9.8zd (round 983; 3b.13e (A)): the MTR3D bytes sent from a toward b, and from b toward a; only with --pay-kinds */ };
 static const double RM_Q_S = getenv("MTL_RELAY_QUEUE_MS") ? atof(getenv("MTL_RELAY_QUEUE_MS")) / 1000.0 : 0.200;   // v9.3: Q (0: v9.2's drops only); v9.3b: 200 ms (round 298b: 50 left the offer 12% unused)
 static uint64_t rm_queued = 0, rm_q_full = 0, rm_q_late = 0;
 // round 440 (link-path-spec 8d, RM8; open item B.37): the drain's own running time. Two turns of the drain more than 20 ms apart: the
@@ -3503,17 +3513,45 @@ static void rm_g_fill(double t, double C) {
     rm_g_t = std::max(t, rm_g_t);
 }
 static std::map<std::string, RmPair> rm_act; static double rm_t_sweep = -1e18;
+// v9.8zd (round 983; directory-spec 3b.13e (A); link-path-spec 8d's RM10; BUILT, NOT RUN but the self check): THE COUNTING ONLY
+// of relay work (the ledger's kind 2), behind --pay-kinds (r983k_cnt; OFF by default). A pair's place sums the MTR3D bytes it sent
+// toward each of its two ids, inside the pass, at the one place a packet is charged: one comparison of 16 bytes and two additions
+// on the place the pass already holds; no copy, no allocation, no search, no wait, no drop (WK-I29). A place given back by the
+// sweep is folded into r983k_pairs by the pair's key (the smaller id first), outside any packet. No count is signed
+struct R983KPair { uint64_t b[2] = { 0, 0 }, n[2] = { 0, 0 }; double t = 0; };   // [0]: sent toward the pair key's SECOND id; [1]: toward its first
+static std::map<std::string, R983KPair> r983k_pairs;   // by the pair's key (rm_pair_key)
+static inline void r983k_add(RmPair & p, size_t pl, const char * from16) {   // [0]: from the place's a toward its b
+    if (!from16 || p.a.size() != 16 || p.b.size() != 16) return; const int d = memcmp(from16, p.a.data(), 16) == 0 ? 0 : 1; p.k_b[d] += pl; p.k_n[d]++;
+}
+static void r983k_fold_in(std::map<std::string, R983KPair> & tab, const std::string & key, const RmPair & p, size_t cap) {   // (pure) at `cap` pairs the one silent longest leaves
+    if (!(p.k_n[0] | p.k_n[1]) || key.size() != 32) return;
+    auto it = tab.find(key);
+    if (it == tab.end()) { if (tab.size() >= cap && !tab.empty()) { auto old = tab.begin(); for (auto j = tab.begin(); j != tab.end(); ++j) if (j->second.t < old->second.t) old = j; tab.erase(old); } it = tab.emplace(key, R983KPair()).first; }
+    const int sw = key.compare(0, 16, p.a) == 0 ? 0 : 1;   // the place's a is the key's first id: what it sent toward its b went toward the key's second
+    for (int d = 0; d < 2; d++) { it->second.b[d ^ sw] += p.k_b[d]; it->second.n[d ^ sw] += p.k_n[d]; }
+    it->second.t = p.t_last;
+}
+static void r983k_fold(const std::string & key, const RmPair & p) { r983k_fold_in(r983k_pairs, key, p, 256); }
+static std::string r983k_row_pair(const std::string & key, const R983KPair & x) {   // (pure)
+    if (key.size() != 32) return std::string();
+    return "KRELAY side=relay pair=" + hex_of((const uint8_t *) key.data(), 4) + "-" + hex_of((const uint8_t *) key.data() + 16, 4) + " to-second=" + std::to_string((unsigned long long) x.b[0]) + " to-second-n=" + std::to_string((unsigned long long) x.n[0])
+        + " to-first=" + std::to_string((unsigned long long) x.b[1]) + " to-first-n=" + std::to_string((unsigned long long) x.n[1]) + "\n";
+}
+static std::string r983k_row_ep(const std::string & pk, uint64_t in, uint64_t in_n, uint64_t out, uint64_t out_n) {   // (pure) a relay by its relay key's first 4 bytes; never an address (WK-I31)
+    return "KRELAY side=endpoint relay=" + (pk.size() >= 4 ? hex_of((const uint8_t *) pk.data(), 4) : std::string("-")) + " in=" + std::to_string((unsigned long long) in) + " in-n=" + std::to_string((unsigned long long) in_n)
+        + " out=" + std::to_string((unsigned long long) out) + " out-n=" + std::to_string((unsigned long long) out_n) + "\n";
+}
 static uint64_t rm_over = 0, rm_full_regs = 0, rm_full_drops = 0, rm_carried = 0, rm_peak = 0;
 static const int RM_SLOTS = 128; static int64_t rm_slot_id[RM_SLOTS]; static uint64_t rm_slot_b[RM_SLOTS];
 static std::string rm_pair_key(const std::string & a, const std::string & b) { return a < b ? a + b : b + a; }
 static void rm_sweep(double t) {   // a pair quiet for 10 s gives its place back (looked at four times a second)
     if (t - rm_t_sweep < 0.25) return;
-    rm_t_sweep = t; for (auto it = rm_act.begin(); it != rm_act.end();) { if (t - it->second.t_last > 10) it = rm_act.erase(it); else ++it; }
+    rm_t_sweep = t; for (auto it = rm_act.begin(); it != rm_act.end();) { if (t - it->second.t_last > 10) { if (r983k_cnt) r983k_fold(it->first, it->second);   /* v9.8zd (round 983): its sums kept by the pair's ids, outside any packet */ it = rm_act.erase(it); } else ++it; }
 }
 static bool rm_room(double t) { rm_sweep(t); return (rm_act.size() + 1) * RELAY_FLOOR_KBIT <= relay_offer_kbit; }   // one more pair's floor still inside the offer?
 static uint64_t rm_second(int64_t slot) { uint64_t b = 0; for (int i = 0; i < RM_SLOTS; i++) if (rm_slot_b[i] && rm_slot_id[i] > slot - 101 && rm_slot_id[i] <= slot) b += rm_slot_b[i]; return b; }
 static bool rm_other_waits(const std::string & k) { for (auto & kv : rm_act) if (kv.first != k && !kv.second.q.empty()) return true; return false; }
-static bool rm_pass(const std::string & a, const std::string & b, size_t bytes, double t, bool count = true, bool may_borrow = false) {   // bytes: what the packet costs on the line (its UDP payload and 28 of headers); v9.3: count = false: a refusal is not counted as a drop (the queue decides)
+static bool rm_pass(const std::string & a, const std::string & b, size_t bytes, double t, bool count = true, bool may_borrow = false, size_t k_pl = 0, const char * k_from = nullptr) {   // v9.8zd (round 983; RM10): k_pl, k_from: the MTR3D datagram's bytes and its sender's id, for the sums alone   // bytes: what the packet costs on the line (its UDP payload and 28 of headers); v9.3: count = false: a refusal is not counted as a drop (the queue decides)
     const double C = relay_offer_kbit * 125.0;   // bytes a second
     rm_sweep(t);
     const std::string k = rm_pair_key(a, b); auto it = rm_act.find(k);
@@ -3535,6 +3573,7 @@ static bool rm_pass(const std::string & a, const std::string & b, size_t bytes, 
     if (borrow) rm_borrowed += bytes; else p.tokens -= (double) bytes;
     if (RM_BORROW && RM_Q_S > 0) { rm_g_fill(t, C); rm_g = std::max(-C, rm_g - (double) bytes); }   // v9.3d: every packet passed draws on the pacer
     p.bytes += bytes; rm_carried += bytes;
+    if (k_pl && r983k_cnt) r983k_add(p, k_pl, k_from);   // v9.8zd (round 983; RM10, WK-I29): after the answer is decided; nothing below reads it
     const int i = (int) (slot % RM_SLOTS); if (rm_slot_id[i] != slot) { rm_slot_id[i] = slot; rm_slot_b[i] = 0; } rm_slot_b[i] += bytes;
     const uint64_t sec = rm_second(slot); if (sec > rm_peak) rm_peak = sec;
     return true;
@@ -3553,10 +3592,10 @@ static bool rm_wait(RmPair & p, const std::string & pkt, const sockaddr_in & to,
 static bool rm_offer(const std::string & a, const std::string & b, size_t cost, double t, const std::string & pkt, const sockaddr_in & to, bool & send_now) {
     send_now = false;
     if (!meter_room(cost)) return false;   // v9.6h (MT-I2 restated): the month's ceiling, before anything else (the caller counts the drop)
-    if (RM_Q_S <= 0) { send_now = rm_pass(a, b, cost, t); return send_now; }   // MTL_RELAY_QUEUE_MS=0: v9.2
+    if (RM_Q_S <= 0) { send_now = rm_pass(a, b, cost, t, true, false, pkt.size(), a.size() == 16 ? a.data() : nullptr); return send_now; }   // MTL_RELAY_QUEUE_MS=0: v9.2
     auto it = rm_act.find(rm_pair_key(a, b));
     if (it != rm_act.end() && !it->second.q.empty()) return rm_wait(it->second, pkt, to, cost, t);
-    if (rm_pass(a, b, cost, t, false, true)) { send_now = true; return true; }
+    if (rm_pass(a, b, cost, t, false, true, pkt.size(), a.size() == 16 ? a.data() : nullptr)) { send_now = true; return true; }   // (v9.8zd: the sender's id is a)
     it = rm_act.find(rm_pair_key(a, b));
     if (it == rm_act.end()) return false;   // full (RM4: rm_pass counted it in full_drops)
     return rm_wait(it->second, pkt, to, cost, t);
@@ -3576,7 +3615,7 @@ template <class F> static void rm_drain(double t, F send) {
             RmQ & f = p.q.front();
             if (rm_charged_wait(t, f.t_in, rm_stall_sum, f.stall_in) > late_s) { rm_over++; p.drops++; rm_q_late++; p.qb -= f.cost; p.q.pop_front(); continue; }   // (round 440, RM8: the charged wait, not the age; round 532: past Q and one turn)
             if (!meter_room(f.cost)) { p.qb -= f.cost; p.q.pop_front(); continue; }   // v9.6h (MT-I2 restated): a queued packet looked at as it leaves
-            if (!rm_pass(p.a, p.b, f.cost, t, false, true)) break;
+            if (!rm_pass(p.a, p.b, f.cost, t, false, true, f.pkt.size(), f.pkt.size() >= 21 ? f.pkt.data() + 5 : nullptr)) break;   // (v9.8zd, round 983: a queued packet's sender is its own `from` id, MTR3D | from (16))
             send(f); p.qb -= f.cost; p.q.pop_front();
         }
     }
@@ -7073,8 +7112,49 @@ inline bool selftest(std::string & why) {
 }  // namespace units
 static std::map<std::string, units::Tmpl> dir_units;   // v9.5p (14.1): by the model hash (16), from D\units.txt
 static dir::KeyCap dir_kcap;   // v9.7w (directory-spec 3a.5b): the device's count of the runs each key holds in its cores' views (made before dir_blks, so that it outlives the cores)
-struct DirBlk { std::unique_ptr<dir::DirNode> n; std::string blk20, sid; uint16_t label = 0; bool held = false, wanted = false, want_wait = false; std::map<std::string, std::string> fed; };
+static dir::KeyCap r983_kcap;   // v9.8zd (round 983; directory-spec 10.17.5): the looks' own count of a key's runs (made before dir_blks, as dir_kcap): a look's card is never in the device's
+struct DirBlk { std::unique_ptr<dir::DirNode> n; std::string blk20, sid; uint16_t label = 0; bool held = false, wanted = false, want_wait = false; std::map<std::string, std::string> fed;
+                bool lk_cap = false, lk_on = false; };   // v9.8zd (round 983; 10.17.5): lk_cap: a look's own core (made for it, the looks' key cap); lk_on: a look observes through it. Both false without --dir-look
 static std::map<std::string, DirBlk> dir_blks;                 // by model (16) | first (2) | last (2)
+// v9.8zd (round 983; directory-spec 10.17.5; BUILT, NOT RUN but the self check): the look, behind --dir-look (OFF by default). The
+// table is dir-proto.h's (dirlook::Table: the bounds, the clock; the emulator's HF cases run the same); the rest stands before
+// dir_control. A core is the device's (wanted, held) or a look's own (lk_cap), never both: it changes sides only by being made again
+static bool r983_look_on = false; static dirlook::Table r983_tab;
+static void r983_core_look(DirBlk & b);    // an idle core becomes a look's own: made again, its key cap the looks', observing as a want's core
+static void r983_core_claim(DirBlk & b);   // before a core becomes wanted or held: a look's own core is made again as any new core
+// v9.8zd (round 983; directory-spec 3b.13e (B)): the counting of directory work (kind 4) is the core's (dir-proto.h, set_kcount);
+// here a core's sums are folded by neighbour before the core is made again, and the lines are made. Behind --pay-kinds (r983k_cnt)
+static std::map<std::string, dir::DirNode::KSum> r983k_dirsum;   // by the neighbour's directory key: the sums of cores that were made again
+static void r983k_ksum_add(dir::DirNode::KSum & a, const dir::DirNode::KSum & b) {
+    a.ask_in += b.ask_in; a.ans_out += b.ans_out; a.ans_out_n += b.ans_out_n; a.push_out += b.push_out; a.ask_out += b.ask_out; a.ans_in += b.ans_in; a.ans_in_n += b.ans_in_n; a.push_in += b.push_in; if (b.t > a.t) a.t = b.t;
+}
+static void r983k_dir_fold_in(std::map<std::string, dir::DirNode::KSum> & tab, const std::map<std::string, dir::DirNode::KSum> & from, size_t cap) {   // (pure) at `cap` keys the one heard longest ago leaves
+    for (auto & kv : from) { auto it = tab.find(kv.first);
+        if (it == tab.end()) { if (tab.size() >= cap && !tab.empty()) { auto old = tab.begin(); for (auto j = tab.begin(); j != tab.end(); ++j) if (j->second.t < old->second.t) old = j; tab.erase(old); } it = tab.emplace(kv.first, dir::DirNode::KSum()).first; }
+        r983k_ksum_add(it->second, kv.second); }
+}
+static void r983k_dir_fold(DirBlk & b) { if (b.n && b.n->kcount()) r983k_dir_fold_in(r983k_dirsum, b.n->ksums(), 1024); }
+static std::string r983k_dir_words(const dir::DirNode::KSum & s) {   // (pure)
+    return " asked-in=" + std::to_string((unsigned long long) s.ask_in) + " ans-out=" + std::to_string((unsigned long long) s.ans_out) + " ans-out-n=" + std::to_string((unsigned long long) s.ans_out_n) + " pushed-out=" + std::to_string((unsigned long long) s.push_out)
+        + " asked-out=" + std::to_string((unsigned long long) s.ask_out) + " ans-in=" + std::to_string((unsigned long long) s.ans_in) + " ans-in-n=" + std::to_string((unsigned long long) s.ans_in_n) + " pushed-in=" + std::to_string((unsigned long long) s.push_in);
+}
+// `dir pay kinds relay` and `dir pay kinds directory` (the program's token; 3b.13e): sums alone, no address (WK-I31), nothing signed (WK-I32)
+static std::string r983k_line(const std::string & what) {
+    if (!r983k_cnt) return "err pay kinds: not on\n";
+    std::string o; int n = 0;
+    if (what == "relay") {
+        for (auto & rl : relays) { uint64_t out = 0, out_n = 0; for (auto & kv : vaddrs) if (ep_eq(kv.second.relay, rl.a)) { out += kv.second.k_out; out_n += kv.second.k_out_n; }
+            if (!(rl.k_in_n | out_n)) continue; if (n++ >= 16) break; o += r983k_row_ep(rl.pk, rl.k_in, rl.k_in_n, out, out_n); }
+        std::map<std::string, R983KPair> all = r983k_pairs; for (auto & kv : rm_act) r983k_fold_in(all, kv.first, kv.second, (size_t) 1 << 20);
+        n = 0; for (auto & kv : all) { if (n++ >= 16) break; o += r983k_row_pair(kv.first, kv.second); }
+        return o + "ok\n";
+    }
+    std::map<std::string, dir::DirNode::KSum> all = r983k_dirsum; for (auto & kv : dir_blks) if (kv.second.n && kv.second.n->kcount()) r983k_dir_fold_in(all, kv.second.n->ksums(), (size_t) 1 << 20);
+    dir::DirNode::KSum tot; for (auto & kv : all) r983k_ksum_add(tot, kv.second);
+    o = "KDIRSUM neighbours=" + std::to_string(all.size()) + r983k_dir_words(tot) + "\n";
+    for (auto & kv : all) { if (n++ >= 32) break; o += "KDIR key=" + hex_of((const uint8_t *) kv.first.data(), std::min<size_t>(4, kv.first.size())) + r983k_dir_words(kv.second) + "\n"; }
+    return o + "ok\n";
+}
 static std::map<std::string, std::string> dir_sid_blk;          // a frame's swarm id (8) -> its block
 static std::map<uint16_t, std::string> dir_label_blk; static uint16_t dir_label_next = 1;
 static std::map<std::string, std::pair<std::string, double>> dir_q_wait;   // an address with a Q of ours outstanding -> (its block, until)
@@ -7082,9 +7162,13 @@ struct DirDg { std::string bytes; double t = 0; };
 static std::map<std::string, std::vector<DirDg>> dir_dg_pend;   // a key with no session yet -> its datagrams (8, 20 s)
 static std::map<std::string, double> dir_dg_dialed;             // a key -> when its short contact may be dialled again (v9.5z: 15-25 s after, drawn)
 static double dir_redial_gap() { return 20.0 * (0.75 + 0.5 * (double) rng() / 4294967296.0); }   // v9.5z (link-path-spec 19b, LP-X3): 15-25 s, drawn at each dial (20 s was in step at two devices that started together)
-struct DirMeetReq { std::string blk20, req; double t = 0; bool rg = false; };   // v9.5n: rg, a region step's point (5.1b)
+struct DirMeetReq { std::string blk20, req; double t = 0; bool rg = false; bool lk = false; /* v9.8zd (round 983): a look's own core's request */ };   // v9.5n: rg, a region step's point (5.1b)
 static std::deque<DirMeetReq> dir_meet_q;                       // the DHT requests waiting: one new lookup a second, 8 in flight
 static std::map<int, DirMeetReq> dir_meet_run;                  // a lookup's id -> its request
+static void r983_meet_put(const DirMeetReq & q) {   // v9.8zd (round 983; 10.17.5, DIR-I153): with --dir-look a request of any other core goes before the looks' that wait; without it, first in first out as before
+    if (!r983_look_on || q.lk) { dir_meet_q.push_back(q); return; }
+    auto it = dir_meet_q.begin(); while (it != dir_meet_q.end() && !it->lk) ++it; dir_meet_q.insert(it, q);
+}
 static uint64_t dir_n_dg_in = 0, dir_n_dg_out = 0, dir_n_dg_q = 0, dir_n_dg_unknown = 0, dir_n_raw_in = 0, dir_n_raw_out = 0, dir_n_q_drop = 0, dir_n_meets = 0, dir_n_meet_drop = 0, dir_n_dens_off = 0, dir_n_nest = 0;
 static double dir_t_meet = 0, dir_t_q_sec = 0, dir_t_nest = 0; static int dir_q_sec_n = 0, dir_nest_runs = 0;
 static double dir_unix0() { return (double) dir_unix_us() / 1e6 - now(); }   // unix seconds at the DirNodes' t = 0 (their time is now()'s)
@@ -7582,8 +7666,8 @@ static bool dir_send_b(const std::string & ip, uint16_t port, const std::string 
 static void dir_heads_rekey() {   // the head-only cores made again under the head's key now (the day key once its card exists), their wants given again
     const std::string hk = dir_head_key();
     for (auto & kv : dir_blks) { DirBlk & b = kv.second; if (b.held || !b.n) continue;
-        if (b.n->conf().key != hk) { dir_node_make(b, hk); if (b.wanted) { b.n->want(now(), b.label, 3); b.want_wait = false; } dir_core_drain(b); }
-        else if (b.wanted && b.want_wait) { b.n->want(now(), b.label, 3); b.want_wait = false; dir_core_drain(b); } }
+        if (b.n->conf().key != hk) { dir_node_make(b, hk); if (b.wanted || b.lk_on) {   /* v9.8zd (round 983): a look's own core observes again as a want's */ b.n->want(now(), b.label, 3); b.want_wait = false; } dir_core_drain(b); }
+        else if ((b.wanted || b.lk_on) && b.want_wait) { b.n->want(now(), b.label, 3); b.want_wait = false; dir_core_drain(b); } }
 }
 static void dir_proof2_read() {   // <device key file>.proof2: "NONCEHEX D 2"; its proof through the proven set
     if (dc_kind_min < 2 || !dir_key_ok || dir_dev_key_file.empty()) { dir_dev_proof = -1; return; }
@@ -7616,7 +7700,7 @@ static void dir_day_tick(double t) {   // every second: the day key, its card's 
         const bool first = dir_day_card.empty(); const std::string w = dir_day_card_build();
         if (!w.empty()) { dir_day_card = w; dir_day_t_card = t; dir_write(dir_d + "/day.card", w, false); if (first) dir_heads_rekey(); }
     }
-    if (t - dir_t_start > 30) for (auto & kv : dir_blks) { DirBlk & b = kv.second; if (b.wanted && b.want_wait) { b.n->want(now(), b.label, 3); b.want_wait = false; dir_core_drain(b); } }   // no day card in 30 s: observed under the device key (named)
+    if (t - dir_t_start > 30) for (auto & kv : dir_blks) { DirBlk & b = kv.second; if ((b.wanted || b.lk_on) && b.want_wait) { b.n->want(now(), b.label, 3); b.want_wait = false; dir_core_drain(b); } }   // no day card in 30 s: observed under the device key (named)
     if (dir_dev_proof == 0 && dir_mk.state.load() == 0 && dir_day_proof_ok && dir_key_ok) { if (dir_mk_start(dir_key.pk, dc_dmin_member, 2, std::max(1, dir_cores() / 2), 2)) { dir_dev_proof = 2; tlog("DIR: the device's kind-2 proof is being made in the background (d %d, %d threads at the lowest priority; it gates serving, never asking)\n", dc_dmin_member, std::max(1, dir_cores() / 2)); fflush(stdout); } }
     if (dir_dev_proof == 3) dir_proof2_read();
 }
@@ -9455,7 +9539,7 @@ static bool r977d_selftest(std::string & why) {   // pure: no socket, no file, n
     if (!view::rb4_selftest(w)) { static std::string keep; keep = "RB (5c.19 B4): " + w; why = keep; return false; }
     return true;
 }
-static void dir_node_make(DirBlk & b, const std::string & key) {   // v9.5g: a block's core under a key (made again when the block becomes held, or at a new day)
+static void dir_node_make(DirBlk & b, const std::string & key) {   if (r983k_cnt) r983k_dir_fold(b);   /* v9.8zd (round 983; 3b.13e (B)): the old core's sums by neighbour, before it goes */   // v9.5g: a block's core under a key (made again when the block becomes held, or at a new day)
     const std::string & blk20 = b.blk20;
     dir::NodeConf c; c.key = key; c.block = b.label; c.member = false;
     if (r977d_any()) { r977d_conf(c.vw, r977d_rb); static bool said = false; if (!said) { said = true; printf("DIR: a head's sources recovered by directory-spec 5c.19's parts%s%s%s%s (--dir-recover; off by default)\n", r977d_rb[0] ? " 1" : "", r977d_rb[1] ? " 2" : "", r977d_rb[2] ? " 3" : "", r977d_rb[3] ? " 4" : ""); } }   // round 977, lane D
@@ -9467,13 +9551,13 @@ static void dir_node_make(DirBlk & b, const std::string & key) {   // v9.5g: a b
     if (dir_quiet) { swarm::quiet_conf(c.sw); view::quiet_conf(c.vw); c.no_announce = true;   /* v9.8y (round 974; DQ-I3): not through its dial-back's verdict either */ }   // v9.8w (round 969; directory-spec 13.8, DQ-I1 to DQ-I3): a view of 2, its own periods ten times longer, no observer served
     c.reachable = rs_state == RS_PROVED && !dir_quiet; c.region = dir_region(); c.net = mapped_ok ? dc_net_of(mapped_a) : std::string("?");
     uint8_t sd[32]; os_random(sd, 32); c.seed.assign((const char *) sd, 32); crypto_wipe(sd, 32); c.unix0 = dir_unix0();
-    b.n.reset(new dir::DirNode(c)); const uint16_t lab = b.label;
+    b.n.reset(new dir::DirNode(c)); const uint16_t lab = b.label; b.n->set_kcount(r983k_cnt);   /* v9.8zd (round 983; 3b.13e (B)): false without --pay-kinds */
     b.n->blk_of = [](uint16_t l) { auto x = dir_label_blk.find(l); return x == dir_label_blk.end() ? std::string(20, '\0') : x->second; };
     b.n->card_check = [lab](const std::string & w, double, dir::Card & out) { return dir_card_fill(w, out, lab); };
     b.n->card_bytes = [](const dir::Card & x) { return x.wire; };
     b.n->run_of = [](const dir::Card & x) { mtcard::Card c; if (!x.wire.empty() && mtcard::parse(x.wire, c).empty() && mtcard::fld(c, mtcard::F_BLOCK).size() >= 20) return mtcard::fld(c, mtcard::F_BLOCK).substr(0, 20);
         return "b" + std::to_string(x.block) + "+" + std::to_string(x.span); };   // v9.7w (3a.5b): a card's run by its field 6 (a run seen by several unit cores is one entry)
-    b.n->set_key_cap(&dir_kcap, (int) lab);   // v9.7w (3a.5b): counted under its label
+    b.n->set_key_cap(b.lk_cap ? &r983_kcap : &dir_kcap, (int) lab);   /* v9.8zd (round 983; 10.17.5): a look's own core counts in the looks' */   // v9.7w (3a.5b): counted under its label
     b.n->addr_info = [](const std::string & a, std::string & ip, std::string & net) { sockaddr_in x{}; if (!parse_numeric(a, x)) return false; if (r977v_meet6_on && r977v_addr_info6(x, ip, net)) return true;   /* round 977 (5.1e): an IPv6 address counts by its /64 */ char s[32]; inet_ntop(AF_INET, (const void *) &x.sin_addr, s, sizeof s); ip = s; net = dc_net_of(x); return true; };
     // v9.5c (directory-spec 5a): the membership's hooks: the device key's signatures, keys as they are, the link's networks, paths and round trips
     b.n->sign = [](const std::string & m) { return dir_sign(m); }; b.n->verify = [](const std::string & k, const std::string & m, const std::string & s) { return dir_verify(k, m, s); };
@@ -9679,7 +9763,7 @@ static void dir_core_drain(DirBlk & b) {
     for (auto & m : b.n->outbox()) {
         if (m.raw) { dir_raw_send(b, m.to_key, m.bytes); continue; }
         if (m.to_key == dir::DHT_KEY) { r977v_meet6_req(b.blk20, m.bytes, false); if (!m.bytes.empty() && m.bytes[0] == 'A') continue;   /* round 977 (5.1e): 'G' also on the IPv6 DHT; 'A' there alone (a core sends none without --dir-meet6) */
-            if (dir_meet_q.size() < 256) { DirMeetReq q; q.blk20 = b.blk20; q.req = m.bytes; q.t = now(); dir_meet_q.push_back(q); } else dir_n_meet_drop++; continue; }
+            if (dir_meet_q.size() < 256) { DirMeetReq q; q.blk20 = b.blk20; q.req = m.bytes; q.t = now(); q.lk = b.lk_cap; r983_meet_put(q);   /* v9.8zd (round 983) */ } else dir_n_meet_drop++; continue; }
         dir_dg_send(b, m.to_key, m.bytes);
     }
     for (auto & e : b.n->events()) {
@@ -9714,7 +9798,7 @@ static void dir_core_own(const std::string & pub, std::vector<std::string> & cor
     for (auto & k : cores) if (std::find(want.begin(), want.end(), k) == want.end()) dir_core_gone(k);   // the units it holds no more (units-spec 5)
     cores = want; said.clear();
     for (auto & k : want) {
-        DirBlk & b = dir_blk_get(k); b.held = true;
+        DirBlk & b = dir_blk_get(k); r983_core_claim(b);   /* v9.8zd (round 983; DIR-I154) */ b.held = true;
         if (b.n->conf().key != dir_dev_key()) { dir_node_make(b, dir_dev_key()); if (b.wanted) { b.n->want(now(), b.label, 3); b.want_wait = false; } tlog("DIR: a block held: its core made again under the device key (3a.1)\n"); fflush(stdout); }   // v9.5g
         b.n->set_member(true); dir_core_contacts(b);   // (v9.5y, 10.8 (2): the cache's contacts of its block before its own card: its lone start JOINs them at once)
         dir::Card me; if (dir_card_fill(pub, me, b.label) <= 0) { tlog("DIR: our own published card does not check in the core (its proof's turn?): not handed over this time\n"); fflush(stdout); continue; }
@@ -9723,11 +9807,11 @@ static void dir_core_own(const std::string & pub, std::vector<std::string> & cor
 }
 static void dir_core_gone(const std::string & blk20) { auto it = dir_blks.find(blk20); if (it == dir_blks.end()) return;
     if (it->second.held) { it->second.n->leave(now()); dir_core_drain(it->second); }   // v9.5s (directory-spec 5a.5): its goodbye, 03.6's LEAVE, before it stops holding (to its active view, its observers, its measurers over sessions up)
-    it->second.held = false; it->second.n->set_member(false); it->second.n->drop_own();
+    it->second.held = false; it->second.n->set_member(false); it->second.n->drop_own(); if (!it->second.wanted && r983_tab.holds(blk20)) r983_core_look(it->second);   /* v9.8zd (round 983; DIR-I154): a look holds it: made again as the look's own */
     if (dir_dev_key() != dir_head_key()) { tlog("DIR: a block no longer held: its core made again under the head's key (3a.1)\n"); fflush(stdout); dir_heads_rekey(); } }   // round 523 (directory-spec 5c.9, G.27 (ae)): at once, not at the day's re-make
 static void dir_core_want(const std::string & k20, bool on) {   // `dir want` / `dir drop` (10.3)
-    if (!on) { auto it = dir_blks.find(k20); if (it != dir_blks.end()) { it->second.wanted = false; it->second.n->unwant(now()); dir_core_drain(it->second); } return; }   // v9.5e: UNOBSERVE to its sources
-    DirBlk & b = dir_blk_get(k20); if (b.wanted) return; b.wanted = true;
+    if (!on) { auto it = dir_blks.find(k20); if (it != dir_blks.end()) { it->second.wanted = false; it->second.n->unwant(now()); dir_core_drain(it->second); if (!it->second.held && r983_tab.holds(k20)) r983_core_look(it->second);   /* v9.8zd (round 983; DIR-I154) */ } return; }   // v9.5e: UNOBSERVE to its sources
+    DirBlk & b = dir_blk_get(k20); r983_core_claim(b);   /* v9.8zd (round 983; DIR-I154) */ if (b.wanted) return; b.wanted = true;
     if (!b.held && dir_day_ok && dir_day_card.empty() && (dir_t_start < 0 || now() - dir_t_start < 30)) { b.want_wait = true; return; }   // v9.5g (3a.1): it observes under the day key once its card exists (30 s at most)
     b.n->want(now(), b.label, 3); dir_core_drain(b);
 }
@@ -10900,6 +10984,7 @@ static void r980k_tick(double t) {   // from pay_tick: the downloader's side wor
 static bool r980_control(const std::vector<std::string> & w, std::string & out) {
     if (w.size() < 3) return false;
     if (w[2] == "denied" && w.size() == 3) { out = r980_denied_line_of(r980_a10, r980_head_on, r980_head, r980_pg_have, r980_pg_bad, r980_pg_state); return true; }
+    if (w[2] == "kinds" && w.size() == 4 && (w[3] == "relay" || w[3] == "directory")) { out = r983k_line(w[3]); return true; }   // v9.8zd (round 983; 3b.13e): sums alone
     if (w[2] == "kinds" && w.size() == 3) { out = r980k_kinds_line_of(r980k_on, r980k_n_signed, r980k_n_sent, r980k_n_answered, r980k_n_refused, r980k_n_retired, r980k_ch.size(), r980k_n_in, r980k_n_kept, r980k_n_dropped, r980k_rc.size()); return true; }
     if (w[2] == "seeded") { out = r980k_seeded(w, now()); return true; }
     return false;
@@ -10909,6 +10994,8 @@ static void r980_start() {
     if (r980_a10 && !pay_on) { tlog("PAY: --pay-answers10 needs --pay-signers FILE that checks: off, the node goes on (directory-spec 3b.13c, WK-I2)\n"); fflush(stdout); r980_a10 = false; }
     if (r980_a10) { r977p_a9 = true; tlog("PAY: --pay-answers10: the ledger's answers are checked by the check of its round L10, and --pay-answers9 is on with it%s (directory-spec 3b.13c)\n", wk_dir.empty() ? "; without --pay-work no page of a denied list is read" : ""); fflush(stdout); }
     if (r980k_on && (!pay_on || dir_d.empty() || !dir_key_ok)) { tlog("PAY: --pay-kinds needs --pay-signers FILE that checks, --dir and a device key: off, the node goes on (directory-spec 3b.13c, WK-I2)\n"); fflush(stdout); r980k_on = false; }
+    r983k_cnt = r980k_on;   // v9.8zd (round 983; 3b.13e): the two sums stand behind the same option, once its needs are met
+    if (r983k_cnt) { tlog("PAY: --pay-kinds: relayed bytes are summed by relay and by pair and direction, directory answers by neighbour; no count of these two kinds is signed (directory-spec 3b.13e)\n"); fflush(stdout); }
     if (r980k_on) { tlog("PAY: --pay-kinds: a count of seeding is signed for each piece the program says passed, and kept from a downloader's session by card%s (directory-spec 3b.13c)\n", wk_dir.empty() ? "; without --pay-work this computer keeps none" : ""); fflush(stdout); }
 }
 
@@ -12231,7 +12318,7 @@ static std::vector<GbCand> gb_cands() {   // the member cards this node holds, t
         const uint64_t sq = mtcard::get(mtcard::fld(c, mtcard::F_SEQ), 0, 8); auto it = by.find(k); if (it != by.end() && it->second.seq >= sq) return;
         GbCand x; x.key = k; x.card = w; x.link = l; x.nets = gb_nets(c); x.relay = mtcard::has(c, mtcard::F_RELAY); x.hint = hint; x.seq = sq; by[k] = x; };
     for (auto & kv : dir_view) add(kv.second.bytes, false);
-    for (auto & kv : dir_blks) if (kv.second.n) for (auto & cv : kv.second.n->view()) add(cv.second.wire, false);
+    for (auto & kv : dir_blks) if (kv.second.n && !kv.second.lk_cap /* v9.8zd (round 983) */) for (auto & cv : kv.second.n->view()) add(cv.second.wire, false);
     for (auto & h : dir_hints) add(dc_read(dir_d + "/hints/" + h.key + ".card", 1300), true);
     std::vector<GbCand> v; for (auto & kv : by) v.push_back(kv.second); return v;
 }
@@ -13268,7 +13355,7 @@ static void dir_rg_tick(double t) {
         b.tick(t);
         for (auto & o : b.outbox()) {
             if (o.dht) { if (r977v_meet6_on) { b.set_only6(r977v_only6); r977v_meet6_req(k, o.bytes, true); }   /* round 977 (5.1e; B.44 (b)): the region's point on the IPv6 DHT as well */
-                if (dir_meet_q.size() < 256) { DirMeetReq q; q.blk20 = k; q.req = o.bytes; q.t = now(); q.rg = true; dir_meet_q.push_back(q); } else dir_n_meet_drop++; continue; }
+                if (dir_meet_q.size() < 256) { DirMeetReq q; q.blk20 = k; q.req = o.bytes; q.t = now(); q.rg = true; r983_meet_put(q);   /* v9.8zd (round 983) */ } else dir_n_meet_drop++; continue; }
             sockaddr_in a{}; if (!parse_numeric(o.to, a)) continue;
             usendto(U, o.bytes.data(), (int) o.bytes.size(), 0, (const sockaddr *) &a, sizeof a); note_sent(a); dir_n_raw_out++; dir_rg_qs++;   // 5.1's Q, from the first socket
         }
@@ -13328,7 +13415,7 @@ static const std::pair<std::vector<disk::Part>, bool> & dir_disk_of(const std::s
 static void dir_models_write() {
     std::string s; const double u0 = dir_unix0();
     std::map<std::string, std::set<std::string>> idx;   // v9.5p (15.4): a part (20) -> the keys of the cores' stores that name it on disk
-    for (auto & kv : dir_blks) if (kv.second.n) for (auto & cv : kv.second.n->view()) for (auto & q : dir_disk_of(cv.first, cv.second).first) idx[q.id24.substr(0, 20)].insert(cv.first);
+    for (auto & kv : dir_blks) if (kv.second.n && !kv.second.lk_cap /* v9.8zd (round 983; DIR-I152) */) for (auto & cv : kv.second.n->view()) for (auto & q : dir_disk_of(cv.first, cv.second).first) idx[q.id24.substr(0, 20)].insert(cv.first);
     for (auto & kv : dir_models) { std::string j = kv.second.m.json(hex_of((const uint8_t *) kv.first.data(), 16), u0), od;
         { std::string st; for (auto & x : kv.second.m.blocks) { auto ot = kv.second.own.find(std::make_pair(x.first, x.last)); if (!st.empty()) st += ", "; st += std::string("\"") + avail::name(ot != kv.second.own.end() ? ot->second.state : (int) avail::UNKNOWN) + "\""; }
           if (!j.empty() && j.back() == '}') { j.pop_back(); j += ", \"states\": [" + st + "]}"; } }   // round 438 (12.4; G.24 (a)): after "blocks", one a block in its order
@@ -13558,7 +13645,7 @@ static std::string dir_load_ask(const std::vector<std::string> & w) {   // `dir 
     const std::string p20 = m + mtcard::f_u((uint64_t) a, 2) + mtcard::f_u((uint64_t) z, 2); const double t = now();
     auto la = dir_disk_asked_at.find(p20); if (la != dir_disk_asked_at.end() && t - la->second < disk::RATE_S) { dir_disk_busy++; return "busy: the holders of that part were asked in the last minute\n"; }
     struct Src { DirBlk * b = nullptr; std::string id24; }; std::map<std::string, Src> src; std::vector<disk::Cand> cs;
-    for (auto & kv : dir_blks) { DirBlk & b = kv.second; if (!b.n) continue;
+    for (auto & kv : dir_blks) { DirBlk & b = kv.second; if (!b.n || b.lk_cap /* v9.8zd (round 983) */) continue;
         for (auto & cv : b.n->view()) { const dir::Card & c = cv.second; if (c.local || c.gone || src.count(cv.first) || cv.first == dir_dev_key() || (!dir_day_key().empty() && cv.first == dir_day_key())) continue;
             const auto & dk = dir_disk_of(cv.first, c); if (!dk.second) continue;   // (its room, field 9)
             for (auto & q : dk.first) if (q.id24.compare(0, 20, p20) == 0) { disk::Cand x; x.key = cv.first; Session * s = dir_sess_of(cv.first); x.net = s ? dir_route_net(s->addr) : c.net;
@@ -13646,7 +13733,9 @@ static std::string r982_holder_row(const mtcard::Card & c, const std::string & m
         + " disk=" + (dk.empty() ? std::string("-") : dk) + " door=" + std::to_string((unsigned) door) + " card=" + (file.empty() ? std::string("-") : file) + "\n";
 }
 // DIR-I149: it reads the view and the names of the files written; it makes no want, no core, no search, no dial and no file
+static std::string r983_holders4(const std::vector<std::string> & w);   // v9.8zd (round 983; 10.17.5), below
 static std::string r982_holders(const std::vector<std::string> & w) {
+    if (w.size() == 5) return r983_holders4(w);   // v9.8zd (round 983): `dir holders MODELHEX FIRST LAST`; "the look is not on" without --dir-look (DIR-I155)
     if (w.size() != 3) return "bad: dir holders MODELHEX\n";
     std::string m(16, '\0'); if (!mtid::unhex(w[2], (uint8_t *) &m[0], 16)) return "bad: the model hash is 32 lower-case hex characters\n";
     std::string o; int n = 0; const uint64_t un = dir_unix_s();
@@ -13655,6 +13744,140 @@ static std::string r982_holders(const std::vector<std::string> & w) {
         std::string file; if (!dir_cards_d.empty()) { const auto wr = dir_wrote_card.find(v.name); if (wr != dir_wrote_card.end() && wr->second == v.bytes) file = v.name + ".card"; }
         const std::string row = r982_holder_row(v.c, m, file); if (!row.empty()) { o += row; n++; } }
     return o + "ok " + std::to_string(n) + "\n";
+}
+// ======== v9.8zd (round 983; directory-spec 10.17.5; BUILT, NOT RUN but the self check): THE LOOK, behind --dir-look (OFF by
+// default). `dir holders MODELHEX FIRST LAST`: the holders of a block nothing here wants. A look is not a want: its bounds are its
+// own (dirlook::Table: 2 looks, 4 cores, 600 s after its last asking), its cards stay in a set of its own (never dir_take: never
+// the head's view, a file of --dir-cards, a route or a dial: DIR-I151), its own cores are made again when a want or a held block
+// takes them (DIR-I154), and it counts in no model's state (DIR-I152). Its files: D/holders/KEYHEX-FIRST-LAST-MODELHEX.card
+struct R983Card { std::string bytes, name; mtcard::Card c; uint16_t door = 0; };
+struct R983Look { std::map<std::string, R983Card> set; bool none = false; };   // the set by key (32) | the card's block (20)
+static std::map<std::string, R983Look> r983_looks;       // by the look's block, beside r983_tab
+static std::map<std::string, std::string> r983_wrote;    // D/holders: a name -> the bytes written
+static uint64_t r983_n_started = 0, r983_n_ended = 0;
+static void r983_core_look(DirBlk & b) {
+    if (b.wanted || b.held) return;   // the device's core: the look reads its store and marks nothing on it
+    if (b.lk_cap && b.lk_on) return;  // a look's own already, observing: its store is kept
+    b.lk_cap = true; b.lk_on = true; dir_node_make(b, dir_head_key());   // made again: an empty store, the looks' key cap (dir_node_make reads lk_cap)
+    if (dir_day_ok && dir_day_card.empty() && (dir_t_start < 0 || now() - dir_t_start < 30)) { b.want_wait = true; return; }   // (3a.1: under the day key once its card exists, as a want's core)
+    b.want_wait = false; b.n->want(now(), b.label, 3); dir_core_drain(b);
+}
+static void r983_core_claim(DirBlk & b) {
+    if (!b.lk_cap) return; const bool on = b.lk_on && !b.want_wait; b.lk_cap = b.lk_on = false; b.want_wait = false;
+    if (on && b.n) { b.n->unwant(now()); dir_core_drain(b); }   // its UNOBSERVE, then a new core: the device's key cap, no state of the look
+    dir_node_make(b, dir_head_key());
+}
+static void r983_core_free(const std::string & core) {   // a look's end: its own core let go as `dir drop` lets one go
+    auto it = dir_blks.find(core); if (it == dir_blks.end()) return; DirBlk & b = it->second; if (!b.lk_on) return;
+    const bool on = !b.want_wait; b.lk_on = false; b.want_wait = false; if (on && b.n) { b.n->unwant(now()); dir_core_drain(b); }
+}
+static std::string r983_fname(const mtcard::Card & c) { const std::string & b = mtcard::fld(c, mtcard::F_BLOCK); return dir_fname(c) + "-" + hex_of((const uint8_t *) b.data(), std::min<size_t>(16, b.size())); }   // (pure) always with the model (DIR-I156)
+static bool r983_names_block(const mtcard::Card & c, const std::string & k20) {   // (pure) the card's field 6 is that block, or an entry of its field 20 is
+    const std::string & b = mtcard::fld(c, mtcard::F_BLOCK); if (k20.size() != 20) return false; if (b.size() >= 20 && b.compare(0, 20, k20) == 0) return true;
+    if (mtcard::has(c, mtcard::F_DISK)) for (auto & q : disk::read_field(mtcard::fld(c, mtcard::F_DISK))) if (q.id24.size() == 24 && q.id24.compare(0, 20, k20) == 0) return true;
+    return false;
+}
+static void r983_look_end(const std::string & blk, const char * why) {
+    std::vector<std::string> freed; if (!r983_tab.end(blk, freed)) return; for (auto & c : freed) r983_core_free(c); r983_looks.erase(blk); r983_n_ended++;
+    tlog("DIR: the look at %s.. %u-%u ended (%s)\n", hex_of((const uint8_t *) blk.data(), 4).c_str(), (unsigned) mtcard::get(blk, 16, 2), (unsigned) mtcard::get(blk, 18, 2), why); fflush(stdout);
+}
+static void r983_set_sync(R983Look & L, const dirlook::Look & lk) {   // the look's set from its cores' stores, each card checked again by the five steps; never dir_take
+    std::map<std::string, R983Card> nw; const uint64_t un = dir_unix_s(); const std::string dev = dir_dev_key(), day = dir_day_ok ? dir_day_key() : std::string();
+    for (auto & core : lk.cores) { auto bt = dir_blks.find(core); if (bt == dir_blks.end() || !bt->second.n) continue; const DirBlk & b = bt->second;
+        for (auto & cv : b.n->view()) { if ((int) nw.size() >= dirlook::SET_MAX) break; const dir::Card & dc = cv.second;
+            if (dc.wire.empty() || dc.gone || dc.local || dc.block != b.label || cv.first == dev || (!day.empty() && cv.first == day)) continue;
+            mtcard::Card c; if (!mtcard::parse(dc.wire, c).empty() || !mtcard::has(c, mtcard::F_BLOCK) || mtcard::fld(c, mtcard::F_BLOCK).size() < 20 || mtcard::fld(c, mtcard::F_KEY).size() != 32) continue;
+            const uint64_t is = mtcard::get(mtcard::fld(c, mtcard::F_TIME), 0, 8), tl = mtcard::get(mtcard::fld(c, mtcard::F_TIME), 8, 4); if (un >= is + tl) continue;
+            const std::string k = mtcard::fld(c, mtcard::F_KEY) + mtcard::fld(c, mtcard::F_BLOCK).substr(0, 20); auto old = L.set.find(k);
+            if (old != L.set.end() && old->second.bytes == dc.wire) { nw[k] = old->second; continue; }   // (checked when it came: not twice)
+            mtcard::Card c2; if (!dc_check(dc.wire, c2, un).empty()) continue;   // (a proof that waits its turn too: the next turn)
+            R983Card e; e.bytes = dc.wire; e.c = c2; e.name = r983_fname(c2); e.door = mtcard::store_door(c2); nw[k] = e; } }
+    L.set.swap(nw);
+}
+static void r983_files() {   // D/holders: a set's card with a store door, 16 a look; what left: .card.gone by a rename (DIR-I156)
+    std::set<std::string> names; bool fail = false; static bool made = false, said = false;
+    for (auto & lk : r983_looks) { int n = 0; for (auto & kv : lk.second.set) { const R983Card & e = kv.second; if (!e.door) continue; if (n++ >= dirlook::FILES_MAX) break; names.insert(e.name);
+        auto w = r983_wrote.find(e.name); if (w != r983_wrote.end() && w->second == e.bytes) continue;
+        if (!made) { dir_mkdir(dir_d + "/holders"); made = true; }
+        if (dir_write(dir_d + "/holders/" + e.name + ".card", e.bytes, false)) r983_wrote[e.name] = e.bytes; else fail = true; } }
+    for (auto it = r983_wrote.begin(); it != r983_wrote.end();) { if (names.count(it->first)) { ++it; continue; }
+        const std::string base = dir_d + "/holders/" + it->first; if (dir_replace(base + ".card", base + ".card.gone")) it = r983_wrote.erase(it); else { fail = true; ++it; } }
+    if (fail && !said) { said = true; tlog("DIR: a file of %s/holders cannot be written or renamed: its row says card=- (directory-spec 10.17.5)\n", dir_d.c_str()); fflush(stdout); }
+}
+static void r983_tick(double t) {   // in dir_tick: the counting's switch on every core (3b.13e (B)), then the looks
+    { static double t_k = 0; if (t >= t_k) { t_k = t + 1.0; for (auto & kv : dir_blks) if (kv.second.n && kv.second.n->kcount() != r983k_cnt) kv.second.n->set_kcount(r983k_cnt); } }
+    if (!r983_look_on || (r983_tab.looks.empty() && r983_wrote.empty())) return;
+    static double t_next = 0, t_sec = 0; if (t < t_next) return; t_next = t + 0.5;
+    for (auto & blk : r983_tab.due(t)) r983_look_end(blk, "600 s after it was last asked");
+    for (auto & kv : r983_tab.looks) r983_set_sync(r983_looks[kv.first], kv.second);
+    if (t >= t_sec) { t_sec = t + 1.0; static const avail::Conf ac;   // 12.10's rule, once a second as a wanted core's: a fresh search when none is reached, and its word
+        for (auto & kv : r983_tab.looks) { bool none = true;
+            for (auto & core : kv.second.cores) { auto bt = dir_blks.find(core); if (bt == dir_blks.end() || !bt->second.n || !bt->second.lk_on || bt->second.want_wait) { none = false; continue; }
+                const avail::Block ab = bt->second.n->avail_block(t, ac); dir_core_drain(bt->second); if (!ab.searched_none) none = false; }
+            r983_looks[kv.first].none = none; } }
+    r983_files();
+}
+static std::string r983_holders4(const std::vector<std::string> & w) {   // `dir holders MODELHEX FIRST LAST` (w: five words)
+    if (!r983_look_on) return "bad: the look is not on (--dir-look)\n";
+    if (w.size() != 5) return "bad: dir holders MODELHEX FIRST LAST\n";
+    std::string m(16, '\0'); if (!mtid::unhex(w[2], (uint8_t *) &m[0], 16)) return "bad: the model hash is 32 lower-case hex characters\n";
+    const long a = atol(w[3].c_str()), z = atol(w[4].c_str());
+    if (a < 0 || z < a || z > 65535 || std::to_string(a) != w[3] || std::to_string(z) != w[4]) return "bad: FIRST LAST, 0 <= FIRST <= LAST <= 65535\n";
+    const std::string k = m + mtcard::f_u((uint64_t) a, 2) + mtcard::f_u((uint64_t) z, 2); std::string o; int n = 0; const uint64_t un = dir_unix_s();
+    if (dir_wanted.count(k)) {   // wanted here: no look; the view's cards that name that block (10.17.1's rows)
+        for (auto & kv : dir_view) { if (n >= 64) break; const DirView & v = kv.second; if (!r983_names_block(v.c, k)) continue;
+            const uint64_t is = mtcard::get(mtcard::fld(v.c, mtcard::F_TIME), 0, 8), tl = mtcard::get(mtcard::fld(v.c, mtcard::F_TIME), 8, 4); if (un >= is + tl) continue;
+            std::string file; if (!dir_cards_d.empty()) { const auto wr = dir_wrote_card.find(v.name); if (wr != dir_wrote_card.end() && wr->second == v.bytes) file = v.name + ".card"; }
+            const std::string row = r982_holder_row(v.c, m, file); if (!row.empty()) { o += row; n++; } }
+        return o + "ok " + std::to_string(n) + " wanted\n";
+    }
+    std::vector<std::string> cs, fresh; if (!r983_tab.looking(k)) { std::string why; cs = units::cores_of(dir_units, k, false, why); if (cs.empty()) return "bad: " + why + "\n"; }
+    const int r = r983_tab.ask(now(), k, cs, fresh);
+    if (r == -1) return "bad: 2 blocks are looked at already\n"; if (r == -2) return "bad: a look is at most 4 cores in all\n"; if (r < 0) return "bad: the block has no core\n";
+    if (r == 1) { r983_looks[k] = R983Look(); for (auto & c : fresh) r983_core_look(dir_blk_get(c)); r983_n_started++;
+        tlog("DIR: a look at %s.. %ld-%ld: %zu cores, for 600 s after its last asking (--dir-look; directory-spec 10.17.5)\n", w[2].substr(0, 8).c_str(), a, z, cs.size()); fflush(stdout); return "ok 0 looking\n"; }
+    const R983Look & L = r983_looks[k];
+    for (auto & kv : L.set) { if (n >= 64) break; const R983Card & e = kv.second; if (!e.door) continue;
+        const auto wr = r983_wrote.find(e.name); const std::string row = r982_holder_row(e.c, m, wr != r983_wrote.end() && wr->second == e.bytes ? "holders/" + e.name + ".card" : std::string()); if (!row.empty()) { o += row; n++; } }
+    return o + "ok " + std::to_string(n) + (n ? " found" : L.none ? " none" : " looking") + "\n";
+}
+// the selftest's line M983 (pure: no socket, no file, no wait): the options' defaults; the look's table and line; the two countings
+static bool r983_selftest(std::string & why) {
+    auto bad = [&](const char * w) { why = w; return false; };
+    if (r983_look_on || r983k_cnt || r980k_on) return bad("DIR-I155, WK-I28: an option of this round is on by default");
+    if (!r983_tab.looks.empty() || !r983_looks.empty() || !r983_wrote.empty() || !r983k_pairs.empty() || !r983k_dirsum.empty()) return bad("a look or a sum is held with the options off");
+    if (!dirlook::selftest(why)) return false;
+    if (!dir::kcount_selftest(why)) return false;
+    const std::string M(16, '\x5a'), mh = hex_of((const uint8_t *) M.data(), 16), K(32, '\x11'), kh = hex_of((const uint8_t *) K.data(), 32);
+    if (r983_holders4({ "dir", "holders", mh, "0", "15" }) != "bad: the look is not on (--dir-look)\n") return bad("DIR-I155: the look's line with the option off");
+    if (r982_holders({ "dir", "holders", mh, "0" }) != "bad: dir holders MODELHEX\n" || r982_holders({ "dir", "holders", mh, "0", "15", "x" }) != "bad: dir holders MODELHEX\n") return bad("`dir holders` of four or six words is not round 982's refusal");
+    { r983_look_on = true;   // (for these three statements alone: each refuses before anything is looked at)
+      const std::string x = r983_holders4({ "dir", "holders", "zz", "0", "15" }), y = r983_holders4({ "dir", "holders", mh, "15", "0" }), z = r983_holders4({ "dir", "holders", mh, "01", "15" }); r983_look_on = false;
+      if (x != "bad: the model hash is 32 lower-case hex characters\n" || y != "bad: FIRST LAST, 0 <= FIRST <= LAST <= 65535\n" || z != y || !r983_tab.looks.empty()) return bad("the look's line: a word out of form not refused, or a look started"); }
+    { mtcard::Card c; c.f[mtcard::F_KEY] = K; c.f[mtcard::F_BLOCK] = M + mtcard::f_u(0, 2) + mtcard::f_u(15, 2) + mtcard::f_u(4096, 4); c.f[mtcard::F_STORE] = mtcard::f_u(40123, 2);
+      const std::string nm = kh + "-0-15-" + mh, k20 = M + mtcard::f_u(0, 2) + mtcard::f_u(15, 2), o20 = M + mtcard::f_u(16, 2) + mtcard::f_u(31, 2);
+      if (r983_fname(c) != nm) return bad("DIR-I156: a look's file is not named KEYHEX-FIRST-LAST-MODELHEX");
+      if (r982_holder_row(c, M, "holders/" + r983_fname(c) + ".card") != "HOLDER key=" + kh + " block=0-15 disk=- door=40123 card=holders/" + nm + ".card\n") return bad("a look's row");
+      if (!r983_names_block(c, k20) || r983_names_block(c, o20) || r983_names_block(c, M)) return bad("a card of the block not told from one of another");
+      mtcard::Card d = c; d.f[mtcard::F_BLOCK] = std::string(16, '\x33') + mtcard::f_u(0, 2) + mtcard::f_u(15, 2) + mtcard::f_u(4096, 4); d.f[mtcard::F_DISK] = o20 + mtcard::f_u(4096, 4) + mtcard::f_u(30, 2);
+      if (!r983_names_block(d, o20) || r983_names_block(d, k20)) return bad("a part on disk of the block not seen, or another's taken for it"); }
+    { const std::string A(16, '\x01'), B(16, '\x02'), C(16, '\x03'); RmPair p; p.a = B; p.b = A; p.t_last = 5; r983k_add(p, 100, B.data()); r983k_add(p, 40, A.data()); r983k_add(p, 7, B.data());
+      if (p.k_b[0] != 107 || p.k_n[0] != 2 || p.k_b[1] != 40 || p.k_n[1] != 1) return bad("WK-I29: a pair's sums by the sender's id");
+      RmPair q; q.a = "short"; q.b = A; r983k_add(q, 9, A.data()); r983k_add(p, 9, nullptr); if ((q.k_n[0] | q.k_n[1]) != 0 || p.k_n[0] != 2) return bad("an id that is not 16 bytes, or no id, was counted");
+      std::map<std::string, R983KPair> tab; r983k_fold_in(tab, A + B, p, 2);
+      if (tab.size() != 1 || tab[A + B].b[1] != 107 || tab[A + B].n[1] != 2 || tab[A + B].b[0] != 40 || tab[A + B].n[0] != 1) return bad("a pair's sums folded the wrong way round");
+      RmPair r; r.a = A; r.b = B; r.t_last = 6; r983k_add(r, 3, A.data()); r983k_fold_in(tab, A + B, r, 2); if (tab[A + B].b[0] != 43 || tab[A + B].n[0] != 2 || tab[A + B].b[1] != 107) return bad("a second place of the pair, begun from the other end, added the wrong way round");
+      if (r983k_row_pair(A + B, tab[A + B]) != "KRELAY side=relay pair=01010101-02020202 to-second=43 to-second-n=2 to-first=107 to-first-n=2\n") return bad("a pair's row");
+      RmPair e; e.a = A; e.b = C; e.t_last = 9; r983k_add(e, 1, A.data()); r983k_fold_in(tab, A + C, e, 2); RmPair g; g.a = B; g.b = C; g.t_last = 10; r983k_add(g, 1, B.data()); r983k_fold_in(tab, B + C, g, 2);
+      if (tab.size() != 2 || tab.count(A + B) || !tab.count(A + C) || !tab.count(B + C)) return bad("the pair silent longest did not give its place");
+      RmPair z; z.a = A; z.b = B; z.t_last = 11; r983k_fold_in(tab, A + B, z, 2); if (tab.size() != 2 || tab.count(A + B)) return bad("a place that counted nothing took a place in the table");
+      if (r983k_row_ep(std::string(32, '\x7f'), 10, 1, 20, 2) != "KRELAY side=endpoint relay=7f7f7f7f in=10 in-n=1 out=20 out-n=2\n" || r983k_row_ep(std::string(), 0, 0, 5, 1) != "KRELAY side=endpoint relay=- in=0 in-n=0 out=5 out-n=1\n") return bad("an endpoint's row"); }
+    { dir::DirNode::KSum s; s.ask_in = 1; s.ans_out = 2; s.ans_out_n = 3; s.push_out = 4; s.ask_out = 5; s.ans_in = 6; s.ans_in_n = 7; s.push_in = 8; s.t = 1;
+      if (r983k_dir_words(s) != " asked-in=1 ans-out=2 ans-out-n=3 pushed-out=4 asked-out=5 ans-in=6 ans-in-n=7 pushed-in=8") return bad("a neighbour's words");
+      std::map<std::string, dir::DirNode::KSum> tab, from; from["k1"] = s; r983k_dir_fold_in(tab, from, 2); r983k_dir_fold_in(tab, from, 2); if (tab.size() != 1 || tab["k1"].ans_out != 4 || tab["k1"].push_in != 16) return bad("a core's sums folded twice are not their double");
+      dir::DirNode::KSum u = s; u.t = 2; from.clear(); from["k2"] = u; u.t = 3; from["k3"] = u; r983k_dir_fold_in(tab, from, 2); if (tab.size() != 2 || tab.count("k1") || !tab.count("k3")) return bad("the neighbour heard longest ago did not give its place");
+      if (r983k_line("relay") != "err pay kinds: not on\n" || r983k_line("directory") != "err pay kinds: not on\n") return bad("WK-I28: the counting's lines with the option off"); }
+    return true;
 }
 static std::string dir_control(const std::vector<std::string> & w) {
     if (!dir_on) return "bad: this node runs without --dir\n";
@@ -13668,7 +13891,7 @@ static std::string dir_control(const std::vector<std::string> & w) {
         if (w[1] == "want") { if (!dir_wanted.count(k) && dir_wanted.size() >= 16) return "bad: 16 blocks are wanted already\n";
             std::string why; const std::vector<std::string> cs = units::cores_of(dir_units, k, false, why); if (cs.empty()) return "bad: " + why + "\n";   // v9.5p (14.4): a core a unit on the edges
             if (!dir_wanted.count(k)) { std::set<std::string> all(cs.begin(), cs.end()); for (auto & kv : dir_want_cores) all.insert(kv.second.begin(), kv.second.end()); if (all.size() > 32) return "bad: 32 cores are wanted already\n"; }
-            dir_wanted.insert(k); dir_want_cores[k] = cs; for (auto & c : cs) dir_core_want(c, true); }   // v9.5b: its core searches
+            dir_wanted.insert(k); dir_want_cores[k] = cs; for (auto & c : cs) dir_core_want(c, true); if (r983_tab.looking(k)) r983_look_end(k, "its block is wanted now");   /* v9.8zd (round 983; 10.17.5) */ }   // v9.5b: its core searches
         else { dir_wanted.erase(k); auto wc = dir_want_cores.find(k); const std::vector<std::string> cs = wc != dir_want_cores.end() ? wc->second : std::vector<std::string>{ k }; if (wc != dir_want_cores.end()) dir_want_cores.erase(wc);
             dir_rg_forget(k); for (auto & c : cs) if (!dir_core_wanted_by_other(c, k)) { if (c != k) dir_rg_forget(c); dir_core_want(c, false); }   // v9.5p (14.4): each core no other want holds
             dir_view_prune(); }
@@ -13686,7 +13909,7 @@ static std::string dir_control(const std::vector<std::string> & w) {
     if (w.size() == 3 && w[1] == "invite") return dir_invite(w[2]);
     if (getenv("MTL_TEST") && w.size() == 2 && w[1] == "test-suspend") { g_suspend = 1; return "ok\n"; }   // v9.8v: a test word (named, N3s): as the system's suspend notice
     if (w.size() == 2 && w[1] == "relays") {   // v9.5i (13): KEYHEX KBIT NET TRIP_MS, by the node's own measured trip, 2 a network and 1 young key a network, 16 at most
-        std::map<std::string, double> best; for (auto & kv : dir_blks) if (kv.second.n) for (auto & x : kv.second.n->relays(16)) { auto it = best.find(x.first); if (it == best.end() || (x.second >= 0 && (it->second < 0 || x.second < it->second))) best[x.first] = x.second; }
+        std::map<std::string, double> best; for (auto & kv : dir_blks) if (kv.second.n && !kv.second.lk_cap /* v9.8zd (round 983) */) for (auto & x : kv.second.n->relays(16)) { auto it = best.find(x.first); if (it == best.end() || (x.second >= 0 && (it->second < 0 || x.second < it->second))) best[x.first] = x.second; }
         std::vector<std::pair<double, std::string>> v; for (auto & kv : best) v.push_back({ kv.second < 0 ? 1e12 : kv.second, kv.first }); std::sort(v.begin(), v.end());
         std::string o; std::map<std::string, int> per, yper; int n = 0;
         for (auto & e : v) { if (n >= 16) break; std::string card; for (auto & kv : dir_blks) if (kv.second.n) { card = kv.second.n->card_wire(e.second); if (!card.empty()) break; }
@@ -13758,6 +13981,7 @@ static void dir_tick(double t) {   // in the loop, beside dc_tick
             continue; }
         dir_dial_start(kv.first, v, t); }
     dir_cards_write(t);
+    r983_tick(t);   // v9.8zd (round 983): the counting's switch on the cores; the looks (nothing without --dir-look)
     static double t_ck = 0; static bool ck_said = false;
     if (t >= t_ck) { t_ck = t + 10; const std::string c = dir_clock_str();
         if (c != "-" && std::fabs(atof(c.c_str())) > 60 && !ck_said) { ck_said = true; tlog("DIR: the clock is %s s off (the median of fresh cards from 5 networks or more): the owner's to set (m9: never a check)\n", c.c_str()); fflush(stdout); } }
@@ -16049,7 +16273,7 @@ static bool r982_selftest(std::string & why) {
       { mtcard::Card e = c; e.f.erase(mtcard::F_STORE); mtcard::Card f = c; f.f[mtcard::F_STORE] = std::string(3, '\x01'); mtcard::Card g = c; g.f[mtcard::F_STORE] = mtcard::f_u(0, 2);
         if (!r982_holder_row(e, M, "n.card").empty() || !r982_holder_row(f, M, "n.card").empty() || !r982_holder_row(g, M, "n.card").empty()) return bad("DIR-I150: a row for a card with no store door of the form"); }
       { mtcard::Card e = d; e.f[mtcard::F_DISK] = d.f[mtcard::F_DISK].substr(1); if (!r982_holder_row(e, M, "n.card").empty()) return bad("a row from a field 20 out of form"); }
-      if (r982_holders({ "dir", "holders" }) != "bad: dir holders MODELHEX\n" || r982_holders({ "dir", "holders", std::string(32, 'a'), "0", "15" }) != "bad: dir holders MODELHEX\n" || r982_holders({ "dir", "holders", std::string(31, 'a') }) != "bad: the model hash is 32 lower-case hex characters\n" || r982_holders({ "dir", "holders", std::string(32, 'A') }) != "bad: the model hash is 32 lower-case hex characters\n") return bad("the line's refusals"); }
+      if (r982_holders({ "dir", "holders" }) != "bad: dir holders MODELHEX\n" || r982_holders({ "dir", "holders", std::string(32, 'a'), "0", "15" }) != "bad: the look is not on (--dir-look)\n" /* v9.8zd (round 983; DIR-I155): the five-word form is the look's */ || r982_holders({ "dir", "holders", std::string(31, 'a') }) != "bad: the model hash is 32 lower-case hex characters\n" || r982_holders({ "dir", "holders", std::string(32, 'A') }) != "bad: the model hash is 32 lower-case hex characters\n") return bad("the line's refusals"); }
     std::string pw; if (!r982_pay_selftest(pw)) { why = pw; return false; }
     why = pw; return true;
 }
@@ -17739,7 +17963,7 @@ int main(int argc, char ** argv) {
             printf("invite written to %s: it goes once, with this device's public key, to the device that joins\n", f.c_str()); return 0;
         }
         else if (a == "--secret-file") secret_file = next(); else if (a == "--dht-boot") dht_s = next(); else if (a == "--seek") seeks.push_back(next());
-        else if (a == "--relay-serve") relay_serve = true; else if (a == "--suspend-notice") sus_arg = true; else if (a == "--dir-quiet") dir_quiet = true;   /* v9.8w (directory-spec 13.8) */   /* v9.8v (directory-spec 5a): Linux reads the system's suspend notice */ else if (a == "--relay") relay_args.push_back(next());   // v5
+        else if (a == "--relay-serve") relay_serve = true; else if (a == "--suspend-notice") sus_arg = true; else if (a == "--dir-quiet") dir_quiet = true; else if (a == "--dir-look") r983_look_on = true;   /* v9.8zd (round 983; directory-spec 10.17.5): off by default */   /* v9.8w (directory-spec 13.8) */   /* v9.8v (directory-spec 5a): Linux reads the system's suspend notice */ else if (a == "--relay") relay_args.push_back(next());   // v5
         else if (a == "--meter-ceiling-mb") {   // v9.3l (link-path-spec 20): the month's bytes, both ways, in MB; off by default (plan 05's offer owns the number)
             const std::string v = next(); char * end = nullptr; const long long mb = strtoll(v.c_str(), &end, 10);
             if (v == "off") meter_ceiling_mb = -1; else if (v.empty() || *end != '\0' || mb <= 0) { fprintf(stderr, "--meter-ceiling-mb N|off (N: megabytes a month, both ways)\n"); return 2; } else meter_ceiling_mb = mb;
@@ -17900,6 +18124,8 @@ int main(int argc, char ** argv) {
               st_line("selftest: earning EARN not in this build (MT_NO_PAY, or no ledger header beside the tree: directory-spec 3b.13)\n");
 #endif
             }
+            { std::string w983; const bool ok983 = r983_selftest(w983);   // v9.8zd (round 983): pure (no socket, no file, no wait)
+              st_line("selftest: round 983's pieces M983 %s%s\n", !ok983 ? "WRONG at " : "ok (directory-spec 10.17.5, DIR-I153 to DIR-I156: --dir-look off by default and its line then refused, the looks' table: two looks, four cores, 600 s after the last asking, an ended look frees only its own cores; a look's file named with the model, its row, the block's cards told from another's; 3b.13e, WK-I28 to WK-I31: --pay-kinds' two sums off by default, a relayed pair's bytes by the sender's id and folded by its two ids, the rows, directory answers told from pushes at the answerer and at the asker, a counting core sends what its twin sends)", ok983 ? "" : w983.c_str()); }
             { std::string w982; const bool ok982 = r982_selftest(w982);   // v9.8zc (round 982): pure (no socket, no file, no wait)
               st_line("selftest: round 982's pieces M982 %s%s%s%s\n", !ok982 ? "WRONG at " : "ok (link-spec 15c, CTL-I5 and CTL-I6: a control line with no quoted word cut as the old loop cuts it on twelve lines, a quoted path with spaces on the `dial` line, a quote and a backslash inside it, two quoted words, the four refusals; directory-spec 10.17.1, DIR-I150: a holder's row from its block, from its parts on disk and from both, none without a store door of the form, for another model or from a field 20 out of form, the line's refusals",
                   !ok982 ? "" : w982.empty() ? "; 3b.13d, WK-I25 to WK-I27: the history's kinds 10 to 14 by their words and every older word unmoved, a kind with no word by its number, the three kinds' fields and none from a tail one byte short, a denied ticket's row and its file's line read back, refused out of form or of another owner, an id once, the 65th row, `dir pay denied` as round 980's)" : "; ", w982.c_str(), ok982 && !w982.empty() ? ")" : ""); }
@@ -18826,7 +19052,7 @@ int main(int argc, char ** argv) {
                     const std::string src(buf + 5, 16); Session * vs = nullptr;
                     for (auto & sp : sessions) if (sp->seek && sp->peer_id == src) { vs = sp.get(); break; }
                     if (!vs) continue;
-                    from = vaddr_for(from, src, vs->my_id); relay_in += (uint64_t) r;
+                    from = vaddr_for(from, src, vs->my_id); relay_in += (uint64_t) r; if (r983k_cnt) { rl3->k_in += (uint64_t) r; rl3->k_in_n++; }   // v9.8zd (round 983; WK-I29): two additions on the relay's entry this packet was matched to
                     memmove(buf, buf + 21, (size_t) r - 21); r -= 21;   // the partner's own sealed packet, from its virtual address
                 }
                 if (r >= 5 && memcmp(buf, "MTR1", 4) == 0) {   // v5: relays

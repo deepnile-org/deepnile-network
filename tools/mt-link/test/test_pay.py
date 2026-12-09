@@ -56,6 +56,9 @@
 # ---- round 982 (mt-node v9.8zc; directory-spec 3b.13d), outside the default list; WRITTEN, NOT RUN:
 # named      PY34 `dir pay denied own`: `not on` with --pay-work alone, `ok` and no row with --pay-answers9 and no denied ticket;
 #                 `dir pay denied` and the usage line as v9.8zb's
+# ---- round 983 (mt-node v9.8zd; directory-spec 3b.13e), with `--only kinds` after PY32 and PY33; WRITTEN, NOT RUN:
+# kinds      PY35 `dir pay kinds relay` and `dir pay kinds directory`: `not on` without --pay-kinds; with it the rows' form
+#                 and `ok`, no address in a line, no file of the counting; `dir pay kinds` as round 980's
 # recnewhome PY12h (PY12's home half) a signed RECNEW on the main chain's home by `dir owner recnew`: the home sends it to the
 #                 ledger by itself after its next answer, once
 # NOT WRITTEN, and why: PY8's second half (a recorded answer handed to a node twice) has no way in from a test: an answer reaches
@@ -704,6 +707,30 @@ def fetch(ips, port, n, cap=40.0):   # the bytes a local connection to a dialed 
         finally: s.close()
         return got
     return -1
+def sums_chain(LS):   # PY35 (round 983, mt-node v9.8zd; directory-spec 3b.13e, WK-I28, WK-I31, WK-I32). WRITTEN, NOT RUN
+    # Two homes that dial their intake themselves (THE LAB'S SHORTCUT): V without --pay-kinds, U with it. Nothing is relayed and no
+    # swarm is joined here, so every sum is zero: what is checked is the two lines' words on and off, that round 980's `dir pay
+    # kinds` answers as it did, and that the counting leaves no file. OWED: sums that move (two homes through an emulated relay; a
+    # head and a member). NOT KNOWN BEFORE A RUN: whether a home alone meets a neighbour of the directory in the wait (then the
+    # KDIRSUM line's neighbours= is above 0: the check takes any number there and reads the words' form).
+    if not l9_or_skip('PY35'): return
+    st = subprocess.run([BIN, '--selftest'], capture_output=True, text=True).stdout
+    if 'M983' not in st: print('SKIP PY35  the node is before round 983 (its selftest names no M983)', flush=True); return
+    vd, ud = Fp('v83-work'), Fp('u83-work')
+    def home(tag, i, wd, more): return Node(tag, i, owner=owner_key(i), pay=['--pay-signers', LS.signers(False), '--pay-intake-direct', '%s,%s' % (LS.addr, LS.intake), '--pay-work', wd] + more)
+    V = home('V83', 31, vd, []); U = home('U83', 32, ud, ['--pay-kinds'])
+    tn, _ = wait(lambda: len(LS.lines('PAYREG')) >= 2, 90); time.sleep(5.0)
+    rv = [V.pay(x) for x in ('kinds relay', 'kinds directory', 'kinds')]; ru = [U.pay(x) for x in ('kinds relay', 'kinds directory', 'kinds', 'kinds x', 'kinds relay x')]
+    usage = lambda x: x.startswith('err dir pay status | ask | address')
+    ds = ru[1].splitlines(); form = re.compile(r'^(KDIRSUM neighbours=\d+|KDIR key=[0-9a-f]{8}) asked-in=\d+ ans-out=\d+ ans-out-n=\d+ pushed-out=\d+ asked-out=\d+ ans-in=\d+ ans-in-n=\d+ pushed-in=\d+$')
+    rl = ru[0].splitlines(); rform = re.compile(r'^KRELAY side=(endpoint relay=([0-9a-f]{8}|-) in=\d+ in-n=\d+ out=\d+ out-n=\d+|relay pair=[0-9a-f]{8}-[0-9a-f]{8} to-second=\d+ to-second-n=\d+ to-first=\d+ to-first-n=\d+)$')
+    files = sorted(f for f in (os.listdir(ud) if os.path.isdir(ud) else []) if 'relay' in f or 'kdir' in f)
+    check('PY35', tn is not None and rv[0] == 'err pay kinds: not on\n' and rv[1] == 'err pay kinds: not on\n' and rv[2].startswith('KINDS ')
+          and rl[-1:] == ['ok'] and all(rform.match(l) for l in rl[:-1]) and len(ds) >= 2 and ds[-1] == 'ok' and ds[0].startswith('KDIRSUM ') and all(form.match(l) for l in ds[:-1])
+          and ru[2].startswith('KINDS ') and usage(ru[3]) and usage(ru[4]) and not files and not re.search(r'\b\d+\.\d+\.\d+\.\d+\b', ru[0] + ru[1]) and V.on() and U.on(),
+          'without --pay-kinds: `kinds relay` %r, `kinds directory` %r, `kinds` %s; with it: `kinds relay` %s, `kinds directory` %s, `kinds` %s, a fourth word unknown or a fifth word: the usage line %s; files of the counting %s' % (
+              rv[0].strip(), rv[1].strip(), rv[2].strip()[:40], rl, ds[:3], ru[2].strip()[:40], usage(ru[3]) and usage(ru[4]), files))
+    for n in (V, U): n.stop()
 def kinds_chain(LK):   # PY32, PY33
     # A seeder S with --pay-kinds and --pay-work whose program (this test) holds a store door on a listener; a seeder S2 with a door and
     # WITHOUT the option; a downloader Dn with --pay-kinds and no work folder. Dn dials each seeder's own published card with the word
@@ -777,6 +804,7 @@ try:
     if 'answers10' in ONLY: guard(answers10_chain, 'PY29-PY31', Ledger('ledger10', LEDP + 80, fmt=5, earn=True).rules_set(ledger__answer_params=True, tickets__denied_list=True, tickets__denied_pages=True, ledger__meta_params=True).start(),
                                   Ledger('ledger11', LEDP + 81, fmt=5, earn=True).rules_set(ledger__answer_params=True, tickets__denied_list=True).start())   # (round 980)
     if 'kinds' in ONLY: guard(kinds_chain, 'PY32-PY33', Ledger('ledger12', LEDP + 82, fmt=5, earn=True).start())   # (round 980)
+    if 'kinds' in ONLY: guard(sums_chain, 'PY35', Ledger('ledger14', LEDP + 84, fmt=5, earn=True).start())   # (round 983)
     if 'named' in ONLY: guard(named_chain, 'PY34', Ledger('ledger13', LEDP + 83, fmt=5, earn=True).rules_set(ledger__answer_params=True, tickets__denied_list=True).start())   # (round 982)
 except SystemExit: pass
 finally:

@@ -511,6 +511,7 @@ public:
     }
     void on_message(const DirIn & m) {
         const std::string & b = m.bytes; if (b.empty()) return;
+        struct KScope { DirNode * n; ~KScope() { if (n) n->k_cur_cls_ = 0; } } kscope{ kc4_on_ && !m.raw && m.from_key != DHT_KEY ? this : nullptr }; if (kscope.n) k_in(m.t, m.from_key, b);   // round 983 (3b.13e (B)): the counting, read only; off by default (nothing but this test)
         if (!m.raw && m.from_key != DHT_KEY) { t_heard_ = m.t; if (!c_.member) ob_.heard(m.t, m.from_key); }   // 03.9: the head's own line (no frame heard 15 s: UNKNOWN, never NOT AVAILABLE); round 922 (5c.19 B2 point 2): every datagram a head takes, heard (the Observer leaves out its slots' own)
         if (m.from_key == DHT_KEY && !m.raw) { dht_in(m.t, b); return; }
         if (m.raw) { raw_in(m.t, m.from_key, b); return; }
@@ -880,7 +881,7 @@ private:
     uint64_t n_who_sent_ = 0, n_who_cards_ = 0, n_who_ans_ = 0, n_who_drop_ = 0, n_g_sent_ = 0, n_q_sent_ = 0, n_a_got_ = 0, n_a_bad_ = 0, n_q_silent_ = 0, n_q_answered_ = 0,
              n_trials_ = 0, n_trial_drop_ = 0, n_ans_drop_ = 0, n_q_unopened_ = 0, n_p_sent_ = 0, n_thin_ann_ = 0, n_failed_ = 0, n_drop_ = 0, n_raw_drop_ = 0;
 
-    void send(const std::string & to, const std::string & b) { out_.push_back({ to, b, false }); }
+    void send(const std::string & to, const std::string & b) { if (kc4_on_) k_out(to, b);   /* round 983 (3b.13e (B)): read only, off by default */ out_.push_back({ to, b, false }); }
     void send_raw(const std::string & to, const std::string & b) { out_.push_back({ to, b, true }); }
     std::map<std::string, double> held_since_;   // v9.5q (5c.3): since when a card of each key is in the store (the Observer's hiding age)
     void ev(double t, int k, const std::string & key, const std::string & text) { evs_.push_back({ t, k, key, text });
@@ -1172,6 +1173,60 @@ private:
         }
         if (out.empty()) { std::string m = hdr(T_WHO_CARD, c_.block) + nonce; put_u(m, 0, 2); send(from, m); return; }
         for (auto * c : out) send(from, hdr(T_WHO_CARD, c_.block) + nonce + lp(card_bytes(*c)));
+    }
+    // ---- round 983 (directory-spec 3b.13e (B); mt-node v9.8zd behind --pay-kinds; BUILT, NOT RUN but the self checks): THE
+    // COUNTING ONLY of directory work (the ledger's kind 4). OFF unless the host turns it on (set_kcount); then every frame of
+    // this swarm that leaves through send() and every one on_message() takes is looked at once, and nothing of a frame, a
+    // timer, a draw or the outbox changes (KC4-I1). An ASK is a WHO, a SAMPLE, an OBSERVE, a SYNC_HASH or a GRAFT; its ANSWER a
+    // WHO_CARD, a SAMPLE_REPLY, a TOP or an UPDATE, a SYNC, a GOSSIP. The answerer: an answer sent to a key inside the call that
+    // took that key's ask of its class is ASKED (the body makes those four answers there); a TOP or an UPDATE to a key whose
+    // OBSERVE came and whose UNOBSERVE did not; anything else of an answer's type is PUSHED. The asker: a WHO_CARD with a nonce it
+    // sent that key; one SAMPLE_REPLY a SAMPLE; a TOP or an UPDATE from a key it OBSERVEs; a SYNC within the spread's own
+    // sync_ask_s of its SYNC_HASH; a GOSSIP whose id it GRAFTed from that key. The amount is the frame's bytes as the core holds
+    // them (type, swarm id, body). The swarm's own frames, MPING and MPONG and the dial-back are not counted (membership and
+    // measures are each member's own). Named: the marks are bounded and forgotten WHOLE when full (the house's way: who_last_),
+    // a neighbour's sums are kept for KSUM_MAX keys (the one heard longest ago leaves); no signed count is made here
+public:
+    struct KSum { uint64_t ask_in = 0, ans_out = 0, ans_out_n = 0, push_out = 0, ask_out = 0, ans_in = 0, ans_in_n = 0, push_in = 0; double t = 0; };
+    static const size_t KSUM_MAX = 256;
+    void set_kcount(bool on) { kc4_on_ = on; if (!on) { ksum_.clear(); k_obs_in_.clear(); k_obs_out_.clear(); k_nonce_.clear(); k_samp_.clear(); k_sync_.clear(); k_graft_.clear(); k_cur_cls_ = 0; k_cur_from_.clear(); } }
+    bool kcount() const { return kc4_on_; }
+    const std::map<std::string, KSum> & ksums() const { return ksum_; }
+    static int k_ask_class(uint8_t ty) { return ty == T_WHO ? 1 : ty == view::F_SAMPLE ? 2 : ty == view::F_OBSERVE ? 3 : ty == spread::F_SYNC_HASH ? 4 : ty == spread::F_GRAFT ? 5 : 0; }
+    static int k_ans_class(uint8_t ty) { return ty == T_WHO_CARD ? 1 : ty == view::F_SAMPLE_REPLY ? 2 : (ty == view::F_TOP || ty == view::F_UPDATE) ? 3 : ty == spread::F_SYNC ? 4 : ty == spread::F_GOSSIP ? 5 : 0; }
+private:
+    bool kc4_on_ = false; std::map<std::string, KSum> ksum_; std::string k_cur_from_; int k_cur_cls_ = 0; double k_t_ = 0;
+    std::set<std::string> k_obs_in_, k_obs_out_; std::map<std::string, std::string> k_nonce_; std::map<std::string, int> k_samp_; std::map<std::string, double> k_sync_;
+    std::set<std::pair<std::string, std::string>> k_graft_;
+    KSum * k_sum(const std::string & k, double t) {
+        auto it = ksum_.find(k);
+        if (it == ksum_.end()) { if (ksum_.size() >= KSUM_MAX) { auto old = ksum_.begin(); for (auto j = ksum_.begin(); j != ksum_.end(); ++j) if (j->second.t < old->second.t) old = j; ksum_.erase(old); } it = ksum_.emplace(k, KSum()).first; }
+        it->second.t = t; return &it->second;
+    }
+    void k_out(const std::string & to, const std::string & b) {
+        if (b.size() < HDR || to == DHT_KEY) return; const uint8_t ty = (uint8_t) b[0]; const double t = std::max(k_t_, t_last_);
+        if (ty == view::F_UNOBSERVE) { k_obs_out_.erase(to); return; }
+        if (const int c = k_ask_class(ty)) { k_sum(to, t)->ask_out++;
+            if (c == 1 && b.size() == HDR + 28) { if (k_nonce_.size() >= 1024) k_nonce_.clear(); k_nonce_[b.substr(HDR + 20, 8)] = to; }
+            else if (c == 2) { if (k_samp_.size() >= 1024) k_samp_.clear(); int & n = k_samp_[to]; if (n < 8) n++; }
+            else if (c == 3) { if (k_obs_out_.size() >= 1024) k_obs_out_.clear(); k_obs_out_.insert(to); }
+            else if (c == 4) { if (k_sync_.size() >= 1024) k_sync_.clear(); k_sync_[to] = t; }
+            else if (c == 5 && b.size() >= HDR + 40) { if (k_graft_.size() >= 4096) k_graft_.clear(); k_graft_.insert({ to, b.substr(HDR, 40) }); }
+            return; }
+        if (const int c = k_ans_class(ty)) { KSum * s = k_sum(to, t); const bool asked = c == 3 ? k_obs_in_.count(to) > 0 : (k_cur_cls_ == c && k_cur_from_ == to);
+            if (asked) { s->ans_out += b.size(); s->ans_out_n++; } else s->push_out += b.size(); }
+    }
+    void k_in(double t, const std::string & from, const std::string & b) {
+        k_t_ = t; if (b.size() < HDR || b.compare(1, 8, sid(c_.block)) != 0) return; const uint8_t ty = (uint8_t) b[0];
+        if (ty == view::F_UNOBSERVE) { k_obs_in_.erase(from); return; }
+        if (const int c = k_ask_class(ty)) { k_sum(from, t)->ask_in++; k_cur_from_ = from; k_cur_cls_ = c; if (c == 3) { if (k_obs_in_.size() >= 1024) k_obs_in_.clear(); k_obs_in_.insert(from); } return; }
+        if (const int c = k_ans_class(ty)) { KSum * s = k_sum(from, t); bool asked = false;
+            if (c == 1) { if (b.size() >= HDR + 8) { auto n = k_nonce_.find(b.substr(HDR, 8)); asked = n != k_nonce_.end() && n->second == from; } }
+            else if (c == 2) { auto n = k_samp_.find(from); if (n != k_samp_.end() && n->second > 0) { asked = true; n->second--; } }
+            else if (c == 3) asked = k_obs_out_.count(from) > 0;
+            else if (c == 4) { auto n = k_sync_.find(from); asked = n != k_sync_.end() && t - n->second <= c_.sp.sync_ask_s; }
+            else if (b.size() >= HDR + 40) asked = k_graft_.count({ from, b.substr(HDR, 40) }) > 0;
+            if (asked) { s->ans_in += b.size(); s->ans_in_n++; } else s->push_in += b.size(); }
     }
 };
 
@@ -2315,4 +2370,104 @@ inline bool own_view_selftest(std::string & why) {
     return true;
 }
 
+// ---- round 983 (directory-spec 3b.13e (B)): the selftest KC (mt-node's M983 and dir-emu's --dir-selftest): the counting of
+// directory work is off by default and holds nothing; turned on it changes no frame a node sends (a twin without it sends the
+// same bytes); an answer made inside an ask's call is ASKED at the answerer, the same type unasked is PUSHED; a TOP follows an
+// OBSERVE until the UNOBSERVE; the asker tells an answer to its own ask from a push by the nonce and by the key it observes
+inline bool kcount_selftest(std::string & why) {
+    auto bad = [&](const char * w) { why = w; return false; };
+    auto mk = [](const char * seed, bool member) { NodeConf c; c.key = member ? "x0" : "h0"; c.block = 0; c.member = member; c.seed = seed; return c; };
+    DirNode X(mk("kcount-selftest", true)), Y(mk("kcount-selftest", true)); if (X.kcount() || !X.ksums().empty()) return bad("KC4-I1: the counting is on, or holds a sum, by default");
+    X.set_kcount(true); X.publish(1.0); Y.publish(1.0); (void) X.outbox(); (void) Y.outbox(); (void) X.events(); (void) Y.events(); const std::string sid = X.swarm_sid();
+    auto same = [&](const std::vector<DirOut> & a, const std::vector<DirOut> & b) { if (a.size() != b.size()) return false; for (size_t i = 0; i < a.size(); i++) if (a[i].to_key != b[i].to_key || a[i].bytes != b[i].bytes || a[i].raw != b[i].raw) return false; return true; };
+    auto of = [](const std::vector<DirOut> & v, const char * to, int cls, uint64_t & n) { uint64_t by = 0; n = 0; for (auto & o : v) if (!o.raw && o.to_key == to && o.bytes.size() >= HDR && DirNode::k_ans_class((uint8_t) o.bytes[0]) == cls) { by += o.bytes.size(); n++; } return by; };
+    {   // a WHO answered: the WHO_CARDs made in its call are ASKED
+        std::string blk(16, 'E'); put_u(blk, 0, 2); put_u(blk, 0, 2); const std::string who = std::string(1, (char) T_WHO) + sid + blk + std::string(8, 'n');
+        X.on_message({ 2.0, "a1", who, false }); Y.on_message({ 2.0, "a1", who, false }); const std::vector<DirOut> ox = X.outbox(), oy = Y.outbox();
+        if (!same(ox, oy)) return bad("KC4-I1: a node that counts answered a WHO with other frames than its twin");
+        uint64_t n = 0; const uint64_t by = of(ox, "a1", 1, n); auto s = X.ksums().find("a1");
+        if (n < 1 || s == X.ksums().end() || s->second.ask_in != 1 || s->second.ans_out != by || s->second.ans_out_n != n || s->second.push_out != 0) return bad("a WHO's answer is not counted as asked, byte for byte");
+        if (!Y.ksums().empty()) return bad("KC4-I1: a node that does not count holds a sum");
+    }
+    {   // a WHO_CARD nobody asked for: PUSHED at the receiver
+        const std::string wc = std::string(1, (char) T_WHO_CARD) + sid + std::string(8, 'z') + std::string(2, '\0'); X.on_message({ 2.5, "a2", wc, false }); (void) X.outbox();
+        auto s = X.ksums().find("a2"); if (s == X.ksums().end() || s->second.push_in != wc.size() || s->second.ans_in != 0 || s->second.ans_in_n != 0) return bad("a WHO_CARD with a nonce never sent is not counted as pushed");
+    }
+    {   // an OBSERVE: every TOP and UPDATE to that key is ASKED until its UNOBSERVE; the twin sends the same frames
+        std::string ob = std::string(1, (char) view::F_OBSERVE) + sid; ob.push_back((char) 16); ob.push_back((char) 1);
+        X.on_message({ 3.0, "h1", ob, false }); Y.on_message({ 3.0, "h1", ob, false }); uint64_t by = 0, n = 0, k = 0;
+        for (double t = 3.0; t < 8.0; t += 0.1) { X.on_tick(t); Y.on_tick(t); const std::vector<DirOut> ox = X.outbox(), oy = Y.outbox(); (void) X.events(); (void) Y.events();
+            if (!same(ox, oy)) return bad("KC4-I1: a node that counts served an observer with other frames than its twin"); by += of(ox, "h1", 3, k); n += k; }
+        auto s = X.ksums().find("h1"); if (s == X.ksums().end() || s->second.ask_in != 1 || s->second.ans_out != by || s->second.ans_out_n != n || s->second.push_out != 0) return bad("the TOPs an observer was sent are not counted as asked, byte for byte");
+        X.on_message({ 8.0, "h1", std::string(1, (char) view::F_UNOBSERVE) + sid, false }); (void) X.outbox();
+    }
+    {   // the asker: an OBSERVE sent, a TOP from that key ASKED, a TOP from another key PUSHED; the UNOBSERVE ends it
+        DirNode H(mk("kcount-selftest-h", false)); H.set_kcount(true); H.ask(1.0, "s9", 0);
+        uint64_t asks = 0; for (auto & o : H.outbox()) if (!o.raw && o.to_key == "s9" && o.bytes.size() >= HDR && DirNode::k_ask_class((uint8_t) o.bytes[0]) == 3) asks++;
+        auto s = H.ksums().find("s9"); if (asks != 1 || s == H.ksums().end() || s->second.ask_out != 1) return bad("an OBSERVE sent is not counted as an ask of ours");
+        std::string hb = std::string(1, (char) view::F_TOP) + H.swarm_sid(); hb.push_back('\0'); put_u(hb, 5, 2); put_u(hb, 5, 2); hb += std::string(16, '\0'); hb.push_back('\0');
+        H.on_message({ 2.0, "s9", hb, false }); H.on_message({ 2.1, "zz", hb, false }); (void) H.outbox(); (void) H.events();
+        s = H.ksums().find("s9"); auto z = H.ksums().find("zz");
+        if (s == H.ksums().end() || s->second.ans_in != hb.size() || s->second.ans_in_n != 1 || s->second.push_in != 0) return bad("a TOP from a key we OBSERVE is not counted as asked");
+        if (z == H.ksums().end() || z->second.push_in != hb.size() || z->second.ans_in != 0) return bad("a TOP from a key we do not OBSERVE is not counted as pushed");
+        std::string other = hb; other[1] = (char) (other[1] ^ 1); H.on_message({ 2.2, "s9", other, false }); (void) H.outbox();
+        s = H.ksums().find("s9"); if (s->second.ans_in != hb.size()) return bad("a frame of another swarm was counted");
+        H.set_kcount(false); if (!H.ksums().empty() || H.kcount()) return bad("turned off, the sums stay");
+    }
+    return true;
+}
+
 }  // namespace dir
+
+// ---- round 983 (directory-spec 10.17.5; mt-node v9.8zd behind --dir-look; BUILT, NOT RUN but the self checks): THE LOOKS'
+// TABLE, sans-IO, the host's (mt-node's `dir holders MODELHEX FIRST LAST`; the emulator's cases HF1 to HF6 run this very
+// code). A look is a block somebody asked the holders of, with the cores its host resolved (one a unit); it is not a want.
+// Its bounds are its own: LOOKS_MAX looks, CORES_MAX different cores over all of them, LIFE_S after its last asking. The
+// table holds no card and sends nothing: the host starts the cores `ask` names fresh, lets go those `end` frees, and asks
+// `due` once a second. No clock, no draw, ordered maps alone (11.5's rules)
+namespace dirlook {
+static const int LOOKS_MAX = 2, CORES_MAX = 4, FILES_MAX = 16, SET_MAX = 32;
+static const double LIFE_S = 600.0;
+struct Look { std::vector<std::string> cores; double t_start = 0, t_asked = 0; };
+struct Table {
+    std::map<std::string, Look> looks;   // by block: model (16) | first (2) | last (2)
+    bool looking(const std::string & blk) const { return looks.count(blk) > 0; }
+    bool holds(const std::string & core) const { for (auto & kv : looks) for (auto & c : kv.second.cores) if (c == core) return true; return false; }
+    std::set<std::string> cores() const { std::set<std::string> s; for (auto & kv : looks) s.insert(kv.second.cores.begin(), kv.second.cores.end()); return s; }
+    // 1: a look started (`fresh`: its cores no look held before; the host starts them); 0: the look was there, its clock set
+    // again; -1: LOOKS_MAX looks already; -2: with it more than CORES_MAX cores; -3: no core given
+    int ask(double t, const std::string & blk, const std::vector<std::string> & cs, std::vector<std::string> & fresh) {
+        fresh.clear(); auto it = looks.find(blk); if (it != looks.end()) { it->second.t_asked = t; return 0; }
+        if (cs.empty()) return -3; if ((int) looks.size() >= LOOKS_MAX) return -1;
+        const std::set<std::string> before = cores(); std::set<std::string> all = before; all.insert(cs.begin(), cs.end()); if ((int) all.size() > CORES_MAX) return -2;
+        Look l; l.t_start = l.t_asked = t; for (auto & c : cs) { bool had = false; for (auto & x : l.cores) if (x == c) had = true; if (!had) l.cores.push_back(c); }
+        for (auto & c : l.cores) if (!before.count(c)) fresh.push_back(c);
+        looks[blk] = l; return 1;
+    }
+    // a look taken out (its time ran out, or its block became wanted): `freed`: its cores no other look holds
+    bool end(const std::string & blk, std::vector<std::string> & freed) {
+        freed.clear(); auto it = looks.find(blk); if (it == looks.end()) return false; const std::vector<std::string> cs = it->second.cores; looks.erase(it);
+        for (auto & c : cs) if (!holds(c)) freed.push_back(c);
+        return true;
+    }
+    std::vector<std::string> due(double t) const { std::vector<std::string> v; for (auto & kv : looks) if (t - kv.second.t_asked >= LIFE_S) v.push_back(kv.first); return v; }   // (in the map's order)
+};
+// the selftest LK (mt-node's M983 and dir-emu's --dir-selftest): DIR-I153's bounds and clock as pure statements
+inline bool selftest(std::string & why) {
+    auto bad = [&](const char * w) { why = w; return false; };
+    auto B = [](char m, int a, int z) { std::string s(16, m); s.push_back((char) (a & 255)); s.push_back((char) (a >> 8)); s.push_back((char) (z & 255)); s.push_back((char) (z >> 8)); return s; };
+    Table T; std::vector<std::string> fr;
+    if (T.ask(0.0, B('a', 0, 3), {}, fr) != -3 || !T.looks.empty()) return bad("a look with no core was taken");
+    if (T.ask(1.0, B('a', 0, 7), { B('a', 0, 3), B('a', 4, 7) }, fr) != 1 || fr.size() != 2 || !T.looking(B('a', 0, 7)) || !T.holds(B('a', 4, 7)) || T.holds(B('a', 0, 7))) return bad("a first look: not started with its two cores");
+    if (T.ask(100.0, B('a', 0, 7), { B('a', 0, 3) }, fr) != 0 || !fr.empty() || T.looks[B('a', 0, 7)].cores.size() != 2 || T.looks[B('a', 0, 7)].t_asked != 100.0 || T.looks[B('a', 0, 7)].t_start != 1.0) return bad("asked again: not the same look with its clock set again");
+    if (T.ask(2.0, B('b', 0, 9), { B('b', 0, 3), B('b', 4, 7), B('b', 8, 9) }, fr) != -2 || T.looks.size() != 1) return bad("DIR-I153: a fifth core was taken");
+    if (T.ask(2.0, B('a', 4, 9), { B('a', 4, 7), B('a', 8, 9) }, fr) != 1 || fr.size() != 1 || fr[0] != B('a', 8, 9)) return bad("a second look sharing a core: its fresh cores are not the one new core");
+    if (T.ask(3.0, B('c', 0, 0), { B('c', 0, 0) }, fr) != -1 || T.looks.size() != 2 || T.cores().size() != 3) return bad("DIR-I153: a third look was taken");
+    if (!T.due(601.9).empty() || T.due(602.0).size() != 1 || T.due(602.0)[0] != B('a', 4, 9)) return bad("DIR-I153: a look is not due 600 s after its last asking, or one asked again is due by its start");
+    if (!T.end(B('a', 4, 9), fr) || fr.size() != 1 || fr[0] != B('a', 8, 9) || T.holds(B('a', 8, 9)) || !T.holds(B('a', 4, 7))) return bad("a look ended: the core another look holds was freed, or its own was not");
+    if (T.end(B('a', 4, 9), fr) || !fr.empty()) return bad("a look ended twice");
+    if (T.due(700.0).size() != 1 || !T.end(B('a', 0, 7), fr) || fr.size() != 2 || !T.looks.empty() || !T.cores().empty()) return bad("the last look ended: its cores are not all freed");
+    if (T.ask(701.0, B('c', 0, 0), { B('c', 0, 0), B('c', 0, 0) }, fr) != 1 || fr.size() != 1 || T.looks[B('c', 0, 0)].cores.size() != 1) return bad("a core named twice is two cores");
+    return true;
+}
+}  // namespace dirlook

@@ -38,6 +38,10 @@
 #      DIRSWARM line, `dir layout` strict=0 off_layout=0); started again with it: no DIRSWARM line, `dir layout` strict=1
 #      off_layout=1, the log's "handed to no swarm (off_layout)" line once; a card 0-7, on the edges, with the option: its two
 #      units' cores
+#   L14 (round 983, directory-spec 10.17.5, DIR-I151 to DIR-I155; mt-node v9.8zd; WRITTEN, NOT RUN) the look: a head without
+#      --dir-look refuses `dir holders MODELHEX FIRST LAST` ("the look is not on"); with it two looks start, a third is refused,
+#      nothing of a look is a want (`dir status` wanted=0, no card file, the model in no state), a want of the block ends its look
+#      and answers `wanted`. No swarm is found here: a look that finds a holder is owed in test_dirnet's frame
 # Not timing tests (each wait is a bound). Ports 35100-35199.
 #   python tools\mt-dir\test\test_dirlocal.py [--bin tools\mt-link\out\mt-node-v95a.exe] [--card tools\mt-dir\out\mt-card.exe]
 # Written 18 Nov (plan 03's 03.2), NOT RUN.
@@ -372,12 +376,45 @@ try:
         want13 = {dev_key(K13[0]): ('0-15', '40123'), dev_key(K13[2]): ('16-31', '40124')}
         ok13 = (all(x.startswith('ok') for x in w13 + f13) and h13[-1:] == ['ok 2'] and len(rows13) == 2 and all(r.get('key') in want13 and (r.get('block'), r.get('door')) == want13[r['key']] and r.get('disk') == '-'
                     and r.get('card') == '%s-%s.card' % (r['key'], r['block']) and os.path.exists(os.path.join(CH13, r['card'])) for r in rows13)
-                and o13 == 'ok 0\n' and bad13[:2] == ['bad: dir holders MODELHEX\n'] * 2 and bad13[2:] == ['bad: the model hash is 32 lower-case hex characters\n'] * 2
+                and o13 == 'ok 0\n' and bad13[0] == 'bad: dir holders MODELHEX\n' and bad13[1] == ('bad: the look is not on (--dir-look)\n' if 'M983' in st else 'bad: dir holders MODELHEX\n') and bad13[2:] == ['bad: the model hash is 32 lower-case hex characters\n'] * 2
                 and files13a == files13b and [l for l in st13a.splitlines() if l.startswith('DIR ')] == [l for l in st13b.splitlines() if l.startswith('DIR ')])
         check('L13 dir holders: the two fed cards with a store door named with their files, the one without it not; another model none; the refusals; the view, its files and `dir status` unchanged by the line (10.17.1, DIR-I149, DIR-I150)', ok13,
               '(want %s, feed %s; the line %s; another model %r; refusals %s; files %d -> %d)' % ([x.strip() for x in w13], [x.strip() for x in f13], h13, o13.strip(), [x.strip()[:40] for x in bad13], len(files13a), len(files13b)))
         stop(ph, P['h_ctl'])
     else: print('NOTE L13 (10.17.1) needs a binary of round 982 (its selftest names M982)', flush=True)
+    # ---- L14 (round 983, mt-node v9.8zd; directory-spec 10.17.5, DIR-I151 to DIR-I155): the look, `dir holders MODELHEX FIRST LAST`
+    # behind --dir-look. WRITTEN, NOT RUN. One head without the option (the refusal) and one with it. No swarm is here to find (the
+    # DHT is off), so no HOLDER row comes from a look: what is checked is the line's words, the bound of two looks, that a look is
+    # no want (`dir status` wanted=0, no file in --dir-cards, the model not in models.status), and that a want of the block ends
+    # its look. NOT KNOWN BEFORE A RUN: whether a block with no template in D\units.txt has a core (L13's wants say it has);
+    # whether a look with the DHT off says `looking` or `none` at its second asking (both are taken).
+    if 'M983' in st:
+        def head14(tag, look):
+            D = os.path.join(OUT, tag + '-hdir'); C = os.path.join(OUT, tag + '-cards'); log = os.path.join(OUT, tag + '-head.out')
+            p = start([BIN, '--udp', str(P['h_udp']), '--ctl', '127.0.0.1:%d' % P['h_ctl'], '--device-key', KH, '--dir', D, '--dir-cards', C, '--card', hcard,
+                       '--stun', 'none', '--dht-boot', 'off', '--dir-kind', '1', '--dir-dmin', '0'] + (['--dir-look'] if look else []), log)
+            return p, D, C, log
+        q14 = lambda a, z, m=MODEL: ctl(P['h_ctl'], 'dir holders %s %s %s' % (m, a, z))
+        p14, D14, C14, log14 = head14('L14a', False); time.sleep(1.0); off14 = q14(0, 15); stop(p14, P['h_ctl'])
+        p14, D14, C14, log14 = head14('L14b', True); time.sleep(1.0)
+        bad14 = [q14(15, 0), q14(0, 70000), q14('00', 15), q14(0, 15, MODEL.upper())]
+        a14 = [q14(0, 15), q14(0, 15), q14(16, 31), q14(32, 47), q14(16, 31)]; time.sleep(2.0)
+        st14 = next((l for l in ctl(P['h_ctl'], 'dir status').splitlines() if l.startswith('DIR ')), '')
+        ms14 = open(os.path.join(D14, 'models.status'), encoding='utf-8', errors='replace').read() if os.path.exists(os.path.join(D14, 'models.status')) else ''
+        cards14 = [f for f in (os.listdir(C14) if os.path.isdir(C14) else []) if f.endswith('.card')]
+        hold14 = [f for f in (os.listdir(os.path.join(D14, 'holders')) if os.path.isdir(os.path.join(D14, 'holders')) else []) if f.endswith('.card')]
+        w14 = ctl(P['h_ctl'], 'dir want %s 0 15' % MODEL); time.sleep(1.0); b14 = [q14(0, 15), q14(32, 47), q14(48, 63)]
+        stop(p14, P['h_ctl']); lg14 = open(log14, encoding='utf-8', errors='replace').read()
+        FL14, HX14, TWO14, GO14 = 'bad: FIRST LAST, 0 <= FIRST <= LAST <= 65535\n', 'bad: the model hash is 32 lower-case hex characters\n', 'bad: 2 blocks are looked at already\n', ('ok 0 looking\n', 'ok 0 none\n')
+        ok14 = (off14 == 'bad: the look is not on (--dir-look)\n' and bad14 == [FL14, FL14, FL14, HX14]
+                and a14[0] == 'ok 0 looking\n' and a14[1] in GO14 and a14[2] == 'ok 0 looking\n' and a14[3] == TWO14 and a14[4] in GO14
+                and ' wanted=0 ' in st14 and MODEL not in ms14 and not cards14 and not hold14
+                and w14.startswith('ok') and b14[0] == 'ok 0 wanted\n' and b14[1] == 'ok 0 looking\n' and b14[2] == TWO14
+                and lg14.count('ended (its block is wanted now)') == 1 and lg14.count(': a look at ') == 3)
+        check('L14 the look: refused without --dir-look; with it two looks start, a third is refused, a look is no want (wanted=0, no card file, no model state); a want of the block ends its look and answers `wanted`, and a look\'s place is free again (10.17.5, DIR-I151 to DIR-I155)', ok14,
+              '(off %r; out of form %s; asked %s; %s; models.status names the model %s; card files %d, holders files %d; want %r; after it %s; the log: started %d, ended by the want %d)' % (
+                  off14.strip(), [x.strip()[:28] for x in bad14], [x.strip() for x in a14], st14[:90], MODEL in ms14, len(cards14), len(hold14), w14.strip(), [x.strip() for x in b14], lg14.count(': a look at '), lg14.count('ended (its block is wanted now)')))
+    else: print('NOTE L14 (10.17.5) needs a binary of round 983 (its selftest names M983)', flush=True)
 finally:
     for p in procs:
         try: p.kill()
