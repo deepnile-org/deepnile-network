@@ -112,6 +112,18 @@ def wc12(case, req):
     if req: ok = a.ready and t1 != 2 and n1 == E_COUNT and len(nl) == 1 and free(a) == f0
     else: ok = a.ready and t1 == 2 and isinstance(j1, dict) and 'wc' not in j1 and 'key' not in j1 and len(nl) == 1 and not a.lines('COUNT join: its head\'s ticket and channel check')
     result(case, ok, 'ready %s; the answer\'s type %s, code %s; "wc" %s, a key %s; its line %d times' % (a.ready, t1, n1, isinstance(j1, dict) and j1.get('wc'), isinstance(j1, dict) and ('key' in j1), len(nl))); s1.close(); stop(a)
+def wc13(case, deny):   # round 978 (block-layer-spec 8l.13, WC-I11; WRITTEN, NOT RUN): a counted session; its ticket's id written into the member's denied.txt once the channel is open: the member ends the channel at its next kept count
+    hk = Key(case + '-head'); tk, tid = ticket_id(hk.hex, 1 << 40); dh = folder(case + '-h', [tk]); dm = folder(case + '-m'); a = Member(case + '-A', env=econ(dm)); st = {'go': True, 'at': None}
+    def wr():
+        while st['go'] and not a.lines('COUNT join: its head\'s ticket and channel check'): time.sleep(0.05)
+        if st['go'] and deny: open(os.path.join(dm, 'denied.txt'), 'w', newline='\n').write('# written by test_inlog.py\n%s\n' % tid); st['at'] = time.time()
+    th = threading.Thread(target=wr, daemon=True); th.start(); rc, o = head(case, [a.port], 96, env=econ(dh), key=hk); st['go'] = False; time.sleep(1.0); tx = all_of(o)
+    dl = a.lines('its ticket is in denied.txt now'); er = 'the ticket is denied' in tx + a.text()
+    if deny: ok = a.ready and st['at'] is not None and len(dl) == 1 and er and len(a.lines('COUNT join: its head\'s ticket and channel check')) == 1
+    else: ok = a.ready and rc == 0 and not dl and not er and same(o, 96)
+    result(case, ok, 'ready %s; head exit %s; the list written %s; the member\'s line %d times; "the ticket is denied" said %s' % (a.ready, rc, st['at'] is not None, len(dl), er)); stop(a)
+if want('WC13'): wc13('WC13', True)
+if want('WC13n'): wc13('WC13n', False)
 if want('WC12'): wc12('WC12', False)
 if want('WC12r'): wc12('WC12r', True)
 

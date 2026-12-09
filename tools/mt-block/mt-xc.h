@@ -15,9 +15,10 @@
 // OFF by default: nothing here is reached unless MT_BLOCK_ECONOMY=1 and MT_BLOCK_ECONOMY_DIR names a folder, and the claim, the
 // seal and the writing need the ledger's pure header beside the tree (mt-wc.h's MT_WC_PAY); without it they are stubs that say so.
 //
-// NOT CALLED BY A HEAD YET (named): a head of today makes an exam's record as its draw part alone; nothing makes the outcome part
-// and nothing gives a decoy's members a verdict (they are the second readings' round's). claim_make is reached only by the test
-// one-shot `mt-block xc claim`. A member's WREC is real today: mt-block.cpp calls hand_wrec where it keeps one.
+// CALLED BY A HEAD since round 978, behind two switches (block-layer-spec 8q, "HS3.5a's wiring"): with MT_BLOCK_EXAM_OUTCOME=1 a
+// drawn decoy's end is judged, its record gets its outcome part, and with MT_BLOCK_ECONOMY=1 too claim_make and hand_claim run on
+// a helper thread (mt-block.cpp's xo_work). Without them claim_make is reached only by the test one-shot `mt-block xc claim`.
+// A member's WREC is real today: mt-block.cpp calls hand_wrec where it keeps one.
 //
 // Nothing here changes what a member computes or what a head sends: an item is written after its record exists.
 #pragma once

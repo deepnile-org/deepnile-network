@@ -140,7 +140,7 @@ inline std::string ev_from2(const std::string & r, Ev & out) {
 // ---- the selftest's pure checks: "" or what failed
 inline std::string selftest() {
     using namespace mtdraw;
-    if (hex(net_of_text("192.0")) != "04c0000000000000" || hex(net_of_text("20010db80001")) != "0620010db8000100" || net_of_text("") != net_none() || (uint8_t) net_of_text("home-a")[0] != NET_TAG
+    if (mtdraw::hex(net_of_text("192.0")) != "04c0000000000000" || mtdraw::hex(net_of_text("20010db80001")) != "0620010db8000100" || net_of_text("") != net_none() || (uint8_t) net_of_text("home-a")[0] != NET_TAG
         || net_of_text("home-a") == net_of_text("home-b") || (uint8_t) net_of_text("300.1")[0] != NET_TAG || (uint8_t) net_of_text("1.2.3")[0] != NET_TAG) return "a network's bytes from its text";
     { std::string n = net_of_text("192.0"); n[5] = 1; if (net_ok(n)) return "an IPv4 network with a byte after it"; n = net_none(); n[0] = 9; if (net_ok(n)) return "a network of an unknown type";
       n = net_none(); n[3] = 1; if (net_ok(n)) return "no network with a byte in it"; if (!net_ok(net_of_text("192.0")) || !net_ok(net_of_text("20010db80001")) || !net_ok(net_of_text("x")) || !net_ok(net_none())) return "a good network refused"; }
@@ -153,7 +153,7 @@ inline std::string selftest() {
     {   std::string ch(32, '\0'); for (auto & m : e.msgs) ch = sha256("DNILE-CHAIN1" + ch + le(m.pos0, 4) + le(m.rows, 4) + m.h_in);
         const std::string pre = "DNILE-VOTE1" + e.block + le(25, 4) + le(39, 4) + le(4, 4) + e.accuser + e.conv + sha256(e.kind);
         const std::string hA(16, '\xaa'), hB(16, '\xbb'); auto sg = [&](const mtid::DevKey & k, const std::string & h) { return sign(k, pre + ch + le(2, 4) + le(1, 4) + h); };
-        e.votes = { { e.examinee, hA, sg(exm, hA), e.exm_net }, { key_of(v2), hB, sg(v2, hB), net_of_text("198.51") }, { key_of(v3), hB, zeros(64), net_none() } }; }
+        e.votes = { { e.examinee, hA, sg(exm, hA), e.exm_net }, { key_of(v2), hB, sg(v2, hB), net_of_text("198.51") }, { key_of(v3), hB, mtdraw::zeros(64), net_none() } }; }
     const std::string rec = ev_seal(e, acc, cl, po); Ev b;
     if (rec.empty() || rec.size() != 5 + 32 + 32 + 8 + 32 + 12 + 8 + 2 + e.kind.size() + 4 + 12 + 4 + 80 + 4 + 4 + 3 * 120 + 32 + 1 + 8 + 8 + 64) return "a DNEX4's size";
     if (!ev_read(rec, b).empty() || b.accuser != key_of(acc) || b.examinee != e.examinee || b.t != e.t || b.kind != e.kind || b.tokens != e.tokens || b.msgs.size() != 2 || b.msgs[1].h_in != e.msgs[1].h_in || b.failed != 1

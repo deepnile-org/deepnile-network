@@ -443,6 +443,16 @@ inline void member_served(MemSess & w, uint64_t rows) { if (w.on) dnecon::wbound
 inline unsigned long long member_served_n(const MemSess & w) { return (unsigned long long) w.b.served; }
 inline unsigned long long member_counted_n(const MemSess & w) { return (unsigned long long) w.b.counted; }
 inline void member_close(MemSess & w) { if (w.on) dnecon::wbound_close(w.b); w = MemSess(); }
+// round 978 (block-layer-spec 8l.13, WC-I11; economy-protocol-spec 20.3 (c)): after a count of this channel was kept: true when the
+// channel's ticket is a line of the folder's denied.txt now: the bound is ended (the ledger's wbound_denied) and the session ends
+// with ERROR "the ticket is denied". A list that cannot be read whole ends nothing here (named in the spec)
+inline bool member_denied(MemSess & w) {
+    if (!w.on || w.b.state >= dnecon::WB_ENDED) return false;
+    std::string why; if (denied_has(w.t.id, why) != 1) return false;
+    dnecon::wbound_denied(w.b); return true;
+}
+// round 978 (block-layer-spec 8q, "HS3.5a's wiring"): the head's channel of this session now (16 bytes; empty: none)
+inline B head_channel(const HeadSess & w) { return w.ch.c.channel.size() == 16 ? w.ch.c.channel : B(); }
 
 // ---- a test one-shot (named: a lab ticket from a test key, so that no suite file spells a text of the ledger's):
 //   mt-block wc-ticket <ticket key seed, 64 hex> <cluster 64 hex> <pool 64 hex> <epoch> <ticket id 32 hex> <head key 64 hex> <limit> [<valid>]
@@ -476,6 +486,8 @@ inline void member_served(MemSess &, uint64_t) {}
 inline unsigned long long member_served_n(const MemSess &) { return 0; }
 inline unsigned long long member_counted_n(const MemSess &) { return 0; }
 inline void member_close(MemSess &) {}
+inline bool member_denied(MemSess &) { return false; }   // round 978
+inline B head_channel(const HeadSess &) { return B(); }   // round 978
 inline int ticket_cmd(int, char **) { fprintf(stderr, "wc-ticket: %s\n", not_built()); return 2; }
 #endif
 

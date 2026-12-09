@@ -69,6 +69,9 @@
 #   (round 842: SX41a-SX41f, HS3.3e1: a decoy's first prompt at his op; card's more_mb)
 #   (round 976: SX21f, SX21g, HS3.3e3: a drawn decoy's project behind MT_BLOCK_EXAM_PROJECTS, its mark at a stall and at a prompt
 #    cut by a close; WRITTEN, NOT RUN)
+#   (round 978: SX19a-SX19c, HS3.5a's wiring behind MT_BLOCK_EXAM_OUTCOME: a drawn decoy's verdicts, its record's outcome part,
+#    its claim; SX14a-SX14d, HS3.4b and HS3.4c's take behind MT_BLOCK_EXAM_CHOOSE: a decoy's own members, the host's take;
+#    WRITTEN, NOT RUN)
 #   (round 848: SX41a's and SX41b's plain runs send T2 one second after T1 and read his first words of T2 as the decoy runs: their result
 #         lines carry both times and the difference, read, not judged; tests owed 313)
 #   (round 849: SX41a's and SX41b's result lines carry the abandon's times from the decoy's log (8q HS3.3e2a), read, not judged)
@@ -1555,6 +1558,85 @@ def case_sx21g():   # round 976 (8q HS3.3e3 (10)): SX41d's frame (one block, the
               and len(pl) == 1 and pl[0][7] == '1' and rc == 0 and len(ds) == 1 and 'DECOY' not in his_lines(h.text()).replace('EXAM DECOY: ', ''))
     result('SX21g', ok, 'the entry %s; ready %s; JOINING done seen %s; his first words of T2 %s; its project %s; its end "%s"; the MARK line %s; its p line %s; decoy folders %d; exit %s' % (
         e and e[0], rdy, j, fw, pid, rec_end(rt)[:110], mk and mk.group(0)[:150], pl[:1], len(ds), rc))
+def mem978(w, tag, env=None, split=25, end=None):   # round 978: a member with a key file of its own (a verdict and the sets of 3.5 name a key)
+    e = {'MT_BLOCK_KEY_FILE': os.path.join(w.d, tag + '.key')}; e.update(env or {}); return w.member(tag, e, split, end)
+def out978(dd): p = os.path.join(dd, 'outcome.txt'); return open(p, encoding='utf-8', errors='replace').read() if dd and os.path.exists(p) else ''
+def run978(name, n_mem, env=None):   # round 978 (8q "HS3.5a's wiring" (9)): one folder, one head key: a first process's draw (its entry and its record), then run46's second process that carries it
+    w = World(name); kf = os.path.join(w.d, 'head.key'); ms_ = [mem978(w, 'm%d' % (i + 1)) for i in range(n_mem)]; ad = [m.addr() for m in ms_]
+    h1, ends1, rc1, rdy1 = conversation(w, ad, head_env={'MT_BLOCK_KEY_FILE': kf}, tag='h1'); pend = sorted(glob.glob(os.path.join(w.evid, 'draws', 'pending', '*'))); recs = w.records()
+    fp = os.path.join(w.d, 'figures.txt'); open(fp, 'w', encoding='utf-8', newline='\n').write(figs46())
+    e = dict(SX15_ENV); e.update({'MT_BLOCK_EXAM_SHARE': None, 'MT_BLOCK_EXAM_FIGURES': fp, 'MT_BLOCK_EXAM_SEED_FILE': SEEDF, 'MT_BLOCK_EXAM_SEED': '7', 'MT_BLOCK_KEY_FILE': kf}); e.update(env or {})
+    h = w.head('h', e); h.send(open_msg(ad)); rdy = h.wait(evk('ready'), 240)[1] is not None; ends = []; dn = False
+    if rdy and len(pend) == 1:
+        ends.append(turn(h, T1, mw=24, limit=300)); dn = dkw46(w, h, r'D_DONE')
+        for tx in (T2, T3): ends.append(turn(h, tx, limit=300))
+    rc = h.close(); time.sleep(0.5); w.stop(); ds = dks46(w); lt, rt, dd = ds[0] if len(ds) == 1 else ('', '', '')
+    evs = [{k: v for k, v in x.items() if k not in ('_t', 'ms')} for x in h.ev if x.get('ev') in ('words', 'retract', 'end')]
+    return {'w': w, 'pend': len(pend), 'recs': recs, 'rdy': rdy, 'done': dn, 'ends': ends, 'rc': rc, 'ev': evs, 'tx': h.text(), 'lt': lt, 'rt': rt, 'ot': out978(dd), 'nd': len(ds)}
+OUT978 = {'MT_BLOCK_EXAM_OUTCOME': '1'}
+def case_sx19a():   # round 978 (8q "HS3.5a's wiring" (9)): two members, plain addresses (strangers), two keys: each one's every answered message compared by the other: two PASS, the outcome part written, the record still verified; his events the unset run's
+    r = run978('SX19a', 2, OUT978); p = run978('SX19a-unset', 2)
+    v = re.findall(r'^OUTCOME (PASS|FAIL|VOID) ', r['ot'], re.M); wr = 'OUTCOME: its record\'s outcome part written: ' in r['ot']; rec = r['recs'][0] if len(r['recs']) == 1 else None
+    j = r['w'].judge(rec) if rec else (None,) * 6
+    ok = bool(r['pend'] == 1 and r['rdy'] and p['rdy'] and r['done'] and p['done'] and v == ['PASS', 'PASS'] and wr and j[0] == 0 and 'OUTCOME: ' in r['lt'] and not p['ot'] and 'OUTCOME' not in p['lt']
+              and 'EXAM OUTCOME: 1 decoys\' ends handed' in r['tx'] and 'EXAM OUTCOME' not in p['tx'] and r['ev'] == p['ev'] and done_all(r['ends'], 3) and r['rc'] == 0 and p['rc'] == 0 and r['nd'] == 1)
+    result('SX19a', ok, 'pending entries %s; ready %s and %s; D_DONE seen %s and %s; its verdicts %s; the outcome part written %s; draw-verify exit %s (%s); the unset run: outcome.txt %d bytes; his events %s the unset run\'s (%d and %d); exits %s and %s; outcome.txt: %s' % (
+        r['pend'], r['rdy'], p['rdy'], r['done'], p['done'], v, wr, j[0], j[2], len(p['ot']), 'EQUAL to' if r['ev'] == p['ev'] else 'UNLIKE', len(r['ev']), len(p['ev']), r['rc'], p['rc'], r['ot'][:400].replace('\n', ' / ')))
+def case_sx19b():   # round 978: one member alone: nobody compared its answers: one VOID, its block not judged
+    r = run978('SX19b', 1, OUT978); v = re.findall(r'^OUTCOME (PASS|FAIL|VOID) [^\n]*', r['ot'], re.M)
+    ok = bool(r['pend'] == 1 and r['rdy'] and r['done'] and len(v) == 1 and v[0].startswith('OUTCOME VOID ') and 'an answered message nobody compared' in v[0] and '(not judged)' in r['ot']
+              and 'OUTCOME: its record\'s outcome part written: ' in r['ot'] and done_all(r['ends'], 3) and r['rc'] == 0)
+    result('SX19b', ok, 'pending entries %s; ready %s; D_DONE seen %s; its verdict lines %s; exit %s; outcome.txt: %s' % (r['pend'], r['rdy'], r['done'], v, r['rc'], r['ot'][:400].replace('\n', ' / ')))
+def case_sx19c():   # round 978: SX19a with the economy's switch and a folder: its claim's file; without the switch: the line that says so (the public form: "this form has no pay path")
+    d = os.path.join(ARGS.out, 'SX19c-econ'); os.makedirs(d, exist_ok=True)
+    r = run978('SX19c', 2, dict(OUT978, MT_BLOCK_ECONOMY='1', MT_BLOCK_ECONOMY_DIR=d)); p = run978('SX19c-off', 2, OUT978)
+    cm = re.search(r'^OUTCOME: its claim written: (.*?)(?: \(|$)', r['ot'], re.M); nopay = 'no claim: this form has no pay path' in r['ot']
+    ok = bool(r['pend'] == 1 and r['rdy'] and p['rdy'] and r['done'] and p['done'] and ((cm and os.path.exists(cm.group(1).strip())) or nopay)
+              and ('OUTCOME: no claim: MT_BLOCK_ECONOMY is off' in p['ot'] or 'no claim: this form has no pay path' in p['ot']) and r['rc'] == 0 and p['rc'] == 0)
+    result('SX19c', ok, 'ready %s and %s; D_DONE seen %s and %s; its claim\'s line %s (the form without the pay path: %s); with the economy off: %s; exits %s and %s' % (
+        r['rdy'], p['rdy'], r['done'], p['done'], cm and cm.group(0)[:160], nopay, [l for l in p['ot'].splitlines() if 'no claim' in l][:1], r['rc'], p['rc']))
+CH978 = {'MT_BLOCK_EXAM_CHOOSE': '1'}
+def run14(name, extra, env=None, kill=False):   # round 978 (8q "HS3.4a's keeping, HS3.4b and HS3.4c's take" (10)): run41b's two blocks with key files, `extra` more candidates a block in a candidates file (each its own network), a forced decoy
+    w = World(name); m1 = mem978(w, 'm1', dict(SX25F_MEM, LLAMA_MT_PART='4:25:32'), 25, 32); m2 = mem978(w, 'm2', dict(SX25F_MEM, LLAMA_MT_PART='4:32'), 32); xs = []
+    for i in range(extra): xs.append((mem978(w, 'x1-%d' % i, dict(SX25F_MEM, LLAMA_MT_PART='4:25:32'), 25, 32), 25)); xs.append((mem978(w, 'x2-%d' % i, dict(SX25F_MEM, LLAMA_MT_PART='4:32'), 32), 32))
+    cf = os.path.join(w.d, 'cands.txt'); open(cf, 'w', newline='\n').write(''.join('%s@x%d b=%d\n' % (m.addr(), k, b) for k, (m, b) in enumerate(xs)))
+    e = dict(SX15_ENV); e.update(dk_env(w)); e.update({'MT_BLOCK_KEY_FILE': os.path.join(w.d, 'head.key')}); e.update(env or {})
+    if extra: e['MT_BLOCK_CANDIDATES'] = cf
+    h = Head(w.d, 'h', e); h.send(open_msg([[m1.addr()], [m2.addr()]], cuts=[32])); rdy = h.wait(evk('ready'), 240)[1] is not None; ends = []; j = False; live = None
+    if rdy:
+        ends.append(turn(h, T1, mw=24, limit=300)); j = dk_wait(w, h, r'JOINING done|JOINING ended|PENDING', 120)
+        if kill: live = not rec_end(dk_read(w)[1]); m1.kill(); time.sleep(0.5)   # live: the decoy had not ended when his block 1's member was killed
+        ends.append(turn(h, T2, mw=12, limit=300)); time.sleep(0.5)
+    rc = h.close(); time.sleep(0.3); w.stop(); lt, rt, nd = dk_read(w)
+    evs = [{k: v for k, v in x.items() if k not in ('_t', 'ms')} for x in h.ev if x.get('ev') in ('words', 'retract', 'end')]
+    return {'rdy': rdy, 'j': j, 'ends': ends, 'rc': rc, 'lt': lt, 'rt': rt, 'nd': nd, 'tx': h.text(), 'ev': evs, 'his': {m1.port, m2.port}, 'xp': {m.port for m, b in xs}, 'live': live}
+def ports978(t): return {int(x) for x in re.findall(r'\(port (\d+)\)', t)}
+def case_sx14a():   # round 978: the decoy's two sessions are at candidates' ports, none at a port of his; nothing of his members "given at the start" in its log
+    r = run14('SX14a', 2, CH978); jn = re.search(r'JOINING done: (\d+) sessions', r['lt']); dp = ports978(r['lt'])
+    ok = bool(r['rdy'] and r['j'] and jn and int(jn.group(1)) == 2 and dp and dp <= r['xp'] and not (dp & r['his']) and 'given at the start' not in r['lt'] and 'chosen for a decoy off' in r['lt'] + r['tx']
+              and 'EXAM CHOOSE: 0 decoys closed for the host' in r['tx'] and done_all(r['ends'], 2) and r['rc'] == 0 and r['nd'] == 1)
+    result('SX14a', ok, 'ready %s; its JOINING line %s; its ports %s, his %s, the candidates\' %s; "given at the start" in its log %s; its end "%s"; exit %s' % (
+        r['rdy'], jn and jn.group(0), sorted(dp), sorted(r['his']), sorted(r['xp']), 'given at the start' in r['lt'], rec_end(r['rt'])[:110], r['rc']))
+def case_sx14b():   # round 978: no candidate beyond his members: its JOINING ends with the block's word, no session of his devices; his answers done
+    r = run14('SX14b', 0, CH978); w_ = 'no candidate of block 1 outside the host conversation\'s devices and networks'
+    ok = bool(r['rdy'] and w_ in r['lt'] + r['rt'] and 'JOINING done' not in r['lt'] and not (ports978(r['lt']) & r['his']) and done_all(r['ends'], 2) and r['rc'] == 0)
+    result('SX14b', ok, 'ready %s; the block\'s word %s; JOINING done %s; its ports %s; its end "%s"; his ends %s; exit %s' % (
+        r['rdy'], w_ in r['lt'] + r['rt'], 'JOINING done' in r['lt'], sorted(ports978(r['lt'])), rec_end(r['rt'])[:110], [x and x.get('reason') for x in r['ends']], r['rc']))
+def case_sx14c():   # round 978: one candidate a block, the decoy's; his block 1's member killed: his replacement takes it at once, the decoy closed for the host. TIMING: void when the decoy had ended before the kill
+    r = run14('SX14c', 1, CH978, kill=True)
+    if r['rdy'] and r['live'] is False: log('SX14c  VOID  the decoy had ended before his member was killed: run it again'); return
+    tk = re.search(r'EXAM: a decoy closed for the host: (\d+) conversations, (\d+) sessions told BYE', r['tx'])
+    ok = bool(r['rdy'] and r['j'] and tk and int(tk.group(1)) == 1 and 'for the host: ' in rec_end(r['rt']) and 'EXAM CHOOSE: 1 decoys closed for the host' in r['tx']
+              and len(r['ends']) == 2 and r['ends'][1] is not None and r['ends'][1].get('reason') == 'done' and r['rc'] == 0)
+    result('SX14c', ok, 'ready %s; the decoy joined %s; the take\'s line %s; its end "%s"; his second answer %s; exit %s' % (
+        r['rdy'], r['j'], tk and tk.group(0), rec_end(r['rt'])[:140], r['ends'][1:] and r['ends'][1] and r['ends'][1].get('reason'), r['rc']))
+def case_sx14d():   # round 978: SX14a with the switch unset: the decoy's sessions are his given members' (today's); nothing of the switch in his log; his events those of the run with the switch
+    r = run14('SX14d', 2); a = run14('SX14d-on', 2, CH978); dp = ports978(r['lt'])
+    ok = bool(r['rdy'] and a['rdy'] and r['j'] and dp and dp <= r['his'] and 'given at the start' in r['lt'] and 'EXAM CHOOSE' not in r['tx'] and 'chosen for a decoy off' not in r['lt'] + r['tx']
+              and len(r['ev']) == len(a['ev']) and [x.get('ev') for x in r['ev']] == [x.get('ev') for x in a['ev']] and [x for x in r['ev'] if x.get('ev') != 'words'] == [x for x in a['ev'] if x.get('ev') != 'words']
+              and ''.join(x.get('text', '') for x in r['ev'] if x.get('ev') == 'words') == ''.join(x.get('text', '') for x in a['ev'] if x.get('ev') == 'words') and done_all(r['ends'], 2) and r['rc'] == 0 and a['rc'] == 0)
+    result('SX14d', ok, 'ready %s and %s; its ports %s, his %s; "given at the start" %s; EXAM CHOOSE in his log %s; his events %d and %d with the switch; exits %s and %s' % (
+        r['rdy'], a['rdy'], sorted(dp), sorted(r['his']), 'given at the start' in r['lt'], 'EXAM CHOOSE' in r['tx'], len(r['ev']), len(a['ev']), r['rc'], a['rc']))
 def case_sx41l():   # round 885 (8q HS3.3e2b (8)): SX41a's frame with the exam's share: its T_ENDC, its member's T_WACK, its PARK and its end line before its catch-up in his pause 2
     w = World('SX41l'); r = run47(w, env=sx41_exam(w), m_env=SX41_HELD, mid=sx41_mid(w, r"D_PROMPT's abandon: block 1's answer in"), turns=2, waits=(None, r'answer 1: \w+ after \d+ words'))
     wp = World('SX41l-plain'); p = run47(wp, env=sx41_exam(wp), m_env=SX41_HELD, decoy=False, turns=2, mid=sx41_plain_mid())
@@ -1898,7 +1980,8 @@ CASES = [('SX6a', case_sx6a), ('SX6b', case_sx6b), ('SX6c', case_sx6c), ('SX6d',
          ('SX41h', case_sx41h), ('SX41h-b', case_sx41h_base), ('SX41i', case_sx41i), ('SX41j', case_sx41j), ('SX41o', case_sx41o), ('SX41p', case_sx41p), ('SX41q', case_sx41q),
          ('SX46h', case_sx46h), ('SX18e', case_sx18e), ('SX13a', case_sx13a),   # round 917
          ('SX48a', case_sx48a), ('SX48b', case_sx48b), ('SX49', case_sx49), ('SX41k', case_sx41k), ('SX41r', case_sx41r),   # round 966 (written, not run)
-         ('SX21f', case_sx21f), ('SX21g', case_sx21g)]   # round 976 (written, not run)
+         ('SX21f', case_sx21f), ('SX21g', case_sx21g),   # round 976 (written, not run)
+         ('SX19a', case_sx19a), ('SX19b', case_sx19b), ('SX19c', case_sx19c), ('SX14a', case_sx14a), ('SX14b', case_sx14b), ('SX14c', case_sx14c), ('SX14d', case_sx14d)]   # round 978 (written, not run)
 log('test_exams.py (round 673): %s, %s' % (ARGS.exe, time.strftime('%Y-%m-%d %H:%M:%S')))
 for name, fn in CASES:
     if not want(name): continue
