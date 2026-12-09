@@ -162,6 +162,7 @@ struct NodeConf {
     uint8_t room = 2, claim = 1; // 03.8: the emulator's card: its free places, its speed claim (HV3)
     bool dialback = false;       // 03.10 (directory-spec 13): it asks for dial-backs (mt-node: its one asking core) and answers them; off: the emulator's older cases
     bool relay_offer = false;    // 03.10: its relay offer is on (field 14 only while the last dial-back said reachable: DIR-I25)
+    bool no_announce = false;    // round 974 (directory-spec 13.8, DQ-I3): it announces at no meeting point, whatever its door or its dial-back says (a quiet member; false: as before)
     dialback::Conf db;           // 03.10: the dial-back's timers
     uint16_t run0 = 0xFFFF; uint8_t span = 1;   // v9.5p (14.2): the emulator's own card's run: its first unit and its units (0xFFFF: its own block)
 };
@@ -1077,6 +1078,7 @@ private:
         }
     }
     void meet_tick(double t) {   // only a holder whose door is reachable announces (M1): 8d's PROVED, or 03.10's last dial-back
+        if (c_.no_announce) return;   // round 974 (13.8, DQ-I3): v9.8w and v9.8x held a quiet member back by `reachable_` alone, and its dial-back's verdict still announced it
         if (!reachable_ && !(c_.dialback && db_.reachable(t))) return;
         const double u = unix_s(t); const uint32_t day = (uint32_t) (u / 86400.0); const bool late = std::fmod(u, 86400.0) >= 86400.0 - 600.0;   // from 23:50 UTC also the next day's
         if (c_.member && have_own_ && t >= t_ann_) {

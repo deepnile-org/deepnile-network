@@ -50,13 +50,29 @@ from the other sources after 500 ms; a source that gave nothing in a minute aske
 asks unanswered; SIM-C23, SC25), `--sample-tag` (5c.4 (2), 5c.5, 5c.6: a SAMPLE's answer carries its draw's targets and is
 read only against that draw, a late one too; a late disagreement finishes the draw again; DIR-I47, SC26). Pieces 8
 (`--half-open P`) and 10 (`--view 5c11`) were left whole in round 969: neither option exists.
+Round 974, part 1 (9 Dec 2026; open item 34 (h): the faults round 969 found here, the first four): SIM-C18 counted in a run
+with `--regraft` (9a.15's piece 1: a GRAFT to one announcer more than twice for one card; SC27); the selfchecks' list below
+brought to the file's; MEAS_AGAIN_S's 9 minutes named by their decision (12.1); with `--sample-tag` an entry silent at its
+draw's end is kept until its answer can no longer be read (5c.4 (2): 30 s), not dropped at 2 s (SC28).
+Round 974, part 2 (9 Dec 2026; the same list's two faults of one rule: a lost DISCONNECT leaves a one-sided link, on_ping
+does not look at its sender): `--relink` (off by default), 5a.4's DIR-I45: a PING from a key outside the active view is
+ACKed, then, once a key every 2 s, answered by a NEIGHBOR (low: the view short, the guard allowing) or a DISCONNECT; the
+other end, holding us, says yes and we take it back; `--relink count` only samples the one-sided link ends each minute
+(SC29). 9a.15's piece 8 stays unbuilt: no `--half-open`, nothing of 5a.3, no model check of DIR-I45.
+Round 974, part 3 (9 Dec 2026; the same list's last two, each off by default): `--store-prune` (5c, 5c.4, 5c.5: the head's
+store pruned every 10 s: kept, every key a held list names, its sources' cards, the running draw's and, 32 s long, the
+last two ended draws'; SC30), `--update-any` (5a.5, 5c: a head takes an UPDATE's event from any key, not only from a
+source or a replaced one; SC31).
+Round 974, part 4 (9 Dec 2026): a ninth fault, of the selfcheck itself: SC26 kept its second result in t0, the selfcheck's
+start time, so the selfcheck's last line (its count and its seconds) ended in a TypeError; that result is t26 now.
 What is not modelled is named in directory-spec 9a.5. The memory bound (the guide's rule: the drive): `mem_estimate`
 runs before anything is allocated; a size over --mem-max-gb (2 GB) is refused, and nothing over 8 GB ever starts; the
 process's own memory is read every 65,536 events and the run stops (exit 3) over the bound.
   python swarmsim.py --mode swarm --members 600 --minutes 60 --seed 1 --case SS1 --json out.json
   python swarmsim.py --mode domains --seed 1 --case SS6 --json out.json
   python swarmsim.py --mode topk --members 100000 --chains 1000 --seed 1 --case SS7 --json out.json
-  python swarmsim.py --selfcheck          (the model's own checks SC1-SC15: seconds, a few hundred members at most)
+  python swarmsim.py --selfcheck          (the model's own checks SC1-SC31: seconds, a few hundred members at most;
+                                          round 974: the text said SC1-SC15 while the file held SC1-SC26)
 """
 import argparse, bisect, heapq, json, math, os, random, sys, time
 from array import array
@@ -131,6 +147,9 @@ HIDE_AGE_S, HIDE_MISSES, HIDE_WINDOW_S = 30.0, 3, 600.0
 HIDE_HELD_S = 60.0                # 5c.3: a card counts toward hiding once the head has held a card of its key 60 s
 MEAS_KEEP, MEAS_BYE_S, MEAS_AGAIN_S = 32, 600.0, 540.0   # 5a.5: a member's last 32 measurers; those of the last 10 minutes
 # get its goodbye; a head measures a ranked key again every 9 minutes (5a.5's figure for 5c's meas_again_s)
+# (round 974: the 9 minutes are 12.1's decision of 18 Nov, "`ViewConf::meas_again_s`, was 30"; 5a.5, 5c.9 and 5c.15 say 9
+# minutes or 540 s too, mt-view.h holds 540; 5c's own sentence "measured again after 30 minutes" is the older text. Named:
+# only `--bye-measurers` measures a key again; a run without it counts a ranked key's measure once, at its entry)
 NEWS_EAGER, NEWS_RELAY_S, NEWS_RATE, NEWS_BURST = 2, 60.0, 4.0, 8.0   # 5a.11 (4): a new key's card to the 2 neighbours that
 # relayed the latest within 60 s; 4 such cards a second, a burst of 8
 CACHE_N, CACHE_NET = 64, 4        # 5a.11 (2): the cache holds 64 hints, the reachable first, 4 a network
@@ -149,6 +168,8 @@ OWN_Q = -1e17                     # 5a.12 (1): "the card of ours you hold" (the 
 GIVE_NEXT_S, GIVE_EVERY_S, GIVE_GRACE_S, GIVE_MISSES, GIVE_FORGET_S = 0.5, 60.0, 5.0, 3, 65.0   # 5c.8 (1)-(3)
 LATE_S, REPICK_WAIT_S, REPICK_GAP_S = 30.0, 2.0, 600.0   # 5c.4: a late answer within 30 s of its draw's end; the draw
 # finished again 2 s after a disagreement, at most once in 10 minutes
+# -- round 974 (directory-spec 9a.15, piece 1): the model check of 5b.4, counted only in a run with --regraft
+C18 = 'SIM-C18 a GRAFT to one announcer more than twice for one card (5b.4)'
 # (the observer caps are options since round 363: --obs-swarm 6, --obs-net 2, --obs-cap 24: G.5 (e), 5c)
 PINGS_PER_CAND = 3
 PIG_KEEP = 64                     # a node's piggyback queue: 64 events at most, the oldest out (mt-swarm.h's flood(); the spec
@@ -327,7 +348,7 @@ class Node:   # one device's state in one swarm
                  'pig', 'ih', 'ihp', 'want', 'tk', 'obs', 'topidx', 'myinc', 'failed', 'eager', 'lazy', 'acc_t',
                  'nbp', 'card', 'tickn', 'empty_since', 'tkd', 'rect', 'rec', 'alv', 'beat', 'fw', 'fillp', 'nba',
                  'pin', 'vo', 'ans', 'meas', 'rl', 'cache', 'nw', 'lf', 'quiet', 'vs', 'told', 'heard', 'qt', 'took', 'missed', 'oa',
-                 'oam', 'oat', 'deaf')
+                 'oam', 'oat', 'deaf', 'rk')
 
     def __init__(n, d, w, M):
         n.d, n.w, n.gen = d, w, 0
@@ -357,6 +378,7 @@ class Node:   # one device's state in one swarm
         # the misses in a row, the last answer (5a.12); the members a deaf minute asked -> when (5a.11 (5))
         n.lf, n.quiet, n.vs, n.told, n.heard, n.qt = None, {}, {}, {}, {}, None
         n.took, n.missed, n.oa, n.oam, n.oat, n.deaf = NONE, [], {}, {}, {}, {}
+        n.rk = {}   # round 974 (5a.4, DIR-I45; --relink today): a key -> our last answer to its one-sided PING (one a 2 s)
 
 
 class Obs:    # a member's state for one observer (a head) in one swarm
@@ -434,6 +456,13 @@ class SwarmSim:
         s.o_proof = A.source_proof                     # piece 7: 5c.8
         s.o_tag = A.sample_tag                         # piece 9: 5c.4 (2), 5c.5, 5c.6 by a tag
         s.o_nb = s.o_join or s.o_alone or s.o_mutes    # what a neighbour named to us is noted (5a.7's sign)
+        # round 974 (5a.4's DIR-I45, a link held by both ends; found by round 969: a lost DISCONNECT leaves a one-sided
+        # link and on_ping does not look at its sender): the rule behind --relink today, off by default; count: the
+        # one-sided link ends sampled each minute and nothing else (a read: no draw, no event, no datagram)
+        s.o_relink = A.relink == 'today'
+        s.o_rlc = A.relink != 'off'
+        s.o_prune = A.store_prune                      # round 974: 5c's prune of the head's store (5c.4, 5c.5's keeps)
+        s.o_upd = A.update_any                         # round 974: 5a.5, 5c: an UPDATE's event from any key
         # ---- devices: 0..M-1 members (a pool of 2 S under d06), M..D-1 heads
         sh = [float(x) for x in A.classes.split(',')]
         tot = sum(sh)
@@ -612,6 +641,17 @@ class SwarmSim:
         if s.o_tag:
             s.cnt.update(dict.fromkeys(['sample_late_read', 'sample_unowed', 'draw_disagree_late', 'draw_repicks',
                                         'draw_repick_slots'], 0))
+            s.cnt['entries_late_dropped'] = 0   # (round 974: 5c.4 (2), an entry dropped 30 s after a draw it never answered)
+        if A.regraft:   # round 974 (9a.15, piece 1; 5b.4): the piece's model check, in a run that carries the piece
+            s.chk[C18] = 0
+        if s.o_rlc:   # round 974 (5a.4, DIR-I45): the sample; and the rule's own counts
+            s.cnt.update(dict.fromkeys(['link_ends_sampled', 'link_ends_one_sided'], 0))
+        if s.o_relink:
+            s.cnt.update(dict.fromkeys(['relink_nb', 'relink_disc', 'relink_taken'], 0))
+        if s.o_prune:   # round 974: the cards the prune dropped; the most one head's store of one swarm held after a prune
+            s.cnt.update(dict.fromkeys(['store_pruned', 'store_max'], 0))
+        if s.o_upd:     # round 974: the UPDATEs taken from a key that was neither a source nor a replaced one
+            s.cnt['update_other'] = 0
         s.refuted, s.cut = {}, {}
         s.cutme = {}   # 5a.8 (round 363): X's own cut of an accuser (no ticket, no NEIGHBOR, no JOIN), apart from the others'
         s.view_max = s.pres_max = s.cards_max = 0
@@ -898,6 +938,55 @@ class SwarmSim:
         nx = s.nodes[w][x]
         if d in nx.act:
             s.unlink1(nx, d, False)
+            if s.o_relink:   # round 974 (5a.4: "drops us from its active view, keeps us passive and fills"; mt-swarm.h's
+                s.add_passive(nx, d)   # remove_active): only with --relink today (off: the model's DISCONNECT as it was)
+
+    def relink(s, n, k):
+        """round 974 (directory-spec 5a.4, DIR-I45; --relink today; mt-swarm.h's relink): n got a PING from k, a key
+        outside its active view: the link is one-sided (k holds n). Once a key every 2 s: a NEIGHBOR, low, when n's view
+        is short, k is not cut off by n, not dropped as silent, not held LEFT, and the guard allows it (5a.2's gate is
+        held by construction: 9a.15); else a DISCONNECT, which k takes only while it holds n in its active view."""
+        t = s.now
+        if t - n.rk.get(k, NONE) < 2.0:
+            return
+        n.rk[k] = t
+        if len(n.rk) > 256:
+            n.rk = {y: v for y, v in n.rk.items() if t - v <= 60.0}
+        d, w = n.d, n.w
+        if len(n.act) < s.FAN and not s.is_cutme(w, d, k) and not (s.o_alone and s.is_quiet(n, k)) \
+                and n.st[k] != LEFT and s.guard_ok(n, k):
+            n.nba[k] = t
+            s.cnt['relink_nb'] += 1
+            s.send(d, k, NB_B + s.nb_x(), K_NB, s.on_neighbor, (w, 0) + s.nb_card(n))
+        else:
+            s.cnt['relink_disc'] += 1
+            s.send(d, k, DISC_B, K_DISC, s.on_disc, (w,))
+
+    def link_half(s, w, a, b):
+        """round 974 (5a.4, DIR-I45; --relink today): a takes b into its active view while b already holds a (b's
+        NEIGHBOR_REPLY said yes with its ticket): a's end of link() alone; b's end is as it was."""
+        na, nb = s.nodes[w][a], s.nodes[w][b]
+        if b in na.act or a == b:
+            return
+        t = s.now
+        if s.o_nb:
+            s.nb_new(na, b)
+        na.act.append(b)
+        if b in na.pas:
+            na.pas.remove(b)
+        na.rr.insert(s.rng.randint(na.ri, len(na.rr)), b)   # SWIM: a new member at a random place of the round
+        na.tk[b] = t                                         # the ticket in b's reply
+        na.tkd[b] = len(nb.act)
+        na.empty_since = None
+        if s.plum:
+            na.eager.add(b)
+            na.lazy.discard(b)
+        s.stand(a, b, 1)
+        s.cnt['relink_taken'] += 1
+        s.send(a, b, TICKET_B, K_TICKET, s.on_ticket, (w, t, len(na.act)))   # a's ticket to b again (b's may have lapsed)
+        s.renew(na, b)
+        s.link_alive(na, b)
+        s.sync(w, a, b)
 
     def add_passive(s, n, x):
         if x == n.d or x in n.act or x in n.pas or n.st[x] in (DEAD, LEFT) or n.seq[x] <= NONE:
@@ -1000,6 +1089,16 @@ class SwarmSim:
                 s.lone_refused(n, b)
             elif s.is_quiet(n, b):
                 acc = 0
+        if s.o_relink and b not in n.act and a in nb.act and s.online[b]:
+            # round 974 (5a.4, DIR-I45; --relink today): the other end holds us and we do not hold it: its yes takes it
+            # back when our view and guard still allow (our end alone: link_half); else it is told (mt-swarm.h's
+            # NEIGHBOR_REPLY: no room, the guard, a key dropped as silent: a DISCONNECT)
+            if acc and len(n.act) < s.FAN and s.guard_ok(n, b):
+                s.link_half(w, a, b)
+            else:
+                s.cnt['relink_disc'] += 1
+                s.send(a, b, DISC_B, K_DISC, s.on_disc, (w,))
+            return
         if acc and b not in n.act and s.online[b] and len(n.act) < s.FAN and len(nb.act) < s.FAN \
                 and s.guard_ok(n, b) and s.guard_ok(nb, a):
             s.link(w, a, b)   # the link is made when the reply arrives, both views checked again (9a.2)
@@ -1224,6 +1323,8 @@ class SwarmSim:
                     (w, ev2, dl, gd) if pa is None else (w, ev2, dl, gd, pa), fail=fail)
         if ta is not None and ta > dl and not flag[0]:
             s.at(dl, s.t_ptmo, fa)
+        if s.o_relink and d not in nx.act and not s.hostile[x]:   # round 974 (5a.4, DIR-I45; --relink today): the PING's
+            s.relink(nx, d)   # sender is outside our active view (the link is one-sided): after the ACK, taken back or told
 
     def on_ack(s, d, x, w, evs, dl, gd, pa=None):
         n = s.nodes[w][d]
@@ -1893,6 +1994,22 @@ class SwarmSim:
             else:
                 s.graft(n, frm, x, q)   # step A: GRAFT at once from the first announcer
 
+    def c18(s, wt, i, again=False):
+        """round 974 (directory-spec 9a.15, piece 1; 5b.4): SIM-C18, a GRAFT to one announcer more than twice for one
+        card; called before a GRAFT of a wanted card at a retry. wt: the want's record; i: the announcer's place in its
+        list; again: 5b.4's second ask. The GRAFTs this announcer got for this card before: one for each of its places
+        below i (the places are asked once each, in their order), and one more when it is the announcer that was asked
+        a second time (its place: the record's fourth item). Read only: it changes nothing the model reads."""
+        if not s.A.regraft:
+            return
+        y = wt[1][i]
+        if again:
+            c = wt[1][:i + 1].count(y)
+        else:
+            c = wt[1][:i].count(y) + (1 if len(wt) > 3 and wt[1][wt[3]] == y else 0)
+        if c + 1 > 2:
+            s.chk[C18] += 1
+
     def graft(s, n, y, x, q):
         s.send(n.d, y, GRAFT_B, K_GRAFT, s.on_graft, (n.w, x, q))
         s.at(s.now + GRAFT_RETRY_S, s.t_graft_retry, (n.d, n.w, n.gen, x, q))
@@ -1913,11 +2030,14 @@ class SwarmSim:
             return
         wt[2] += 1
         if wt[2] < len(wt[1]):
+            s.c18(wt, wt[2])   # (round 974: SIM-C18)
             s.graft(n, wt[1][wt[2]], x, q)   # no GOSSIP in 500 ms: the next announcer; SYNC as the last resort
         elif s.A.regraft and len(wt) == 3:   # 5b.4 (round 558): none left: the last one asked a second time, once
-            wt.append(1)
+            wt.append(len(wt[1]) - 1)   # (round 974: the place asked a second time, for SIM-C18; it was a 1 that nothing
+            # read: only the record's length says "asked twice")
             wt[2] -= 1   # an announcer that comes in the next 500 ms is still the next one tried
             s.cnt['regrafts'] += 1
+            s.c18(wt, wt[2], True)   # (round 974: SIM-C18)
             s.graft(n, wt[1][-1], x, q)
 
     def on_graft(s, y, x, w, k, q):
@@ -2260,7 +2380,13 @@ class SwarmSim:
         if s.o_tag:   # round 969 (9a.15, piece 9; 5c.5): the last two ended draws are kept for their late answers
             dr['t_end'] = s.now
             hv.dfin = (hv.dfin + [dr])[-2:]
-        hv.entries = [e for e in hv.entries if e in dr['ans']]   # an entry that sent nothing in 2 s is dropped
+            # round 974 (5c.4 (2), DIR-I20 restated; found by round 969): with --sample-tag an entry's answer is read up
+            # to 30 s after its draw's end (a relayed opening takes 1-20 s), so an entry silent at the 2 s is not dropped
+            # here: it is kept until that answer can no longer be read, and dropped then if no draw has heard it
+            if any(e not in dr['ans'] for e in dr['asked']):
+                s.at(s.now + LATE_S, s.t_entry_late, (h, w, dr))
+        else:
+            hv.entries = [e for e in hv.entries if e in dr['ans']]   # an entry that sent nothing in 2 s is dropped
         pool = set(k for a in dr['ans'].values() for t in a for k, _ in t)
         tg = dr['tg']
         for i in sorted(dr['slots']):
@@ -2269,6 +2395,24 @@ class SwarmSim:
             hv.cands[i] = (sorted(pool, key=lambda k: s.key[k] ^ tg[i]) +
                            sorted(pool, key=lambda k: s.key[k] ^ tg[3]))   # target 4 gives the spares
             s.try_observe(hv, i)
+
+    def t_entry_late(s, h, w, dr):
+        """round 974 (directory-spec 5c.4 (2); --sample-tag): 30 s after a draw's end, the entries it asked that never
+        answered it are dropped from the head's entries, unless another draw kept here (the running one, the last two
+        ended) asked the entry too and has its answer, or may still get it (running, or ended less than 30 s ago)."""
+        hv = s.hv[w][h]
+        oth = [d for d in hv.dfin + ([hv.drawing] if hv.drawing is not None else []) if d is not dr]
+        out = set()
+        for e in dr['asked']:
+            if e in dr['ans']:
+                continue
+            if any(e in d['asked'] and (e in d['ans'] or d['t_end'] is None or s.now - d['t_end'] < LATE_S) for d in oth):
+                continue
+            out.add(e)
+        if out:
+            n0 = len(hv.entries)
+            hv.entries = [e for e in hv.entries if e not in out]
+            s.cnt['entries_late_dropped'] += n0 - len(hv.entries)
 
     def try_observe(s, hv, i):
         used = set(x for j, x in enumerate(hv.src) if j != i and x >= 0)
@@ -2366,7 +2510,13 @@ class SwarmSim:
     def on_update(s, h, x, w, ev):
         hv = s.hv[w][h]
         if x not in hv.src and x not in hv.orph.values():
-            return
+            # round 974 (5a.5: "a head takes an UPDATE's events from any key (5c, unchanged)"; found by round 969): with
+            # --update-any the event is taken whoever sent it (in the model: a member the head no longer observes whose
+            # UNOBSERVE was lost or is on its way; the model's heads hold no member table, so an UPDATE is its sender's
+            # own verdict, a source's or not, and the model forges none); off: dropped, as before
+            if not s.o_upd:
+                return
+            s.cnt['update_other'] += 1
         k = ev[1]
         if k == x and x in hv.src:   # the source itself said goodbye: replaced at once
             i = hv.src.index(x)
@@ -2412,6 +2562,8 @@ class SwarmSim:
             if hv.src[i] >= 0:
                 s.drop_source(hv, i, True)
                 need.append(i)
+        if s.o_prune:   # round 974 (5c, 5c.4, 5c.5; --store-prune): the store's prune itself, every 10 s (before the
+            s.store_prune(hv)   # first-held times': a card pruned here ends its key's 60 s there)
         if s.o_hide:   # round 969 (9a.15, piece 2; 5c.3): the store's prune, every 10 s, for the first-held times alone
             s.since_prune(hv)
         if s.A.head == 'today' and (s.utc0 * 3600.0 + s.now) % 3600.0 >= 120.0:
@@ -2854,6 +3006,7 @@ class SwarmSim:
             n.meas, n.rl, n.nw = {}, {}, None   # round 969 (9a.15, pieces 3 and 4): cleared at a restart (5a.5)
             n.lf, n.quiet, n.vs, n.told, n.heard, n.qt = None, {}, {}, {}, {}, None   # (pieces 5 and 6: a restart's)
             n.took, n.missed, n.oa, n.oam, n.oat, n.deaf = t, [], {}, {}, {}, {}
+            n.rk = {}   # (round 974: a restart's)
             n.myinc += 1   # raised at every start (m2)
             n.st[d], n.inc[d] = ALIVE, n.myinc
             n.card = t
@@ -2891,9 +3044,36 @@ class SwarmSim:
                 s.send(x, c, JOIN_B, K_JOIN, s.on_join, (w, nx.card, nx.myinc))
 
     # ---------------------------------------------------------------- round 969: directory-spec 9a.15's pieces 2-4
+    def store_prune(s, hv):
+        """round 974 (directory-spec 5c: "the head's store keeps only P, its sources' cards and the current draw's
+        (pruned every 10 s)"; 5c.4: "the prune keeps every key a held list names (and a replaced source's kept lists)";
+        5c.5: "the prune keeps both finished draws' candidates while an answer may still come"; --store-prune; found by
+        round 969: hv.held kept every card for ever). Kept: every key a list in hv.tops names (hv.cnt: P is inside it; a
+        replaced source's lists stay in hv.tops until they are dropped), the sources' own keys, the cards the running
+        draw's answers named and, with --sample-tag, those of the last two ended draws for 30 s + the draw's 2 s
+        (mt-view.h's late_s + draw_wait_s). Every other card leaves the store; a list that names its key again fetches
+        it again (on_top's GRAFT), a draw that names it again counts its fetch again. Not done here: a card past its
+        hour is not dropped while a list names it (the model's ranked set never tested a card's age: as before)."""
+        keep = set(hv.cnt)
+        keep.update(x for x in hv.src if x >= 0)
+        ds = [hv.drawing] if hv.drawing is not None else []
+        ds += [d for d in hv.dfin if s.now - d['t_end'] <= LATE_S + SAMPLE_WAIT_S]
+        for d in ds:
+            for a in d['ans'].values():
+                for t in a:
+                    for k, _ in t:
+                        keep.add(k)
+        out = [k for k in hv.held if k not in keep]
+        for k in out:
+            del hv.held[k]
+        s.cnt['store_pruned'] += len(out)
+        if len(hv.held) > s.cnt['store_max']:
+            s.cnt['store_max'] = len(hv.held)
+
     def since_prune(s, hv):
         """round 969 (directory-spec 9a.15, piece 2; 5c.3): a key's first-held time is kept while a card of the key stays in
-        the head's store. The model's heads prune no store (hv.held keeps every card), so the store's rule is applied to
+        the head's store. The model's heads prune no store (hv.held keeps every card; round 974: unless --store-prune,
+        whose prune runs just before this one), so the store's rule is applied to
         these times alone, every 10 s: kept for a key a held list names (a replaced source's too) or a source's own, while
         its card is fresh; a key that left and comes back starts its 60 s again (on_pres, on_hgossip, on_sample_r)."""
         tf = s.now - TTL_S
@@ -3412,6 +3592,17 @@ class SwarmSim:
             o['sample_tag'] = True
         return o
 
+    def opts974(s):
+        """round 974: the options of round 974 that are on in this run (an off run's JSON gains nothing)."""
+        A, o = s.A, {}
+        if A.relink != 'off':
+            o['relink'] = A.relink
+        if s.o_prune:
+            o['store_prune'] = True
+        if s.o_upd:
+            o['update_any'] = True
+        return o
+
     # ---------------------------------------------------------------- round 969: directory-spec 9a.15's pieces 7 and 9
     def gave(s, hv, x, k, q):
         """round 969 (directory-spec 9a.15, piece 7; 5c.8 (2)): a source's GOSSIP of a key not its own is a card it gave
@@ -3614,6 +3805,10 @@ class SwarmSim:
                     yn += s.young[y]
                     c['honest_slots'] += 1
                     c['att_slots'] += s.hostile[y]
+                    if s.o_rlc and s.online[y]:   # round 974 (DIR-I45; --relink count, today): a link end whose other
+                        c['link_ends_sampled'] += 1   # end, online, does not hold it back (read only)
+                        if d not in s.nodes[w][y].act:
+                            c['link_ends_one_sided'] += 1
                 if yn > 2 or len(n.act) > s.FAN:
                     s.chk['SIM-I12 caps exceeded'] += 1
         if cards:
@@ -3849,6 +4044,9 @@ class SwarmSim:
         o969 = s.opts969()   # round 969 (directory-spec 9a.15): named only when one is on
         if o969:
             res['options (round 969)'] = o969
+        o974 = s.opts974()   # round 974: the same
+        if o974:
+            res['options (round 974)'] = o974
         return res
 
 
@@ -4395,6 +4593,15 @@ def parse_args(argv=None):
       'and is read only against that draw (running, or one of the last two ended at most 30 s ago) if it asked the entry '
       'and has no answer from it; a late answer that disagrees finishes its draw again 2 s later, once in 10 minutes; '
       'off: an answer is read into whatever draw is open')
+    a('--store-prune', action='store_true', help='round 974 (5c, 5c.4, 5c.5): a head\'s store is pruned every 10 s: kept, '
+      'every key a held list names, its sources\' cards, the running draw\'s and (with --sample-tag) the last two ended '
+      'draws\' for 32 s; a card dropped is fetched again when a list names it again; off: the store keeps every card')
+    a('--update-any', action='store_true', help='round 974 (5a.5, 5c): a head takes an UPDATE\'s event from any key; off: '
+      'only from a source or a replaced source whose lists it still keeps (the model before 974)')
+    a('--relink', choices=['off', 'count', 'today'], default='off', help='round 974 (5a.4, DIR-I45): today, a PING from a '
+      'key outside the active view is ACKed and then, once a key every 2 s, answered by a NEIGHBOR (low; the view short, '
+      'the guard allowing) or a DISCONNECT, and a yes from a key that holds us takes it back; count: only the one-sided '
+      'link ends sampled each minute (link_ends_sampled, link_ends_one_sided); off: the model before 974')
     a('--regraft', action='store_true', help='5b.4 (round 558): when no other announcer is left, the last one is GRAFTed a '
       'second time, once, after its 500 ms (mt-node v9.5t); off: the card given up after the first (the model before 558)')
     a('--again-s', type=float, default=0.0, help='5a.15 (2b): a record first seen this long before, sent again, is answered '
@@ -4454,7 +4661,8 @@ def run(A, force=()):
 
 
 def selfcheck():
-    """SC1-SC26: the model's own checks (9a.6), each a few seconds at most (SC19-SC26, round 969: written, owed to a run)."""
+    """SC1-SC31: the model's own checks (9a.6), each a few seconds at most (SC19-SC26, round 969, and SC27-SC31, round
+    974: written, owed to a run)."""
     res = []
     def rep(name, ok, what):
         res.append(ok)
@@ -5088,12 +5296,156 @@ def selfcheck():
             zz.on_sample_r(h, e3, 0, ans2, tg1)
         return in2, in1, rp, src0, want, e3 is None or (e3 not in d1['ans'] and zz.cnt['sample_unowed'] == n0 + 1), \
             zz.cnt['draw_disagree_late']
-    t1, t0 = sc26(True), sc26(False)
-    ok = not t1[0] and t1[1] and t1[2] == 1 and t1[3] == t1[4] and t1[5] and t1[6] == 1 and t0[0]
+    t1, t26 = sc26(True), sc26(False)   # (round 974: the second was t0, the selfcheck's start time, read by its last line)
+    ok = not t1[0] and t1[1] and t1[2] == 1 and t1[3] == t1[4] and t1[5] and t1[6] == 1 and t26[0]
     rep('SC26 DIR-I47 (--sample-tag: an answer of draw 1 delivered during draw 2 is read against draw 1, not draw 2; a late '
         'disagreement finishes draw 1 again; an answer over 30 s late is not read; without the option it is read in draw 2)',
         ok, 'read in draw 2 %s, in draw 1 %s, re-picks scheduled %s, slot 0 took %s (want %s), a 38 s late answer unread '
-        '%s, disagreements %s; without: read in draw 2 %s' % (t1[0], t1[1], t1[2], t1[3], t1[4], t1[5], t1[6], t0[0]))
+        '%s, disagreements %s; without: read in draw 2 %s' % (t1[0], t1[1], t1[2], t1[3], t1[4], t1[5], t1[6], t26[0]))
+    # SC27 (round 974; 9a.15, piece 1): SIM-C18 on a node driven by hand, as SC18: two announcers, the second asked
+    # again (5b.4): nobody asked a third time, the count 0; then one announcer named twice in the want's list by hand
+    # (the model's on_ihave does not refuse it): its second place, then 5b.4's second ask, is a third GRAFT: the count 1
+    def sc27():
+        zz = SwarmSim(parse_args(['--members', '12', '--heads', '1', '--minutes', '1', '--warmup-s', '0', '--churn', 'none',
+                                  '--quiet', '--seed', '5', '--regraft']))
+        zz.EV = []
+        for d in range(5):
+            zz.online[d] = 1
+        Pn, a_, b_, x_ = zz.nodes[0][0], 1, 2, 4
+        got = []
+        def graft_(n, y, x, q):
+            got.append(y)
+        zz.graft = graft_
+        def end_():
+            zz.t_graft_retry(Pn.d, 0, Pn.gen, x_, 1e9)
+        zz.on_ihave(Pn.d, a_, 0, [(x_, 1e9)])
+        zz.on_ihave(Pn.d, b_, 0, [(x_, 1e9)])
+        end_(); end_(); end_()
+        c0, g0 = zz.chk.get(C18), list(got)
+        del got[:]
+        Pn.want.pop(x_, None)
+        zz.on_ihave(Pn.d, a_, 0, [(x_, 1e9)])
+        zz.on_ihave(Pn.d, a_, 0, [(x_, 1e9)])
+        end_(); end_(); end_()
+        return c0, g0, zz.chk.get(C18), list(got)
+    c0, g0, c1, g1 = sc27()
+    rep('SC27 SIM-C18 (--regraft: two announcers, the second asked again: 0; one announcer named twice by hand and asked '
+        'a third time: 1)', c0 == 0 and g0 == [1, 2, 2] and c1 == 1 and g1 == [1, 1, 1],
+        'two announcers: %s, GRAFTs to %s; one named twice: %s, GRAFTs to %s' % (c0, g0, c1, g1))
+    # SC28 (round 974): 5c.4 (2) on a head driven by hand: a draw asks two entries, one answers in its 2 s. With
+    # --sample-tag the silent one is still an entry at the draw's end and is dropped 30 s later; in a second draw it
+    # answers 8 s late and stays. Without the option it is dropped at the 2 s, as before
+    def sc28(opt):
+        zz = hand969(['--head', 'today'] + (['--sample-tag'] if opt else []), members='40')
+        h = zz.M
+        hv = zz.hv[0][h]
+        e1, e2 = 0, 1
+        out = []
+        for late in (False, True):
+            hv.entries, hv.src, hv.ok, hv.drawing = [e1, e2], [-1, -1, -1], set(), None
+            zz.now = 300.0 if late else 100.0
+            zz.start_draw(hv, [0, 1, 2])
+            hv.entries = [e1, e2]                      # (the draw's refill of the entries set aside)
+            dr = hv.drawing
+            tg = dr['tg']
+            if opt:
+                dr['asked'] = set((e1, e2))
+            dr['ans'][e1] = ((), (), (), ())
+            zz.EV = []
+            zz.now += 2.0
+            zz.t_decide(h, 0)
+            at2 = list(hv.entries)
+            if opt:
+                if late:
+                    zz.now += 8.0
+                    zz.on_sample_r(h, e2, 0, ((), (), (), ()), tg)
+                run969(zz, zz.now + 31.0, (zz.t_entry_late,))
+            out.append((at2, list(hv.entries)))
+        return out, zz.cnt.get('entries_late_dropped')
+    k1, k0 = sc28(True), sc28(False)
+    ok = k1[0] == [([0, 1], [0]), ([0, 1], [0, 1])] and k1[1] == 1 and k0[0] == [([0], [0]), ([0], [0])] and k0[1] is None
+    rep('SC28 5c.4 (2) (--sample-tag: an entry silent at its draw\'s end is kept, dropped 30 s later, kept when it '
+        'answers late; without the option dropped at the 2 s)', ok,
+        'entries at the end and 31 s later, a silent one then a late one: %s, dropped %s; without: %s' % (k1[0], k1[1], k0[0]))
+    # SC29 (round 974): 5a.4's DIR-I45 on nodes driven by hand (as mt-node's SY). A drops its neighbour B with no
+    # DISCONNECT (a lost one); B's PING reaches A twice at once. With --relink today: one NEIGHBOR (low) to B, B says
+    # yes, A holds B again (its end alone). Then A drops B again and holds it LEFT: B's PING 3 s later is answered by a
+    # DISCONNECT and B drops A. Without the option (and with count) nothing is sent and the link stays one-sided
+    def sc29(mode):
+        zz = hand969([] if mode == 'off' else ['--relink', mode], members='30')
+        A_ = next((n for n in zz.nodes[0] if len(n.act) >= 2), None)
+        if A_ is None:
+            return None
+        b = A_.act[0]
+        B_ = zz.nodes[0][b]
+        zz.now = 50.0
+        zz.unlink1(A_, b, False)
+        zz.EV = []
+        for _ in range(2):
+            zz.on_ping(A_.d, b, 0, (), zz.now + 1.0, B_.gen, [True])
+        nbs = [e for e in sent969(zz, zz.on_neighbor) if e[0] == A_.d and e[1] == b]
+        zz.EV = [e for e in zz.EV if e[2] == zz.deliver and e[3][4] == zz.on_neighbor and e[3][0] == A_.d and e[3][1] == b]
+        pump969(zz, (zz.on_neighbor, zz.on_nreply))
+        back = b in A_.act and A_.d in B_.act and A_.act.count(b) == 1 and B_.act.count(A_.d) == 1
+        zz.unlink1(A_, b, False)
+        A_.st[b] = LEFT
+        zz.now = 53.0
+        zz.EV = []
+        zz.on_ping(A_.d, b, 0, (), zz.now + 1.0, B_.gen, [True])
+        ds = [e for e in sent969(zz, zz.on_disc) if e[0] == A_.d and e[1] == b]
+        zz.EV = [e for e in zz.EV if e[2] == zz.deliver and e[3][4] == zz.on_disc and e[3][0] == A_.d and e[3][1] == b]
+        pump969(zz, (zz.on_disc,))
+        return (len(nbs), nbs[0][2][1] if nbs else None, back, len(ds), A_.d in B_.act, zz.cnt.get('relink_nb'),
+                zz.cnt.get('relink_taken'), zz.cnt.get('relink_disc'))
+    l1, l0, lc = sc29('today'), sc29('off'), sc29('count')
+    ok = l1 == (1, 0, True, 1, False, 1, 1, 1) and l0 == (0, None, False, 0, True, None, None, None) and lc == l0
+    rep('SC29 DIR-I45 (--relink today: a PING from a key outside a short view answered by one NEIGHBOR low, its yes taken '
+        'back; outside a view that may not take it by a DISCONNECT that drops the other end; without the option the link '
+        'stays one-sided)', ok, 'today %s; off %s; count %s (NEIGHBORs, its priority, held by both, DISCONNECTs, the other '
+        'end still holds us, relink_nb, relink_taken, relink_disc)' % (l1, l0, lc))
+    # SC30 and SC31 (round 974): a head driven by hand: sources 0, 1 and 2, the cards of keys 0, 5, 6, 7 and 9 held,
+    # one list (source 0, salt 0) naming 5 and 6
+    def head974(extra):
+        zz = hand969(['--head', 'today'] + extra, members='40')
+        h = zz.M
+        hv = zz.hv[0][h]
+        zz.now = 100.0
+        hv.src, hv.ok = [0, 1, 2], set((0, 1, 2))
+        for x in (0, 1, 2):
+            hv.last[x] = zz.now
+        for k in (0, 5, 6, 7, 9):
+            hv.held[k] = 50.0
+        zz.set_list(hv, (0, 0), ((5, 50.0), (6, 50.0)))
+        zz.EV = []
+        return zz, h, hv
+    # SC30: 5c's prune. A running draw's answer names key 9. With --store-prune the head's tick drops key 7 alone (no
+    # list, no source, no draw); the draw over, the next tick drops 9; the ranked set is untouched. Without it all stay
+    def sc30(opt):
+        zz, h, hv = head974(['--store-prune'] if opt else [])
+        hv.drawing = {'slots': set(), 'tg': (1, 2, 3, 4), 'ans': {3: (((9, 50.0),), (), (), ())}}
+        zz.t_head_tick(h, 0)
+        first = sorted(hv.held)
+        hv.drawing = None
+        zz.now = 110.0
+        zz.t_head_tick(h, 0)
+        return first, sorted(hv.held), sorted(hv.pres), zz.cnt.get('store_pruned'), zz.cnt.get('store_max')
+    q1, q0 = sc30(True), sc30(False)
+    ok = q1 == ([0, 5, 6, 9], [0, 5, 6], [5, 6], 2, 4) and q0 == ([0, 5, 6, 7, 9], [0, 5, 6, 7, 9], [5, 6], None, None)
+    rep('SC30 5c\'s prune (--store-prune: a card no list, source or draw names leaves the store at the tick, a draw\'s '
+        'card when the draw is over, a listed one never; without the option every card stays)', ok,
+        'with: %s; without: %s (the store after the first tick, after the second, the ranked set, store_pruned, '
+        'store_max)' % (q1, q0))
+    # SC31: 5a.5's "from any key". Key 5's LEAVE comes as an UPDATE from key 7, no source of this head: with
+    # --update-any key 5 leaves the list and the ranked set; without it the UPDATE is dropped
+    def sc31(opt):
+        zz, h, hv = head974(['--update-any'] if opt else [])
+        zz.on_update(h, 7, 0, (LEAVE, 5, 1, 5, zz.now, 0.0, 0))
+        return sorted(hv.pres), [k for k, _ in hv.tops.get((0, 0), ())], zz.cnt.get('update_other')
+    u1, u0 = sc31(True), sc31(False)
+    ok = u1 == ([6], [6], 1) and u0 == ([5, 6], [5, 6], None)
+    rep('SC31 5a.5, 5c (--update-any: a LEAVE in an UPDATE from a key that is no source takes its subject out of the '
+        'lists and the ranked set; without the option it is dropped)', ok,
+        'with: %s; without: %s (the ranked set, the list, update_other)' % (u1, u0))
     # SC9 (round 363): 5a.14 and 5a.15 (2a) on nodes driven by hand, as mt-node's selftests OL and BR read them
     z = SwarmSim(parse_args(['--members', '12', '--heads', '1', '--minutes', '1', '--warmup-s', '0', '--churn', 'none',
                              '--quiet', '--seed', '5']))

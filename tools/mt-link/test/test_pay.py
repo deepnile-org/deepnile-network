@@ -458,6 +458,16 @@ def earn_chain(L4):   # PY17, PY18, PY20, PY21, PY22 (round 971, mt-node v9.8x; 
           and len(L4.lines('BUNDLE')) == nb0 + 1 and len(evw) >= 1 and os.path.exists(os.path.join(cd, chan.hex() + '.wc')),
           'the count\'s file read after %s s: `%s`; a day on `%s`; with the clock past its wait, accepted after %s s: `%s`; the record\'s lines %d (its first "%s", the BACK kept %s); BUNDLE lines at the ledger %d -> %d; the event work %d; the .wc still there %s' % (
               tk, c_open[-70:], c_wait[-40:], ta, c_done[-70:], len(done), done[0][:14], len(al) == 1, nb0, len(L4.lines('BUNDLE')), len(evw), os.path.exists(os.path.join(cd, chan.hex() + '.wc'))))
+    # ---- PY23 (round 974, mt-node v9.8y; directory-spec 3b.13a) `dir pay counts EPOCH`, a channel a line, after PY20's accepted count; the
+    # WORK line's three new words. WRITTEN, NOT RUN. OWED: the move of an old epoch's folders (the slow look is 600 s and has no test switch),
+    # a `not-home` answer between two real computers of one owner.
+    ce = W.pay('counts %d' % e).splitlines(); chl = [l for l in ce if l.startswith('CH ')]; r23a = W.pay('counts 1').strip(); r23b = W.pay('counts x').strip(); r23c = W.pay('counts %d 1' % e).strip()
+    wl = next((l for l in W.pay('work').splitlines() if l.startswith('WORK ')), '')
+    check('PY23', len(chl) == 1 and len(ce) == 2 and ce[-1] == 'ok 1' and word(chl[0], 'channel') == chan.hex() and num(chl[0], 'epoch') == e and num(chl[0], 'kind') == 1 and num(chl[0], 'seq') == 3 and num(chl[0], 'amount') == 500 and num(chl[0], 'wu') == 3000000
+          and word(chl[0], 'state') == 'accepted' and r23a == 'err pay counts: no such epoch' and r23b == 'err pay counts: EPOCH is a number' and r23c.startswith('err ') and wl.endswith(' not-home=0 moved=0 old-kept=0')
+          and os.path.isdir(cd) and not os.path.exists(os.path.join(wd, 'old')),
+          'the epoch\'s channels: %r; epoch 1: "%s"; a word: "%s"; five words: "%s"; the WORK line\'s end "%s"; the epoch\'s counts folder still there %s, old\\ made %s' % (
+              [l[:130] for l in ce], r23a, r23b, r23c[:50], wl[-40:], os.path.isdir(cd), os.path.exists(os.path.join(wd, 'old'))))
     # ---- PY21: a penalty made by the lab's line: the PAY line, the PEN line, the event; released: the state's word changes
     until = L4.epoch() + 5; evp0 = len(W.evs('pay', what='penalty')); L4.by_hand('LABPENALTY', R.labpen_hold(bytes.fromhex(W.payee()), bytes.fromhex(W.dev), 3, until, 0, []).hex()); L4.next_day([W]); W.ask(); s21 = W.ps(); p21 = W.pay('penalties').splitlines(); evp1 = len(W.evs('pay', what='penalty'))
     want = 'PEN device=%s level=3 state=held withheld=0 until=%d ' % (W.dev, until * DAY); kept = os.path.getsize(os.path.join(W.d, 'pay', 'pens')) if os.path.exists(os.path.join(W.d, 'pay', 'pens')) else 0

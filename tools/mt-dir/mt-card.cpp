@@ -43,7 +43,7 @@
 #include "../mt-block/mt-minver.h"   // round 288: the network's minimum-version statement
 
 using namespace mtcard;
-static const char * const MT_CARD_VERSION = "mt-card r521";   // round 521 (open item G.6): the version, the round of its build (a new binary, a new name and a new version)
+static const char * const MT_CARD_VERSION = "mt-card r974";   // round 521 (open item G.6): the version, the round of its build (a new binary, a new name and a new version)
 
 static std::string read_file(const char * p) { std::string s; if (FILE * f = fopen(p, "rb")) { char b[4096]; size_t n; while ((n = fread(b, 1, sizeof b, f)) > 0) s.append(b, n); fclose(f); } return s; }
 static bool write_file(const char * p, const std::string & s) { FILE * f = fopen(p, "wb"); if (!f) return false; const bool ok = fwrite(s.data(), 1, s.size(), f) == s.size(); fclose(f); return ok; }
@@ -106,6 +106,14 @@ static int selftest() {
     must(check(w, r, D, now).empty(), "a right card passes");
     must(r.f == c.f && body(r) + w.substr(w.size() - 64) == w, "what is read is what was written, and it spells the same bytes (CARD-I3)");
     must(has(r, 200) && fld(r, 200) == "a field of a later version", "a type this version does not know is kept");
+    {   // round 974 (link-spec 15b): field 21, the store door: read only as two bytes that are not 0; any other form is no door, and the card still passes
+        must(store_door(r) == 0, "a card with no field 21 names no store door");
+        Card s = c; s.f[F_STORE] = f_u(45400, 2); Card q; must(check(seal(s, k), q, D, now).empty() && store_door(q) == 45400, "field 21: the store door read back");
+        s.f[F_STORE] = f_u(45400, 3); must(check(seal(s, k), q, D, now).empty() && store_door(q) == 0, "a field 21 of three bytes: no store door, the card still passes (SP-I7)");
+        s.f[F_STORE] = f_u(0, 2); must(check(seal(s, k), q, D, now).empty() && store_door(q) == 0, "a field 21 naming port 0: no store door");
+        s.f[F_STORE] = std::string(); must(check(seal(s, k), q, D, now).empty() && store_door(q) == 0, "an empty field 21: no store door");
+        must(F_STORE > F_DISK && F_STORE == 21, "field 21 is the highest type this version names");
+    }
     // every byte changed, every cut length, one byte more: none passes (CARD-I1, CARD-I4)
     size_t passed = 0;
     for (size_t i = 0; i < w.size(); i++) for (int b = 0; b < 8; b += 7) { std::string x = w; x[i] = (char) (x[i] ^ (1 << b)); Card t; if (check(x, t, D, now).empty()) passed++; else if (!t.f.empty()) passed += 1000; }
@@ -444,6 +452,7 @@ int main(int argc, char ** argv) {
             else if (n == "owner") { mtid::DevKey o; bad = mtid::load_key(v.c_str(), o); if (!bad.empty()) { fprintf(stderr, "%s\n", bad.c_str()); return 1; } c.f[F_OWNER] = owner_field(o, k.pk); }
             else if (n == "relay") c.f[F_RELAY] = f_u(strtoull(v.c_str(), nullptr, 10), 4); else if (n == "version") c.f[F_VERSION] = f_u(strtoull(v.c_str(), nullptr, 10), 4);
             else if (n == "x") { const size_t cpos = v.find(':'); if (cpos == std::string::npos) return usage(); c.f[(uint8_t) atoi(v.c_str())] = unhex_s(v.substr(cpos + 1)); }
+            else if (n == "store") { const unsigned long long sp = strtoull(v.c_str(), nullptr, 10); if (sp < 1 || sp > 65535) return usage(); c.f[F_STORE] = f_u(sp, 2); }   // round 974 (link-spec 15b): field 21
             else if (n == "srelays") { if (!v.empty()) { const std::string h = unhex_s(v); if (h.empty()) return usage(); c.f[F_SRELAYS] = h; } }   // v9.3k
             else if (n == "line") { unsigned long long fl = 0, mb = 0; if (sscanf(v.c_str(), "%llu,%llu", &fl, &mb) != 2) return usage(); c.f[F_LINE] = f_u(fl, 1) + f_u(mb, 4); }   // plan 03.8 / 05.3
             else if (n == "disk") { char mh[40] = { 0 }; unsigned f = 0, l = 0, sec = 0; unsigned long long wd = 0;   // the audit's finding 10 (15.1): field 20, one entry
@@ -489,6 +498,7 @@ int main(int argc, char ** argv) {
             else if (t == F_COMMIT) { static const char * stn[] = { "OFFERED", "COMMITTED", "LOWERING" }; const int s = (int) (uint8_t) v[1]; printf("  19 commit places %d state %s notice %llu since %llu\n", (int) (uint8_t) v[0], s < 3 ? stn[s] : "?", (unsigned long long) get(v, 2, 2), (unsigned long long) get(v, 4, 4)); }   // plan 05.2
             else if (t == F_DISK) { for (size_t q = 0; q + 26 <= v.size(); q += 26) printf("  20 on disk model %s layers %llu-%llu width %llu load %llu s\n", mtid::hex((const uint8_t *) v.data() + q, 16).c_str(), (unsigned long long) get(v, q + 16, 2), (unsigned long long) get(v, q + 18, 2), (unsigned long long) get(v, q + 20, 4), (unsigned long long) get(v, q + 24, 2)); }   // the audit's finding 10
             else if (t == F_SRELAYS) { for (auto & e : srelays_read(c)) printf("  17 strangers' relay v%d %s port %u key %s\n", (int) e.fam, mtid::hex(e.addr, e.fam == 4 ? 4 : 16).c_str(), (unsigned) e.port, mtid::hex(e.key, 32).c_str()); }   // v9.3k
+            else if (t == F_STORE && store_door(c) != 0) printf("  21 store door %u\n", (unsigned) store_door(c));   // round 974 (link-spec 15b)
             else printf("  %d (not known to this version) %s\n", t, mtid::hex((const uint8_t *) v.data(), v.size()).c_str());
         }
         return 0;

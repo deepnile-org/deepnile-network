@@ -80,6 +80,16 @@ public:
     bool verdict() const { return verdict_; }
     double verdict_t() const { return t_verdict_; }
     int last_count() const { return last_got_; }   // the 'B's counted in the last round that ended
+    // round 974 (directory-spec 13.6a, DIR-I122): the verdict and the witnesses are about the device's door, not about a core. The host
+    // keeps them (keep()) and gives them to the next asking core (take()): only to one that holds nothing of its own, and never a
+    // round in flight. Times are the host's one clock, as every time given here.
+    struct Kept { bool have = false, verdict = false; double t_verdict = -1e18, t_wit = -1e18; int last_got = -1, last_said = -1; std::map<std::string, double> wit;
+                  bool any() const { return have || t_wit > -1e17 || !wit.empty(); } };
+    Kept keep() const { Kept k; k.have = have_; k.verdict = verdict_; k.t_verdict = t_verdict_; k.t_wit = t_wit_; k.last_got = last_got_; k.last_said = last_said_; k.wit = wit_; return k; }
+    bool take(const Kept & k) {
+        if (have_ || t_wit_ > -1e17 || !wit_.empty() || !k.any()) return false;
+        have_ = k.have; verdict_ = k.verdict; t_verdict_ = k.t_verdict; t_wit_ = k.t_wit; last_got_ = k.last_got; last_said_ = k.last_said; wit_ = k.wit; return true;
+    }
     int last_said() const { return last_said_; }   // its voters that said a 'B' was sent (and whose vote was not void)
     // the asker: every every_s (and at once when asked), 3 active neighbours from 3 networks, never young (DIR-I30)
     void tick(double t) {

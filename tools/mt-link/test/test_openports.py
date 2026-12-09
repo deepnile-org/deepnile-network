@@ -269,6 +269,21 @@ try:
           and a3 == 'ok %d\n' % E3 and a4 == 'ok -\n' and word(d4, 'store') == '-' and num(d4, 'store_set') == 3 and num(d4, 'store_refused') == 6 and b1 == 'ok %d\n' % E2 and word(l1, 'store') == str(E2) and word(l2, 'store') == '-' and num(l2, 'store_lapsed') == 1,
           'store=%s at the start; `store-port %d` %r, store=%s; six lines of a wrong form %r; `open-ports` naming the door %r (ports=%s); another door %r; `-` %r, store=%s, store_set=%s, store_refused=%s; with a life of 3 s: %r, store=%s, 5 s later store=%s, store_lapsed=%s' % (
               word(d0, 'store'), E2, a1, word(d1, 'store'), [x.strip()[:40] for x in bads], a2, word(d2, 'ports'), a3, a4, word(d4, 'store'), word(d4, 'store_set'), word(d4, 'store_refused'), b1, word(l1, 'store'), word(l2, 'store'), word(l2, 'store_lapsed')))
+    # ---- OP11 (round 974, mt-node v9.8y; link-spec 15b) `dial CARDFILE store` and the DIAL line's two words. WRITTEN, NOT RUN. The third
+    # process of OP10 (open, no token) is asked to dial three cards of the stopped node's device key, made by the card tool (its `x=21:HEX`,
+    # which every version of the tool takes): one with no field 21, one whose field 21 is three bytes, one that names port 0. Each must be
+    # answered `err the card names no store door` from the card's structure, and no session must appear. A node that publishes no card says
+    # store_card=0. OWED: the published card read back with field 21 (it needs a hand-over member), the dial through to a listener.
+    def card21(name, hexv):
+        path = F('store3.%s.card' % name); a = ['make', S.ckey, path, '8', 'seq=1', 'issued=%d' % int(time.time()), 'ttl=300', 'link=' + S.pub, 'pkind=1'] + (['x=21:' + hexv] if hexv else [])
+        subprocess.run([CARD] + a, capture_output=True, text=True, cwd=OUT); return path
+    n_before = len([l for l in ctl(CTL0 + 8, 'status').splitlines() if l.startswith('SESSION ')])
+    r11 = [ctl(CTL0 + 8, 'dial %s store' % card21(n, h)) for n, h in (('none', ''), ('three', '58b100'), ('zero', '0000'))]
+    r11p = ctl(CTL0 + 8, 'dial %s stores' % card21('word', '58b1')); l11 = next((l for l in ctl(CTL0 + 8, 'status').splitlines() if l.startswith('DIAL ')), '')
+    n_after = len([l for l in ctl(CTL0 + 8, 'status').splitlines() if l.startswith('SESSION ')])
+    check('OP11', all(x == 'err the card names no store door\n' for x in r11) and r11p == 'err a port 1-65535, or -\n' and word(l11, 'store_card') == '0' and num(l11, 'store_nofit') == 0 and n_after == n_before and all(os.path.exists(F('store3.%s.card' % n)) for n in ('none', 'three', 'zero', 'word')),
+          '`dial CARD store` on a card with no field 21, one of three bytes, one naming port 0: %r; the word `stores` in the port\'s place: %r; the DIAL line ends store_card=%s store_nofit=%s; sessions %d -> %d' % (
+              [x.strip() for x in r11], r11p.strip(), word(l11, 'store_card'), word(l11, 'store_nofit'), n_before, n_after))
 except SystemExit: pass
 finally:
     for p in procs:

@@ -556,6 +556,19 @@
 //       strangers' dials beside the open ports, forgotten 180 s after the last line. (5) --dir-quiet with a relay offer
 //       or --relay-serve: exit 2; with no --relay-offer: the offer off. The selftest's NEW lines EARN and M971.
 //       `dir pay work`, `dir pay counts`. Built, the self check alone ran.
+// v9.8y (round 974; directory-spec 3b.9, 3b.12a, 3b.13a, 13.6a, 13.8; link-spec 15b): the lane's small leftovers. (1) `dir owner
+//       devices` and `dir friend list` end `ok 0 replaced` while a SUCCEED of this device's owner is held (the word on the answer
+//       itself: program-spec 144.3). (2) Card field 21, the store door: on the published card while a `store-port` is held by an
+//       open member, added last, never copied from a hand-over card, never in another field's place; `dial CARDFILE store`
+//       dials the port the card names; the DIAL line's store_card= and store_nofit=. An older node keeps field 21 as a type it
+//       does not know. (3) A quiet core announces by neither way (dir-proto.h's no_announce: v9.8w and v9.8x let a proved door
+//       announce through the dial-back's verdict). (4) The dial-back's verdict and witnesses kept by the host across a re-made
+//       asking core (mt-dialback.h's keep and take), void at a new mapped address. (5) Behind --pay-work alone: a computer that
+//       answers "not the home" counted and said (not-home=), `dir pay counts EPOCH` a channel a line, an epoch's folders the
+//       node no longer reads moved whole into old\ (never deleted; used\ stays), denied.txt's writer with no caller (no answer
+//       of the ledger carries the list). `m LO HI` is not written (no load counter, no number). (6) An invite for one owner
+//       key (3b.12a; r974-node-invite.py): `dir friend invite-new NAME for OWNERKEY`. The selftest's NEW line M974. No byte
+//       on a wire differs without `store-port`, --dir-quiet, --pay-work or a bound invite. Built, the self check alone ran.
 //
 // The environment names this file reads, in one list (round 965; open item E.8 (a); tools\mt-link\test\lint_switches.py
 // checks it: a name of the two families read anywhere below and not here, or here and read nowhere, is a finding).
@@ -1260,7 +1273,7 @@ static bool os_random(uint8_t * p, size_t n) { while (n > 0) { const size_t k = 
 // secret; signed cards come with the directory)
 static bool v7 = false; static uint8_t my_sk[32], my_pk[32]; static std::map<std::string, std::string> peer_pk;   // role -> 32 bytes
 static const char V7_PROLOGUE[] = "MTL3 lab";
-static const char * const MT_NODE_VERSION = "mt-node v9.8x" " (round 971; mt-id.h E.9 (e))";   // v9.0: the one version string (the start line and the selftest)
+static const char * const MT_NODE_VERSION = "mt-node v9.8y" " (round 974; mt-id.h E.9 (e))";   // v9.0: the one version string (the start line and the selftest)
 static uint64_t own_echo = 0;   // v9.3l (link-security-spec 8b, SEC-I1): our own broadcast come back, dropped before any check
 static uint64_t v7_hs_ok = 0, v7_hs_bad = 0, v7_drops = 0, v7_plain_refused = 0, v7_replays = 0, v7_stale = 0, v7_glare = 0;   // v8.0: sealed packets of an old session number, dropped; v8.1: crossing first messages left unanswered
 // v8.8 (docs\link-security-spec.md 9a): WireGuard's cookie under load. First messages 'J' carry mac1 (keyed with the
@@ -1711,6 +1724,7 @@ static bool dir_quiet = false;                // v9.8w (round 969; directory-spe
 static uint16_t store_port = 0; static double store_t = 0; static uint64_t sp_n_set = 0, sp_n_closed = 0, sp_n_refused = 0, sp_n_lapsed = 0;
 static bool sp_admits(int dk, uint16_t port) { return dk == 3 && port != 0 && port == store_port; }   // (pure) SP-I1: a stranger's session, that one port
 static void sp_tick(double t);
+static uint64_t sp_n_nofit = 0; static bool sp_card_on = false;   // v9.8y (round 974; link-spec 15b): cards issued without field 21 for their size; the newest published card names the door
 // v9.8x (round 971; directory-spec 13.8, DQ-I4) (pure): a quiet member's relay offer: 0 as given, 1 no offer was given: it is off, 2 refused at the start
 static int quiet_offer_rule(bool quiet, bool serve, bool given, int kbit) { if (!quiet) return 0; if (serve || (given && kbit > 0)) return 2; return given ? 0 : 1; }
 static bool sus_arg = false;                  // --suspend-notice (Linux: read the system's own `gdbus monitor`)
@@ -5296,7 +5310,8 @@ static std::string dc_status() {
              (unsigned long long) op_n_set, (unsigned long long) op_n_closed, (unsigned long long) op_n_refused);
     { std::string o = b; if (!o.empty() && o.back() == '\n') o.pop_back();   // v9.8x (round 971; link-spec 15a): the store door and its counts, at the line's end
       return o + " store=" + (store_port ? std::to_string(store_port) : std::string("-")) + " store_set=" + std::to_string((unsigned long long) sp_n_set) + " store_closed=" + std::to_string((unsigned long long) sp_n_closed)
-          + " store_refused=" + std::to_string((unsigned long long) sp_n_refused) + " store_lapsed=" + std::to_string((unsigned long long) sp_n_lapsed) + "\n"; }
+          + " store_refused=" + std::to_string((unsigned long long) sp_n_refused) + " store_lapsed=" + std::to_string((unsigned long long) sp_n_lapsed)
+          + " store_card=" + (sp_card_on ? "1" : "0") + " store_nofit=" + std::to_string((unsigned long long) sp_n_nofit) + "\n"; }   /* v9.8y (round 974; link-spec 15b) */
 }
 // ---- v9.6n (link-spec 15; the program's N-R5): `open-ports LIST`, the members' doors with no restart. The node's list replaced, every
 // stranger's session's list with it (OP-I2), and every stream of such a session to a port no longer listed closed at once and
@@ -5388,14 +5403,15 @@ static std::string dc_control(const std::vector<std::string> & w) {
     }
     if (!v7) return "err dial needs --keys\n";
     if (w.size() < 3) return "err dial <card> <port>|- [hint] [as <card>]\n";
-    const bool short_c = w[2] == "-"; int port = 0; bool hint = false; std::string as;
-    if (!short_c) { port = atoi(w[2].c_str()); if (port <= 0 || port > 65535) return "err a port 1-65535, or -\n"; }
+    const bool short_c = w[2] == "-", store_c = w[2] == "store"; int port = 0; bool hint = false; std::string as;   // v9.8y (round 974; link-spec 15b): `dial CARDFILE store`: the port is the card's field 21
+    if (!short_c && !store_c) { port = atoi(w[2].c_str()); if (port <= 0 || port > 65535) return "err a port 1-65535, or -\n"; }
     for (size_t i = 3; i < w.size(); i++) { if (w[i] == "hint" && short_c) hint = true; else if (w[i] == "as" && i + 1 < w.size()) as = w[++i]; else return "err dial <card> <port>|- [hint] [as <card>]\n"; }
     dc_n_dials++;
     const std::string card = dc_read(w[1], 4096); if (card.empty()) return "err cannot read the card\n";
     const std::string own = dc_read(as.empty() ? own_card_file : as, 4096);
     if (own.empty() || own.size() > mtcard::CARD_MAX) return "err no card of ours to send (--card FILE, or as FILE)\n";
     mtcard::Card c; std::string e = mtcard::parse(card, c);
+    if (e.empty() && store_c) { port = (int) mtcard::store_door(c); if (port == 0) return "err the card names no store door\n"; }   // v9.8y (round 974; link-spec 15b, SP-I7): used only once the card checked, below
     if (e.empty()) {   // its time first: an old card is the caller's to renew (the directory fetches a newer one)
         const uint64_t is = mtcard::get(mtcard::fld(c, mtcard::F_TIME), 0, 8), tl = mtcard::get(mtcard::fld(c, mtcard::F_TIME), 8, 4);
         if (hint ? (double) un > (double) is + DC_HINT_S : (un >= is + tl || un > is + 86400)) { dc_n_old++; return "err the card is old\n"; }
@@ -6489,6 +6505,8 @@ static std::string dir_disk_field(const mtcard::Card & h) {   // field 20 (15.1)
     if (!dir_disk_list.empty()) return disk::field(dir_disk_list);
     return mtcard::fld(h, mtcard::F_DISK);
 }
+// v9.8y (round 974; link-spec 15b, SP-I5): field 21, the store door: only while the program holds a `store-port` and the member is open to strangers
+static std::string dir_store_field() { return store_port && st_open_member() ? mtcard::f_u((uint64_t) store_port, 2) : std::string(); }
 static std::string dir_pub_build(const mtcard::Card & h, uint64_t seq, uint64_t issued, int room_r) {   // the published card (10.2), signed by the device key; "" if over 1,100 bytes
     mtcard::Card c;
     for (auto & kv : h.f) { const uint8_t ty = kv.first;   // copied: 1, 3, 6, 7, 8, 12, 15, 16 and any type this version does not know
@@ -6502,10 +6520,14 @@ static std::string dir_pub_build(const mtcard::Card & h, uint64_t seq, uint64_t 
     if (st_open_member()) { const std::string f = st_srelays_field(); if (!f.empty()) c.f[mtcard::F_SRELAYS] = f; }   // B.40's leftover: 17 from the node's own srelays
     { const int dp = dir_door_port(h); if (dp > 0 && dp < 65536) c.f[mtcard::F_PORT] = mtcard::f_u((uint64_t) dp, 2); }
     if (dir_show_owner && dir_my_f13.size() == mtcard::OWNF_B) c.f[mtcard::F_OWNER] = dir_my_f13;   // v9.5j (3b, DIR-I27): field 13 only when its owner chose to show it
+    c.f.erase(mtcard::F_STORE);   // v9.8y (round 974; link-spec 15b, SP-I6): field 21 is the node's own word, never a hand-over card's
     c.f.erase(mtcard::F_DISK); { const std::string f20 = dir_disk_field(h); if (!f20.empty()) c.f[mtcard::F_DISK] = f20; }   // v9.5p (15.1): field 20 is the owner's word and the program's list, never copied blind
     if (mtcard::body(c).size() + 64 > 1100) c.f.erase(mtcard::F_NEXT);
     while (mtcard::body(c).size() + 64 > 1100 && mtcard::has(c, mtcard::F_DISK)) { std::string & f20 = c.f[mtcard::F_DISK]; if (f20.size() <= disk::ENTRY_B) c.f.erase(mtcard::F_DISK); else f20.resize(f20.size() - disk::ENTRY_B); }   // (then field 20's last entries)
     if (mtcard::body(c).size() + 64 > 1100) return std::string();
+    { const std::string f21 = dir_store_field(); bool on = false;   // v9.8y (round 974; link-spec 15b): added last, in no other field's place (SP-I6)
+      if (!f21.empty()) { c.f[mtcard::F_STORE] = f21; if (mtcard::body(c).size() + 64 > 1100) { c.f.erase(mtcard::F_STORE); sp_n_nofit++; } else on = true; }
+      sp_card_on = on; }
     return mtcard::seal(c, dir_key);
 }
 static std::string dir_pub_state(const mtcard::Card & h, int room_r) {   // what re-issues at once when it changes (10.2): 6, 9 rounded, 11, 14, 15, 17, 18 (8 apart: 10%)
@@ -6516,6 +6538,7 @@ static std::string dir_pub_state(const mtcard::Card & h, int room_r) {   // what
     add(mtcard::F_OWNER, dir_show_owner ? dir_my_f13 : std::string());   // v9.5j
     add(mtcard::F_DISK, dir_disk_field(h));   // v9.5p (15.1): a change of field 20 re-issues
     add(mtcard::F_SRELAYS, st_open_member() ? st_srelays_field() : std::string()); add(mtcard::F_PORT, mtcard::f_u((uint64_t) dir_door_port(h), 2));
+    add(mtcard::F_STORE, dir_store_field());   // v9.8y (round 974; link-spec 15b): the door appearing, moving or leaving re-issues by 10.2's rule
     return s;
 }
 static bool dir_measured_moved(const std::string & a, const std::string & b) {   // field 8 by more than 10% (any of its three numbers)
@@ -7494,6 +7517,7 @@ static bool odv_rev(const std::string & dev, uint64_t * from = nullptr) {   // a
     auto it = odv_revd.find(dev); if (it == odv_revd.end()) return false; if (from) *from = it->second.from; return true;
 }
 static bool rec_succeeded();   // (below, with the recovery words)
+static std::string odv_ok_word(size_t n, bool replaced) { return "ok " + std::to_string(n) + (n == 0 && replaced ? " replaced" : "") + "\n"; }   // v9.8y (round 974; directory-spec 3b.9; program-spec 144.3) (pure): the lists' last line; the word only on an empty list of a replaced owner key
 static bool odv_live() { return dir_key_ok && !odv_owner().empty() && !odv_rev(odv_self()) && !rec_succeeded(); }   // paired, and not removed itself; v9.8u (ODV-I12, FRC-I12): and its owner key not replaced by a held SUCCEED (then no key is own or a friend's until the new owner pairs it)
 static size_t odv_unrevoked() { size_t n = 0; for (auto & kv : odv_recs) if (!odv_rev(kv.first)) n++; return n; }
 static std::string odv_devs() {   // `devs`: what this device holds, named without sending it
@@ -8001,7 +8025,7 @@ static std::string frc_control(const std::vector<std::string> & w) {   // `dir f
             o += "FRIEND " + dir_hexs(kv.first) + " state=" + (st == 1 ? "mutual" : st == 2 ? "unconfirmed" : "ended") + " made=" + std::to_string((unsigned long long) f.made) + " ended=" + std::to_string((unsigned long long) (st == 3 ? f.t_unf : 0))
                + " ndev=" + std::to_string(st == 1 ? f.devs.size() : (size_t) 0) + " up=" + std::to_string(up) + " seen=" + std::to_string(last < -1e17 ? -1LL : (long long) (t - last)) + " name=" + (f.name.empty() ? std::string("-") : odv_pct(f.name)) + "\n"; n++;
             if (st == 1) for (auto & d : f.devs) o += "FDEV " + dir_hexs(kv.first) + " " + dir_hexs(d) + "\n"; }
-        return o + "ok " + std::to_string(n) + "\n";
+        return o + odv_ok_word(n, rec_succeeded());   // v9.8y (round 974; 3b.9)
     }
     if (w.size() >= 3 && (w[2] == "name" || w[2] == "end")) {   // the home alone (FRC-I8)
         if (!dir_owner_ok) return "err not the home\n";
@@ -8599,7 +8623,7 @@ static std::string pay_control(const std::vector<std::string> & w) {   // `dir p
         pay_q_want = true; pay_want_hb = (uint32_t) hb; pay_want_hl = (uint8_t) hl; return "ok asked\n";
     }
     if (w.size() == 3 && w[2] == "penalties") { if (st.have && st.c.pen_n && !pay_pens_read) return "err pay penalties: not read yet\n"; return (st.have ? pay_pen_lines(pay_pens, pay_own_keys()) : std::string()) + "ok\n"; }   // v9.8x (round 971; 3b.13)
-    if (w.size() == 3 && (w[2] == "work" || w[2] == "counts")) return wk_control(w);   // v9.8x (round 971; 3b.13)
+    if ((w.size() == 3 && (w[2] == "work" || w[2] == "counts")) || (w.size() == 4 && w[2] == "counts")) return wk_control(w);   // v9.8x (round 971; 3b.13); v9.8y (round 974; 3b.13a): counts EPOCH
     return "err dir pay status | ask | address | send ADDRESS AMOUNT | sends | history BEFORE LIMIT | confirming | penalties | work | counts\n";
 }
 // the self check's line PAY: on values made in memory alone (no socket, no file, no session)
@@ -8770,7 +8794,7 @@ static std::string dir_own_control(const std::vector<std::string> & w) {
                + " name=" + odv_pct(r.name) + " system=" + odv_pct(r.system) + " stat=" + (st.empty() ? std::string("-") : dir_hexs(st))
                + rec_held_words(me, rec_held_made(), have ? p->second.rec_made : 0, have ? p->second.t_rec : -1e18, t)
                + " rec-by=" + rec_by_word(me, me ? rec_held_made() : have && p->second.t_rec > -1e17 ? p->second.rec_made : 0, have ? p->second.rec_how : 0) + "\n"; n++; }   /* v9.8v (3b.11): rec-by= */   // v9.8t (3b.11): rec= and rec-heard=
-        return o + "ok " + std::to_string(n) + "\n";
+        return o + odv_ok_word(n, rec_succeeded());   // v9.8y (round 974; 3b.9)
     }
     if (w.size() >= 3 && w[1] == "owner" && w[2] == "name") {   // v9.8m (3b.9 rule 1): the owner's node signs a new name (the program's rename; the home's own name at its engine's first start)
         if (!dir_owner_ok) return "bad: this node runs without --owner-key\n";
@@ -9030,7 +9054,7 @@ static void dir_node_make(DirBlk & b, const std::string & key) {   // v9.5g: a b
     c.sw.short_one_s = dir_short_one_s();   // v9.8u (5a.27): one ticket holder short: DEAD at 2.5 s (v9.8t and older: 0, off)
     { static const char * ac = getenv("MTL_TEST") ? getenv("MTD_TEST_ANSWER_CAP_S") : nullptr; if (ac) c.sw.answer_cap_s = std::max(0.0, std::min(3.0, atof(ac))); }   // round 438: a test switch (named, 5a.17's real-process measure)
     c.dialback = true; c.relay_offer = relay_offer_kbit > 0; { static const double v = getenv("MTD_TEST_DIALBACK_S") ? atof(getenv("MTD_TEST_DIALBACK_S")) : 0.0; if (v > 0) c.db.test_period(v); }   // v9.5i (13); a test switch (named): the dial-back's period (its validity and the voters' limits in proportion)
-    if (dir_quiet) { swarm::quiet_conf(c.sw); view::quiet_conf(c.vw); }   // v9.8w (round 969; directory-spec 13.8, DQ-I1 to DQ-I3): a view of 2, its own periods ten times longer, no observer served
+    if (dir_quiet) { swarm::quiet_conf(c.sw); view::quiet_conf(c.vw); c.no_announce = true;   /* v9.8y (round 974; DQ-I3): not through its dial-back's verdict either */ }   // v9.8w (round 969; directory-spec 13.8, DQ-I1 to DQ-I3): a view of 2, its own periods ten times longer, no observer served
     c.reachable = rs_state == RS_PROVED && !dir_quiet; c.region = dir_region(); c.net = mapped_ok ? dc_net_of(mapped_a) : std::string("?");
     uint8_t sd[32]; os_random(sd, 32); c.seed.assign((const char *) sd, 32); crypto_wipe(sd, 32); c.unix0 = dir_unix0();
     b.n.reset(new dir::DirNode(c)); const uint16_t lab = b.label;
@@ -9610,6 +9634,22 @@ static std::vector<WkTk> wk_tickets; static WkTreq wk_treq; static WkOut wk_out;
 static std::map<std::string, std::set<std::string>> wk_signed; static uint32_t wk_signed_epoch = 0;   // the home: by device key, the requests signed this epoch (BLAKE2b-256 of their 247 bytes)
 static double wk_t_look = -1e18, wk_t_old = -1e18, wk_t_treq_ok = -1e18, wk_sign_gap = WK_SIGN_WAIT_S;
 static uint64_t wk_n_shown = 0, wk_n_sent = 0, wk_n_bundles = 0, wk_n_signed = 0, wk_n_tsq = 0, wk_n_large = 0;
+// v9.8y (round 974; directory-spec 3b.13a): a computer that answered "not the home"; old epochs' folders moved into old\; the denied list's writer
+static uint64_t wk_n_nothome = 0, wk_n_moved = 0, wk_n_oldkept = 0; static bool wk_nothome_said = false; static std::set<std::string> wk_old_said; static std::string wk_denied_last = "\x01";
+static const size_t WK_DENIED_MAX = 30000, WK_CH_LINES_MAX = 1000; static const int WK_OLD_MOVES = 64;
+static bool wk_old_due(uint32_t e, uint32_t today) { return (uint64_t) e + WK_EPOCHS_BACK < today; }   // (pure) WK-I9: more than nine epochs behind: the node reads it no more
+static std::string wk_old_name(const char * kind, uint32_t e) { return std::string(kind) + "-" + std::to_string((unsigned long long) e); }   // (pure) its name in old\
+// (pure) denied.txt (block-layer-spec 8l.7, 8l.12): a comment line, then the ids sorted, each once, 32 hex a line; "" when an id is not 16 bytes
+// or the list is above the file's bound (nothing is written then: a list cut short would deny too little without saying so)
+static std::string wk_denied_text(const std::vector<std::string> & ids) {
+    std::set<std::string> s; for (auto & i : ids) { if (i.size() != 16) return std::string(); s.insert(i); } if (s.size() > WK_DENIED_MAX) return std::string();
+    std::string o = "# written by mt-node (directory-spec 3b.13a; block-layer-spec 8l.12): the ledger's denied tickets, an id a line\n"; for (auto & i : s) o += hex_of((const uint8_t *) i.data(), 16) + "\n"; return o;
+}
+// (pure) `dir pay counts EPOCH`: a channel's line. fate: 0 waiting, 1 accepted, 2 refused
+static std::string wk_ch_line(uint32_t e, const std::string & ch, int kind, uint32_t seq, uint64_t amount, uint64_t micro, int fate) {
+    return "CH epoch=" + std::to_string((unsigned long long) e) + " channel=" + hex_of((const uint8_t *) ch.data(), ch.size()) + " kind=" + std::to_string(kind) + " seq=" + std::to_string((unsigned long long) seq) + " amount=" + std::to_string((unsigned long long) amount)
+        + " wu=" + std::to_string((unsigned long long) micro) + " state=" + (fate == 1 ? "accepted" : fate == 2 ? "refused" : "waiting") + "\n";
+}
 static std::string wk_base() { return dir_d + "/pay/work"; }
 static bool wk_removed_sends() { return wk_on && pay_removed(); }
 static std::string wk_intake() { return pay_direct ? pay_direct_key : wk_intake_of(pay_rules.signers, odv_self()); }
@@ -9720,8 +9760,10 @@ static void wk_tsa_in(Session & s, const std::string & body, double t) {
     std::string key; WkTreq & q = wk_treq; if (!wk_on || q.st != 1 || body.size() < 9 || q.rid.size() != 8 || body.compare(0, 8, q.rid) != 0 || !wk_own_sess(s, key)) return; const uint8_t st = (uint8_t) body[8];
     if (st == 0) { if (body.size() != 9 + 64) return; dnecon::Key d = pay_key(dir_key); const std::string full = dnecon::treq_add_sig(d, pay_rules.net, q.u + body.substr(9)); crypto_wipe(d.sk, 64);
         dnecon::TReq r; if (dnecon::treq_check(full, pay_rules.net, r) != 0 || r.owner != odv_owner()) return;   // not the owner key's signature over these bytes: dropped, the wait goes on
-        q.full = full; q.st = 2; q.next = t; q.gap = 60; q.round = 0; wk_sign_gap = WK_SIGN_WAIT_S; wk_treq_save(); }
+        q.full = full; q.st = 2; q.next = t; q.gap = 60; q.round = 0; wk_sign_gap = WK_SIGN_WAIT_S; wk_treq_save(); wk_nothome_said = false; }
     else if (body.size() == 9 && st >= 2 && st <= 4) { wk_sign_gap = WK_SIGN_WAIT_S; wk_treq_refused(20 + st, t); }
+    else if (body.size() == 9 && st == 1) {   // v9.8y (round 974; 3b.13a): a computer of this owner that is not the home: counted, said once until the home answers; the request waits as before
+        wk_n_nothome++; if (!wk_nothome_said) { wk_nothome_said = true; tlog("PAY: a computer of this owner answered that it is not the home: the request for tickets waits for the home (directory-spec 3b.13a)\n"); fflush(stdout); } }
 }
 static void wk_dgram_in(Session & s, const std::string & b) {
     if (b.size() < 9 || s.keys_only) return; const std::string body = b.substr(9);
@@ -9813,14 +9855,40 @@ static void wk_owner_watch() {   // another owner than the stock's, or this comp
     if (other || (pay_removed() && (!wk_tickets.empty() || wk_treq.st))) { wk_tickets.clear(); wk_treq = WkTreq(); wk_treq_save(); wk_tickets_write(); }
     if (other) { wk_owner = ow; wk_payee.clear(); dir_write(wk_base() + "/payee", std::string(), false); }
 }
+// v9.8y (round 974; directory-spec 3b.13a, WK-I9): counts\E and claims\E of an epoch the node reads no more: renamed whole into old\, never
+// deleted, nothing inside touched; a name that stands in old\ already: left, counted once. used\ is not moved (WC-I8 reads it)
+static void wk_old_move(uint32_t today) {
+    std::error_code ec; int moved = 0;
+    for (const char * kind : { "counts", "claims" }) { const std::string dir = wk_dir + "/" + kind; if (!std::filesystem::is_directory(dir, ec)) continue; std::vector<std::string> names;
+        for (std::filesystem::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) { std::error_code e2; if (!it->is_directory(e2)) continue; const std::string nm = it->path().filename().string(); uint64_t e = 0;
+            if (pay_num(nm, e) && e <= 0xffffffffull && wk_old_due((uint32_t) e, today)) names.push_back(nm); if (names.size() >= 4096) break; }
+        std::sort(names.begin(), names.end());
+        for (auto & nm : names) { if (moved >= WK_OLD_MOVES) return; const std::string to = wk_dir + "/old/" + wk_old_name(kind, (uint32_t) strtoull(nm.c_str(), nullptr, 10)); dir_mkdir(wk_dir + "/old"); std::error_code e3;
+            if (std::filesystem::exists(to, e3)) { if (wk_old_said.size() < 4096 && wk_old_said.insert(to).second) wk_n_oldkept++; continue; }
+            std::filesystem::rename(dir + "/" + nm, to, e3); if (!e3) { wk_n_moved++; moved++; } } }
+}
+// v9.8y (round 974; 3b.13a, WK-I10): denied.txt written whole beside itself and renamed, only when its text changed. NO CALLER YET: no
+// answer of the ledger carries the list (a META's root of it is zeros); the round that brings the list adds one call
+static bool wk_denied_write(const std::vector<std::string> & ids) {
+    const std::string text = wk_denied_text(ids); if (text.empty()) return false; if (text == wk_denied_last) return true;
+    if (!dir_write(wk_dir + "/denied.txt", text, false)) return false; wk_denied_last = text; return true;
+}
+static std::string wk_counts_epoch(const std::string & word) {   // v9.8y (round 974; 3b.13a): `dir pay counts EPOCH`
+    uint64_t e = 0; if (!pay_num(word, e) || e > 0xffffffffull) return "err pay counts: EPOCH is a number\n"; const auto it = wk_eps.find((uint32_t) e); if (it == wk_eps.end()) return "err pay counts: no such epoch\n";
+    const WkEp & p = it->second; std::string o; size_t n = 0, more = 0;
+    for (auto & r : p.cf.rows) { if (n >= WK_CH_LINES_MAX) { more++; continue; } const auto f = p.fate.find(r.first); const int fate = f == p.fate.end() || r.second.seq > f->second.first ? 0 : f->second.second;
+        o += wk_ch_line((uint32_t) e, r.first, (int) r.second.kind, r.second.seq, r.second.amount, r.second.micro, fate); n++; }
+    return o + "ok " + std::to_string(n) + (more ? " more=" + std::to_string(more) : std::string()) + "\n";
+}
 static void wk_tick(double t) {
     if (!wk_on) return; static double t_last = -1e18; if (t - t_last < 1.0) return; t_last = t;
     const uint64_t un = pay_now(); const uint32_t today = (uint32_t) (un / 86400); wk_owner_watch();
-    if (t - wk_t_look >= WK_LOOK_S) { wk_t_look = t; const bool old = t - wk_t_old >= WK_LOOK_OLD_S; if (old) wk_t_old = t; wk_look(today, old); wk_rules_write(); wk_stock_look(today); }
+    if (t - wk_t_look >= WK_LOOK_S) { wk_t_look = t; const bool old = t - wk_t_old >= WK_LOOK_OLD_S; if (old) wk_t_old = t; wk_look(today, old); if (old) wk_old_move(today);   /* v9.8y (round 974; 3b.13a) */ wk_rules_write(); wk_stock_look(today); }
     wk_treq_tick(t, un); wk_bundle_tick(t, un, today);
 }
 static std::string wk_control(const std::vector<std::string> & w) {   // `dir pay work`, `dir pay counts` (the program's token)
     if (!wk_on) return "err pay work: not on\n"; const uint64_t un = pay_now(); const uint32_t today = (uint32_t) (un / 86400);
+    if (w[2] == "counts" && w.size() == 4) return wk_counts_epoch(w[3]);   // v9.8y (round 974; 3b.13a)
     if (w[2] == "counts") { std::string o;
         for (auto it = wk_eps.rbegin(); it != wk_eps.rend(); ++it) { const uint32_t e = it->first; const WkEp & p = it->second; size_t acc, ref, wait, xw; wk_ep_count(p, acc, ref, wait, xw); uint64_t wu = 0; for (auto & r : p.cf.rows) wu += r.second.micro;
             const uint64_t from = wk_from(dir_key.sk, e); const bool known = p.intake.size() == 32 && (pay_direct ? p.intake == pay_direct_key : !pay_signer_of(p.intake).empty());
@@ -9832,7 +9900,8 @@ static std::string wk_control(const std::vector<std::string> & w) {   // `dir pa
     return "WORK folder=" + std::string(wk_folder_ok ? "ok" : "missing") + " rules=" + pay_u(wk_rules_last.size()) + " tkeys=" + pay_u(wk_tkeys.size()) + " tkey-today=" + (wk_tkeys.count(today) ? "1" : "0") + " intake=" + (wk_intake().size() == 32 ? "1" : "0")
         + " active=" + std::to_string(wk_active_n) + " tickets=" + pay_u(wk_tickets.size()) + " stock=" + std::to_string(wk_stock) + " shown=" + pay_u(wk_n_shown) + " unchecked=" + pay_u(unchecked) + " limit=" + (wk_limit ? pay_u(wk_limit) : std::string("-")) + " want=" + std::to_string(want)
         + " treq=" + (q.st == 1 ? "signing" : q.st == 2 ? "waiting" : q.st == 3 ? "refused" : "none") + " code=" + std::to_string(q.st == 3 ? q.code : 0) + " epochs=" + pay_u(wk_eps.size()) + " counts=" + pay_u(counts) + " waiting=" + pay_u(wait) + " sent=" + pay_u(wk_n_sent)
-        + " accepted=" + pay_u(acc) + " refused=" + pay_u(ref) + " items=" + pay_u(items) + " items-large=" + pay_u(wk_n_large) + " bundles=" + pay_u(wk_n_bundles) + " signed=" + pay_u(wk_n_signed) + "\nok\n";
+        + " accepted=" + pay_u(acc) + " refused=" + pay_u(ref) + " items=" + pay_u(items) + " items-large=" + pay_u(wk_n_large) + " bundles=" + pay_u(wk_n_bundles) + " signed=" + pay_u(wk_n_signed)
+        + " not-home=" + pay_u(wk_n_nothome) + " moved=" + pay_u(wk_n_moved) + " old-kept=" + pay_u(wk_n_oldkept) + "\nok\n";   /* v9.8y (round 974; 3b.13a) */
 }
 // at the start: nothing here stops the node (WK-I2)
 static void wk_load() {
@@ -11747,12 +11816,23 @@ static void dir_cache_tick(double t) {
     static double t_next = -1; bool held = false; for (auto & kv : dir_blks) if (kv.second.held && kv.second.n) { held = true; break; }
     if (!held) return; if (t_next < 0) { t_next = t + 60; return; } if (t < t_next) return; t_next = t + 600; dir_cache_write(t);
 }
+// v9.8y (round 974; directory-spec 13.6a, DIR-I122): the verdict and the witnesses are the device's door's: the host keeps the asking
+// core's and gives them to the next asking core that holds none. hold_until: after a new mapped address nothing is kept for 20 s
+// (a round is 15 s at most: what the core holds until then was proved at the other address)
+static dialback::DialBack::Kept dir_db_kept; static double dir_db_hold = -1e18; static uint64_t dir_n_db_took = 0;
+static bool dir_db_carry(dialback::DialBack & d, dialback::DialBack::Kept & kept, double t, double hold_until) {
+    const bool took = kept.any() && d.take(kept);
+    if (t >= hold_until) { const dialback::DialBack::Kept k = d.keep(); if (k.any()) kept = k; }
+    return took;
+}
 static void dir_core_tick(double t) {
     static double t_next = 0, t_know = 0; if (t < t_next) return; t_next = t + 0.1;
     const double u0 = dir_unix0(); const bool reach = rs_state == RS_PROVED || dir_reach_ok(), know = dir_know_due(t, t_know, dir_know_now);   /* round 431 (10.8 (2), DIR-I69): or an invitation since the last tick */   // v9.5i: PROVED, or the dial-back's verdict (13)
     { DirBlk * ask = nullptr; for (auto & kv : dir_blks) if (kv.second.held && kv.second.n && mapped_ok) { ask = &kv.second; break; }   // v9.5i (13): one asking core, the first held block's
       static uint64_t last_map = 0; const uint64_t mk = mapped_ok ? ((uint64_t) mapped_a.sin_addr.s_addr << 16 | mapped_a.sin_port) : 0;
-      for (auto & kv : dir_blks) if (kv.second.n) { const bool on = &kv.second == ask; if (kv.second.n->dialback().asker() != on) kv.second.n->set_dialback_asker(on); if (on && mk != last_map && last_map != 0) kv.second.n->dialback().ask_now(); }
+      if (mk != last_map && last_map != 0) { dir_db_kept = dialback::DialBack::Kept(); dir_db_hold = t + 20; }   // v9.8y (round 974; 13.6a): a verdict is never carried to another address
+      for (auto & kv : dir_blks) if (kv.second.n) { const bool on = &kv.second == ask; if (kv.second.n->dialback().asker() != on) kv.second.n->set_dialback_asker(on); if (on && mk != last_map && last_map != 0) kv.second.n->dialback().ask_now();
+          if (on && dir_db_carry(kv.second.n->dialback(), dir_db_kept, t, dir_db_hold)) { dir_n_db_took++; tlog("DIR: the dial-back's verdict kept across a re-made asking core (directory-spec 13.6a)\n"); fflush(stdout); } }
       last_map = mk; }
     const bool sus = sus_hold(t, dir_sus_t);   // v9.8v (5a, DIR-I115): after a suspend notice no core ticks for 6 s: the next tick is a wake
     if (!sus && dir_sus_t > -1e17) { dir_sus_t = -1e18; if (g_suspend == 2) g_suspend = 0; if (dir_sus_pub) { dir_sus_pub = false; for (auto & kv : dir_owns) kv.second.t_pub = -1e18; } }   // (the hold over: every published card issued again at the next look)
@@ -13283,11 +13363,12 @@ static bool frs_on = false, frs_next = false;   // this run is a friend's with i
 // v9.8r (directory-spec 3b.12): an invite's run: no PAKE object; its secret (64 hex characters, as a PAKE's S is given to the
 // link pairing), the inviting home's link key, its end by the clock, its queries on the home network counted
 static bool inv_on = false, inv_run = false; static std::string inv_sec, inv_key; static uint64_t inv_exp = 0, inv_q = 0;
+static std::string inv_for; static bool fs_keyok = false;   // v9.8y (round 974; directory-spec 3b.12a): a bound invite's named owner key (32 bytes; empty: an unbound invite), held by the made slot until its next run; whether the taker's offer showed that key
 #define PK_SLOT(X) X(side) X(rnd_bad) X(linking) X(knew) X(wrote) X(made) X(t0) X(life) X(t_pkd) X(ph) X(pn) X(sname) X(tail) X(grp) X(nH) X(role_me) X(role_peer) X(code_h) X(st_word) X(why_word) X(ev_last) X(conf_name) X(conf_sys) \
     X(run_from) X(last_c_from) X(win_from) X(ops) X(waiting) X(gone) X(cur) X(cur_on) X(ever_ran) X(my_n) X(t_q) X(t_ann) X(t_look) X(ann_w) X(look_i) X(ann_id) X(look_id) X(tries_left) X(wrong) X(runs) X(dropped_b) \
     X(c_q_out) X(c_q_in) X(c_p_out) X(c_p_in) X(c_h_out) X(c_h_in) X(c_a_in) X(c_b_out) X(c_c_in) X(c_d_out) X(c_bad) X(c_bad_sid) X(c_limited) X(c_found) X(own_on) X(os_sig_ok) X(os_hist_ok) X(hist_have) X(ost) \
     X(os_t0) X(os_t_up) X(os_t_first) X(os_t_last) X(peer_key_s) X(os_dev) X(os_owner) X(os_offer) X(os_ask) X(os_sig) X(os_fin) X(hist_out) X(hist_in) X(os_devs_out) X(os_devs_in) X(os_devs_n) X(os_n_out) X(os_n_in) X(os_n_bad) X(ktag) X(frs_on) \
-    X(inv_on) X(inv_run) X(inv_sec) X(inv_key) X(inv_exp) X(inv_q) X(fst) X(fs_n) X(fs_t0) X(fs_t_last) X(fs_t_ans) X(fs_low) X(fs_unconf) X(fs_peer) X(fs_one) X(fs_half) X(fs_full) X(fs_peer_dev) X(fs_friend_ev) X(fs_n_out) X(fs_n_in) X(fs_n_bad) \
+    X(inv_on) X(inv_run) X(inv_sec) X(inv_key) X(inv_for) X(fs_keyok) /* v9.8y (round 974; directory-spec 3b.12a) */ X(inv_exp) X(inv_q) X(fst) X(fs_n) X(fs_t0) X(fs_t_last) X(fs_t_ans) X(fs_low) X(fs_unconf) X(fs_peer) X(fs_one) X(fs_half) X(fs_full) X(fs_peer_dev) X(fs_friend_ev) X(fs_n_out) X(fs_n_in) X(fs_n_bad) \
     X(fs_t_held) X(fs_early) X(fs_early_hh) X(fs_offered) X(fs_n_early) X(fs_no_early) X(fs_said) X(fs_linger) X(fs_no_sent)
 enum FSt { FS_NONE = 0, FS_UP, FS_OFFER, FS_SIGN, FS_WAIT, FS_OK, FS_FAILED };   // (v9.8r: the friend's step's state, declared before the slots: a slot's own since the invites)
 static int fst = FS_NONE, fs_n = 0; static double fs_t0 = 0, fs_t_last = -1e18, fs_t_ans = -1e18; static bool fs_low = false, fs_unconf = false;
@@ -13596,8 +13677,9 @@ static void fs_send_done(Session & s) {   // FR_DONE: the FRIEND with both signa
     if (9 + fs_full.size() + frc_mydev.size() <= 1200) { dir_own_send(s, FR_DONE, fs_full + frc_mydev); fs_n_out++; }
     else { dir_own_send(s, FR_MSG, std::string(1, '\x03') + frc_mydev); dir_own_send(s, FR_DONE, fs_full); fs_n_out += 2; }
 }
+static bool fs_hold() { return inv_on && side == HOME && inv_for.size() == 32 && !fs_keyok; }   // v9.8y (round 974; directory-spec 3b.12a), FRI-I14: the made side of a bound invite says no FR_OFFER until an offer of the named owner key has checked for this session
 static void fs_send(Session & s, double t) {   // what this side says now, and again each second
-    if (fst == FS_OFFER || fst == FS_SIGN) { const std::string o = fs_offer(s); if (!o.empty()) { dir_own_send(s, FR_OFFER, o); fs_n_out++; if (s.up && dc_dgram_ok(s, 1)) fs_offered = true; } }
+    if ((fst == FS_OFFER || fst == FS_SIGN) && !fs_hold() /* v9.8y (round 974; directory-spec 3b.12a) */) { const std::string o = fs_offer(s); if (!o.empty()) { dir_own_send(s, FR_OFFER, o); fs_n_out++; if (s.up && dc_dgram_ok(s, 1)) fs_offered = true; } }
     if (fst == FS_SIGN && fs_low && !fs_half.empty()) { dir_own_send(s, FR_SIGN, fs_half); fs_n_out++; }
     if (fst == FS_WAIT && fs_cut() != 1) fs_send_done(s);
     fs_t_last = t; fs_n++;
@@ -13606,8 +13688,8 @@ static void fs_send(Session & s, double t) {   // what this side says now, and a
 // kind 5 | reason (u8: 1 too many friends, 2 old owner, 3 clocks apart) | 0 to 15 bytes a later version may add. Sent twice
 // by the side that fails with one of the three words; read only while this side's step has not ended. An older node drops
 // the kind as unknown (its word stays "no answer")
-static int fs_no_code(const std::string & w) { return w == "too many friends" ? 1 : w == "old owner" ? 2 : w == "clocks apart" ? 3 : 0; }
-static const char * fs_no_word(int c) { return c == 1 ? "too many friends" : c == 2 ? "old owner" : c == 3 ? "clocks apart" : nullptr; }
+static int fs_no_code(const std::string & w) { return w == "too many friends" ? 1 : w == "old owner" ? 2 : w == "clocks apart" ? 3 : w == "not the invited owner" ? 4 /* v9.8y (round 974; directory-spec 3b.12a): the word is fs_offer_why's on the made side of a bound invite alone, so no other node ever sends reason 4 */ : 0; }
+static const char * fs_no_word(int c) { return c == 1 ? "too many friends" : c == 2 ? "old owner" : c == 3 ? "clocks apart" : c == 4 ? "not the invited owner" /* v9.8y (round 974; directory-spec 3b.12a) */ : nullptr; }
 static int fs_no_read(const std::string & body) {   // (pure) an FRMSG's body: 0 not a refusal, 1-3 its reason, -1 a refusal out of form or of a reason this version does not know
     if (body.empty() || body[0] != 5) return 0;
     if (body.size() < 2 || body.size() > 17 || !fs_no_word((uint8_t) body[1])) return -1;
@@ -13627,6 +13709,7 @@ static void fs_refuse(const std::string & w) {   // this side's step fails with 
 static const char * fs_offer_why(const std::string & body, const std::vector<std::string> & hh, std::string & ow, std::string & od) {
     bool ok = false; for (auto it = hh.rbegin(); it != hh.rend() && !ok; ++it) ok = mtcard::froffer_check(body, *it, ow, od).empty();
     if (!ok) return "bad offer";
+    if (inv_on && side == HOME && inv_for.size() == 32 && ow != inv_for) return "not the invited owner";   // v9.8y (round 974; directory-spec 3b.12a), FRI-I13: a bound invite and another owner key: before every other word, so that key learns nothing of this home's list or records
     if (ow == std::string((const char *) dir_owner.pk, 32)) return "your own code";   // the owner inviting himself
     {   // v9.8u (3b.10 rule 1, exactly): (a) a held SUCCEED that checks replaced the offered owner key (v9.8n-v9.8t: any line of the file, unchecked); (b) a held REVOKE of that owner names the offering device; (c) this side's own owner key was replaced
         std::vector<std::string> recs = dir_succ_recs; if (!dir_ownrec_mine.empty()) recs.push_back(dir_ownrec_mine); if (body.size() >= mtcard::OWNREC_B) recs.push_back(body.substr(0, mtcard::OWNREC_B));
@@ -13637,12 +13720,13 @@ static const char * fs_offer_why(const std::string & body, const std::vector<std
 static void fs_on_offer(Session & s, const std::string & body, const std::vector<std::string> & hh, double t) {   // the other side's offer read (at once, or the early one when the step begins)
     if (!fs_peer.empty()) return;   // the first offer kept
     std::string ow, od; const char * bad = fs_offer_why(body, hh, ow, od);
+    if (inv_on && side == HOME && inv_for.size() == 32 && ow == inv_for && !(bad && std::string(bad) == "bad offer")) fs_keyok = true;   // v9.8y (round 974; directory-spec 3b.12a): the named key in an offer that checks for this session: this home's own offer may go (now, or with a later word's failure)
     if (bad) {
         const std::string w = bad;
         if (w == "bad offer") { fs_n_bad++; frc_n_bad++; tlog("%s: an FR_OFFER that does not check for this session: the step fails (directory-spec 3b.10)\n", inv_on ? "INVITE" : "PAKE"); fflush(stdout); }
         else { fs_n_in++; if (w == "too many friends") frc_n_over++; }
         fs_linger = 3; fs_t_ans = t;   // v9.8v (FRC-I13): the session stays 2 s; a further offer is answered again
-        if (!fs_test_drop() && !fs_offered && s.up && dc_dgram_ok(s, 1)) { const std::string o = fs_offer(s); if (!o.empty()) { dir_own_send(s, FR_OFFER, o); fs_n_out++; fs_offered = true; } }   // a side that fails at the offer makes sure its own went first: the other side then reads it and says its own word, not "no answer"
+        if (!fs_test_drop() && !fs_offered && !fs_hold() /* v9.8y (round 974; directory-spec 3b.12a): never to a key that is not the named one */ && s.up && dc_dgram_ok(s, 1)) { const std::string o = fs_offer(s); if (!o.empty()) { dir_own_send(s, FR_OFFER, o); fs_n_out++; fs_offered = true; } }   // a side that fails at the offer makes sure its own went first: the other side then reads it and says its own word, not "no answer"
         fs_refuse(w); return;   // (v9.8u, FRC-I11: and tells the three words)
     }
     fs_n_in++; const std::string me((const char *) dir_owner.pk, 32);
@@ -13681,11 +13765,12 @@ static void fr_frame1(Session & s, uint8_t ty, const std::string & body) {   // 
     if (!s.keys_only || !s.ko_fr || !frs_on || s.name != sname) { frc_n_bad++; return; }   // never over another session, nor a keys-only one of a pairing without `friend sign`
     if (fst == FS_FAILED) {   // v9.8v (FRC-I13): the other side says its offer again: ours was lost on the way
         if (fs_again_ok(fs_linger, ty == FR_OFFER, t - fs_t_ans) && s.up && dc_dgram_ok(s, 1)) { fs_t_ans = t; fs_linger--;
-            const std::string o = fs_offer(s); if (!o.empty()) { dir_own_send(s, FR_OFFER, o); fs_n_out++; }
+            const std::string o = fs_hold() ? std::string() : fs_offer(s);   /* v9.8y (round 974; directory-spec 3b.12a): the refusal alone goes again */ if (!o.empty()) { dir_own_send(s, FR_OFFER, o); fs_n_out++; }
             if (fs_no_sent) { dir_own_send(s, FR_MSG, std::string(1, '\x05') + std::string(1, (char) fs_no_sent)); fs_n_out++; } }
         return; }
     fs_sync(t); if (fst == FS_UP && s.up) { fst = FS_OFFER; fs_n = 0; fs_t_last = -1e18; }
-    if (ty == FR_MSG) if (const int no = fs_no_read(body)) {   // v9.8u (3b.10 rule 4, FRC-I11): the other side's refusal
+    if (ty == FR_MSG) if (const int no0 = fs_no_read(body)) {   // v9.8u (3b.10 rule 4, FRC-I11): the other side's refusal
+        const int no = no0 == 4 && !(inv_on && side == NEW) ? -1 : no0;   // v9.8y (round 974; directory-spec 3b.12a): reason 4 is read by the taking side of an invite alone; anywhere else it is a reason not known: dropped, counted
         if (fst == FS_OK) return;   // (after the step's end: ignored)
         if (no < 0) { fs_n_bad++; frc_n_bad++; return; }
         fs_n_in++;
@@ -13774,11 +13859,26 @@ static double inv_life_s() {
     if (getenv("MTL_TEST") && getenv("MTL_TEST_INV_LIFE_S")) { const double v = atof(getenv("MTL_TEST_INV_LIFE_S")); if (v >= 1 && v <= 86400) return v; }   // a test switch, named (FI5)
     return 86400.0;
 }
+// v9.8y (round 974; directory-spec 3b.12a): the living invite's one line. Unbound: `DNFI1 <secret> <end> <name>`, as v9.8r-v9.8x. Bound: `DNFI1B <secret>
+// <end> <name> <the named owner key, 64 hex>`: a tag of its own, because v9.8x's reader scans four words and would pass a fifth by
+// (it would take a bound invite up unbound); a tag it does not know it calls "its line does not read" and removes the file. (pure)
+static bool inv_hex64s(const std::string & x) { if (x.size() != 64) return false; for (char c : x) if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return false; return true; }   // v9.8y (round 974; directory-spec 3b.12a)
+static std::string inv_unhex32(const std::string & x) { std::string o(32, '\0'); auto v = [](char c) { return c <= '9' ? c - '0' : c - 'a' + 10; }; for (size_t i = 0; i < 32; i++) o[i] = (char) ((v(x[2 * i]) << 4) | v(x[2 * i + 1])); return o; }   // v9.8y (round 974; directory-spec 3b.12a) (after inv_hex64s said yes)
+static std::string inv_line_make(const std::string & sec_hex, uint64_t exp, const std::string & nm, const std::string & for_hex) {   // v9.8y (round 974; directory-spec 3b.12a)
+    return (for_hex.empty() ? "DNFI1 " : "DNFI1B ") + sec_hex + " " + std::to_string((unsigned long long) exp) + " " + nm + (for_hex.empty() ? std::string() : " " + for_hex) + "\n";   // v9.8y (round 974; directory-spec 3b.12a)
+}   // v9.8y (round 974; directory-spec 3b.12a)
+static int inv_line_read(const std::string & text, std::string & sec_hex, uint64_t & exp, std::string & nm, std::string & for_key) {   // v9.8y (round 974; directory-spec 3b.12a): 0 not in form, 1 an unbound invite's line, 2 a bound one's (for_key its 32 bytes)
+    char tag[8] = { 0 }, sec[65] = { 0 }, n1[65] = { 0 }, fk[66] = { 0 }; unsigned long long e = 0; sec_hex.clear(); nm.clear(); for_key.clear(); exp = 0;   // v9.8y (round 974; directory-spec 3b.12a)
+    const int nf = sscanf(text.c_str(), "%7s %64s %llu %64s %65s", tag, sec, &e, n1, fk); const std::string tg = tag, fh = fk; int kind = 0;   // v9.8y (round 974; directory-spec 3b.12a)
+    if (nf >= 4 && inv_hex64s(sec)) kind = nf == 4 && tg == "DNFI1" ? 1 : nf == 5 && tg == "DNFI1B" && inv_hex64s(fh) ? 2 : 0;   // v9.8y (round 974; directory-spec 3b.12a)
+    if (kind) { sec_hex = sec; exp = e; nm = n1; if (kind == 2) for_key = inv_unhex32(fh); }   // v9.8y (round 974; directory-spec 3b.12a)
+    crypto_wipe(sec, sizeof sec); return kind;   // v9.8y (round 974; directory-spec 3b.12a)
+}   // v9.8y (round 974; directory-spec 3b.12a)
 static std::string inv_path() { return dir_d.empty() ? std::string() : dir_d + "/owner/invite"; }
 static void inv_file_clear() { const std::string p = inv_path(); if (!p.empty()) remove(p.c_str()); }
-static bool inv_file_save(const std::string & sec_hex, uint64_t exp, const std::string & nm) {   // one line, written whole and renamed; as private as the owner key beside it
+static bool inv_file_save(const std::string & sec_hex, uint64_t exp, const std::string & nm, const std::string & for_hex = std::string() /* v9.8y (round 974; directory-spec 3b.12a) */) {   // one line, written whole and renamed; as private as the owner key beside it
     const std::string p = inv_path(); if (p.empty()) return true;   // (no --dir: the selftest)
-    std::string s = "DNFI1 " + sec_hex + " " + std::to_string((unsigned long long) exp) + " " + nm + "\n"; dir_mkdir(dir_d + "/owner");
+    std::string s = inv_line_make(sec_hex, exp, nm, for_hex);   /* v9.8y (round 974; directory-spec 3b.12a): an unbound invite's line is v9.8x's to the byte */ dir_mkdir(dir_d + "/owner");
     const bool ok = dir_write(p, s, true); wipe_s(s); return ok;
 }
 // ---- v9.8v (round 965; directory-spec 3b.12, FRI-I11, FRI-I12): a spent invite kept for "used" across a restart
@@ -14001,6 +14101,7 @@ static void reset_counts() {
     os_devs_out.clear(); os_devs_in.clear(); os_devs_n = 0;
     frs_on = frs_next; frs_next = false; ktag = frs_on ? FTAG : Z16;   // v9.8n (3b.10): the friend's slot's run
     inv_on = inv_run = false; wipe_s(inv_sec); inv_key.clear(); inv_exp = 0; inv_q = 0;   // v9.8r (3b.12)
+    inv_for.clear(); fs_keyok = false;   // v9.8y (round 974; directory-spec 3b.12a)
     { fst = FS_NONE; fs_n = 0; fs_t0 = 0; fs_t_last = fs_t_ans = -1e18; fs_low = fs_unconf = false; fs_peer.clear(); fs_one.clear(); fs_half.clear(); fs_full.clear(); fs_peer_dev.clear(); fs_friend_ev.clear(); fs_n_out = fs_n_in = fs_n_bad = 0; fs_early.clear(); fs_early_hh.clear(); fs_offered = false; fs_n_early = 0; fs_t_held = -1; fs_no_early = 0; fs_said = false; fs_linger = fs_no_sent = 0; }
 }
 static double life_of(bool fr) {
@@ -14085,6 +14186,7 @@ static std::string inv_status1(bool maker) {   // v9.8r (directory-spec 3b.12): 
     snprintf(b, sizeof b, "INVITE side=%s state=%s why=%s left=%llu fstep=%s f_out=%llu f_in=%llu f_bad=%llu f_early=%llu %s=%llu %s=%llu f_said=%s\n", maker ? "made" : "taken", st_word.c_str(), w.c_str(),
         (unsigned long long) (inv_run && inv_exp > un ? inv_exp - un : 0), fs_word(), (unsigned long long) fs_n_out, (unsigned long long) fs_n_in, (unsigned long long) fs_n_bad, (unsigned long long) fs_n_early,
         maker ? "q_in" : "q_out", (unsigned long long) inv_q, maker ? "used_out" : "beacons", (unsigned long long) (maker ? pair_used_out : pair_beacons_in), fs_said ? "other" : "-");   // (v9.8u: f_said)
+    if (maker && inv_for.size() == 32) { std::string r = b; r.pop_back(); return r + " bound=1\n"; }   // v9.8y (round 974; directory-spec 3b.12a): the made side's last word, only when its invite is bound (an unbound invite's line is v9.8x's); never the key
     return b;
 }
 static std::string inv_status() { std::string s; { SlotIn a(2); s = inv_status1(true); } { SlotIn b(3); s += inv_status1(false); } return s; }
@@ -14147,24 +14249,30 @@ static std::string control_inv(const std::vector<std::string> & w) {
     const double t = now();
     if (w.size() == 3 && w[2] == "invite-status") return inv_status();
     if (w.size() == 4 && w[2] == "invite-cancel" && (w[3] == "made" || w[3] == "taken")) { SlotIn a(w[3] == "made" ? 2 : 3); if (!running()) return "err no invite\n"; finish("failed", "cancelled"); return "ok\n"; }
-    const bool nw = w.size() == 4 && w[2] == "invite-new", tk = w.size() == 5 && w[2] == "invite-take";
-    if (!nw && !tk) return "err dir friend invite-new NAME | dir friend invite-take TEXT NAME | dir friend invite-cancel made|taken | dir friend invite-status\n";
+    const bool nwb = w.size() == 6 && w[2] == "invite-new" && w[4] == "for";   // v9.8y (round 974; directory-spec 3b.12a): `dir friend invite-new NAME for OWNERKEY`
+    const bool nw = (w.size() == 4 && w[2] == "invite-new") || nwb, tk = w.size() == 5 && w[2] == "invite-take";   // (v9.8y (round 974; directory-spec 3b.12a): the six-word form too)
+    if (!nw && !tk) return "err dir friend invite-new NAME [for OWNERKEY] | dir friend invite-take TEXT NAME | dir friend invite-cancel made|taken | dir friend invite-status\n";   // (v9.8y (round 974; directory-spec 3b.12a): the usage names the bound form)
     SlotIn a(nw ? 2 : 3);
     if (running()) return "busy invite\n";   // one invite made and one being taken at a time; the two codes' slots are untouched (FRI-I7)
     if (!dir_owner_ok) return "err invite needs --owner-key (the owner's home device)\n";
     if (!dir_on || !dir_key_ok) return "err invite needs --dir and --device-key\n";
     if (!v7 || peers_path.empty()) return "err invite needs --keys or --device-key and --peers FILE\n";
-    const std::string nm = w.back(); { const std::string tw = tail_check(nm, ""); if (!tw.empty()) return "err " + tw + "\n"; }
+    const std::string nm = nwb ? w[3] : w.back();   /* v9.8y (round 974; directory-spec 3b.12a): NAME is the fourth word of the bound form */ { const std::string tw = tail_check(nm, ""); if (!tw.empty()) return "err " + tw + "\n"; }
     for (int k = 0; k < NSLOT; k++) if (k != slot_now && alts[k].sname_ == nm && (alts[k].ph_ || alts[k].pn_ || alts[k].inv_run_)) return "err the session name is in use\n";   // (another slot's living run)
+    std::string for_hex, for_key;   // v9.8y (round 974; directory-spec 3b.12a): the named owner key: 64 hex characters, upper case taken as lower; never this home's own; not judged further
+    if (nwb) { for_hex = w[5]; for (auto & ch : for_hex) if (ch >= 'A' && ch <= 'F') ch = (char) (ch - 'A' + 'a');   // v9.8y (round 974; directory-spec 3b.12a)
+        if (!inv_hex64s(for_hex)) return "err the owner key: 64 hex characters\n";   // v9.8y (round 974; directory-spec 3b.12a)
+        for_key = inv_unhex32(for_hex); if (for_key == std::string((const char *) dir_owner.pk, 32)) return "err your own owner key\n"; }   // v9.8y (round 974; directory-spec 3b.12a)
     const std::string me((const char *) my_pk, 32);
     if (nw) {
         uint8_t S[32]; rnd(S, 32); if (rnd_bad) { rnd_bad = false; crypto_wipe(S, 32); return "err no random source\n"; }
         const uint64_t exp = (uint64_t) time(nullptr) + (uint64_t) inv_life_s(); std::string sh = hex_of(S, 32), s32((const char *) S, 32); crypto_wipe(S, 32);
         std::string text = inv_text_make(me, s32, exp); wipe_s(s32);
         ko_end_for(nm, "");
-        if (!inv_file_save(sh, exp, nm)) { wipe_s(sh); wipe_s(text); return "err the invite was not kept\n"; }
+        if (!inv_file_save(sh, exp, nm, for_hex /* v9.8y (round 974; directory-spec 3b.12a) */)) { wipe_s(sh); wipe_s(text); return "err the invite was not kept\n"; }
         const std::string e = inv_begin(t, true, nm, me, sh, exp); wipe_s(sh);
         if (!e.empty()) { wipe_s(text); return "err " + e + "\n"; }
+        if (nwb) { inv_for = for_key; tlog("INVITE: this invite is for one owner key: another key is refused at its offer and is never sent this home's own\n"); fflush(stdout); }   // v9.8y (round 974; directory-spec 3b.12a) (FRI-I16: the key is in no log)
         tlog("INVITE: an invite made for %.0f s (the home network's answer on UDP %u: %s; the DHT: %s)\n", life, (unsigned) LAN_PORT, lan_st == 1 ? "yes" : "no (the port is taken)", dht_on ? "yes" : "no"); fflush(stdout);
         std::string ans = "invite " + text + " life " + std::to_string((long) life) + "\n"; wipe_s(text); return ans;
     }
@@ -14182,8 +14290,8 @@ static std::string control_inv(const std::vector<std::string> & w) {
 static void inv_restore(double t) {   // at the start: D\owner\invite, when its time has not passed and no key was paired with it (FRI-I4)
     const std::string p = inv_path(); if (p.empty() || !(dir_owner_ok && dir_on && dir_key_ok && v7 && !peers_path.empty())) return;   // (a node not started as the owner's home leaves the file as it is)
     std::string s; if (FILE * f = fopen(p.c_str(), "rb")) { char b[512]; const size_t n = fread(b, 1, sizeof b, f); fclose(f); s.assign(b, n); crypto_wipe(b, sizeof b); } else return;
-    char tag[8] = { 0 }, sec[65] = { 0 }, nm[65] = { 0 }; unsigned long long exp = 0; const bool form = sscanf(s.c_str(), "%7s %64s %llu %64s", tag, sec, &exp, nm) == 4 && std::string(tag) == "DNFI1" && std::string(sec).size() == 64 && std::string(sec).find_first_not_of("0123456789abcdef") == std::string::npos;
-    wipe_s(s); std::string sh = sec; crypto_wipe(sec, sizeof sec);
+    std::string sh, nm, fork; uint64_t exp = 0; const bool form = inv_line_read(s, sh, exp, nm, fork) != 0;   // v9.8y (round 974; directory-spec 3b.12a): the line's two forms; a bound invite is taken up bound (a DNFI1 line with a fifth word no longer reads)
+    wipe_s(s);
     if (form && (uint64_t) time(nullptr) < exp + 120 && peer_pk.count(inv_role(sh)) && peer_pk[inv_role(sh)].size() == 32) {   // v9.8v (3b.12): paired before the stop: spent, kept as used until its time (v9.8r-v9.8u: only removed, and silent after)
         const std::string r = inv_role(sh); PairInv u; u.secret = sh; u.expires = exp; u.inv = 1; u.spent = true; u.taker = peer_pk[r]; u.own_line = true; pair_inv[r] = u; wipe_s(u.secret); pair_used_dirty = true;
         tlog("INVITE: the invite on the disk was used before this start: kept as used until its time, its file removed\n"); fflush(stdout);
@@ -14193,6 +14301,7 @@ static void inv_restore(double t) {   // at the start: D\owner\invite, when its 
         wipe_s(sh); remove(p.c_str()); return; }
     SlotIn a(2); if (running()) { wipe_s(sh); return; }
     const std::string e = inv_begin(t, true, nm, std::string((const char *) my_pk, 32), sh, exp); wipe_s(sh);
+    if (e.empty()) inv_for = fork;   // v9.8y (round 974; directory-spec 3b.12a): (empty for an unbound one)
     tlog("INVITE: the invite made before this start %s\n", e.empty() ? "waits again" : "could not be taken up: removed"); fflush(stdout);
 }
 static void inv_take_line_out(const std::string & key) {   // the peers line a taking run wrote, when that run is not taken up
@@ -14317,10 +14426,10 @@ static bool m962_selftest(std::string & why) {
       const std::string rv = mtcard::revoke_make(o1, D1, un); std::string rvx = rv; rvx[rvx.size() - 1] ^= 1; const std::vector<std::string> r1 = { rv }, r2 = { rvx };
       if (!dir_rev_names(r1, O1, D1) || dir_rev_names(r1, O1, O2) || dir_rev_names(r1, O2, D1) || dir_rev_names(r2, O1, D1) || dir_rev_names(none, O1, D1)) return bad("\"old owner\" (b): a held REVOKE of that owner that names that device, its signature checked"); }
     // 3b.10 rule 4 (FRC-I11): the refusal's body
-    { for (const char * w : { "too many friends", "old owner", "clocks apart" }) { const int c = fs_no_code(w); if (c < 1 || c > 3 || std::string(fs_no_word(c)) != w) return bad("FRC-I11: the three words and their reasons"); }
-      if (fs_no_code("bad offer") || fs_no_code("your own code") || fs_no_code("no answer") || fs_no_word(0) || fs_no_word(4)) return bad("FRC-I11: another word is never told");
+    { for (const char * w : { "too many friends", "old owner", "clocks apart", "not the invited owner" /* v9.8y (round 974; directory-spec 3b.12a) */ }) { const int c = fs_no_code(w); if (c < 1 || c > 4 || std::string(fs_no_word(c)) != w) return bad("FRC-I11: the four words and their reasons"); }
+      if (fs_no_code("bad offer") || fs_no_code("your own code") || fs_no_code("no answer") || fs_no_word(0) || fs_no_word(5) /* v9.8y (round 974; directory-spec 3b.12a): 4 is a word now */) return bad("FRC-I11: another word is never told");
       const std::string k5(1, '\x05');
-      if (fs_no_read(k5 + std::string(1, '\x01')) != 1 || fs_no_read(k5 + std::string(1, '\x03') + std::string(15, 'z')) != 3 || fs_no_read(k5) != -1 || fs_no_read(k5 + std::string(1, '\x04')) != -1 || fs_no_read(k5 + std::string(1, '\x00')) != -1
+      if (fs_no_read(k5 + std::string(1, '\x01')) != 1 || fs_no_read(k5 + std::string(1, '\x03') + std::string(15, 'z')) != 3 || fs_no_read(k5) != -1 || fs_no_read(k5 + std::string(1, '\x04')) != 4 /* v9.8y (round 974; directory-spec 3b.12a): in form; who may read it is fr_frame1's rule */ || fs_no_read(k5 + std::string(1, '\x05')) != -1 || fs_no_read(k5 + std::string(1, '\x00')) != -1
           || fs_no_read(k5 + std::string(1, '\x02') + std::string(16, 'z')) != -1 || fs_no_read(std::string(1, '\x03') + "x") != 0 || fs_no_read(std::string()) != 0) return bad("FRC-I11: kind 5 | reason 1-3 | 0 to 15 bytes; another reason or length out of form; another kind not a refusal"); }
     // 3b.11: the recnew event's why
     if (rec_ev_text("cancelled", "stop") != "\"ev\":\"recnew\",\"what\":\"cancelled\",\"why\":\"stop\"" || rec_ev_text("waiting", nullptr) != "\"ev\":\"recnew\",\"what\":\"waiting\"") return bad("the recnew event: a cancelled's why, the others as before");
@@ -14387,6 +14496,33 @@ static bool inv_selftest(std::string & why) {
       if (r1 != "err invite needs --owner-key (the owner's home device)\n" || r2 != r1) return bad("an invite made or taken with no owner key (FRI-I8)"); }
     if (control_inv({ "dir", "friend", "invite-cancel", "made" }) != "err no invite\n" || control_inv({ "dir", "friend", "invite-cancel", "taken" }) != "err no invite\n" || control_inv({ "dir", "friend", "invite-status" }) != "INVITE side=made state=none\nINVITE side=taken state=none\n"
         || control_inv({ "dir", "friend", "invite-new" }).compare(0, 4, "err ") != 0 || control_inv({ "dir", "friend", "invite-cancel", "all" }).compare(0, 4, "err ") != 0) return bad("the lines with no invite");
+    {   // v9.8y (round 974; directory-spec 3b.12a): the bound invite's pure parts
+      const std::string fh(64, 'c'), fk = inv_unhex32(fh); std::string s2, n2, f2; uint64_t e2 = 0;   // v9.8y (round 974; directory-spec 3b.12a)
+      const std::string l1 = inv_line_make(sh, E, "n1", ""), l2 = inv_line_make(sh, E, "n1", fh);   // v9.8y (round 974; directory-spec 3b.12a)
+      if (l1 != "DNFI1 " + sh + " 1800000000 n1\n" || l2 != "DNFI1B " + sh + " 1800000000 n1 " + fh + "\n") return bad("3b.12a: the invite's line: unbound as v9.8x's, bound under its own tag");   // v9.8y (round 974; directory-spec 3b.12a)
+      if (inv_line_read(l1, s2, e2, n2, f2) != 1 || s2 != sh || e2 != E || n2 != "n1" || !f2.empty()) return bad("3b.12a: an unbound line read back");   // v9.8y (round 974; directory-spec 3b.12a)
+      if (inv_line_read(l2, s2, e2, n2, f2) != 2 || s2 != sh || e2 != E || n2 != "n1" || f2 != fk || fk != std::string(32, '\xcc')) return bad("3b.12a: a bound line read back");   // v9.8y (round 974; directory-spec 3b.12a)
+      if (inv_line_read("DNFI1 " + sh + " 1800000000 n1 " + fh + "\n", s2, e2, n2, f2) || inv_line_read("DNFI1B " + sh + " 1800000000 n1\n", s2, e2, n2, f2) || inv_line_read("DNFI1B " + sh + " 1800000000 n1 " + fh.substr(1) + "\n", s2, e2, n2, f2)   // v9.8y (round 974; directory-spec 3b.12a)
+          || inv_line_read("DNFI1B " + sh + " 1800000000 n1 " + fh.substr(1) + "g\n", s2, e2, n2, f2) || inv_line_read("DNFI1B " + sh + " 1800000000 n1 " + std::string(64, 'C') + "\n", s2, e2, n2, f2) || inv_line_read("DNFI1C " + sh + " 1800000000 n1 " + fh + "\n", s2, e2, n2, f2)   // v9.8y (round 974; directory-spec 3b.12a)
+          || inv_line_read("DNFI1B " + sh.substr(1) + " 1800000000 n1 " + fh + "\n", s2, e2, n2, f2) || inv_line_read("", s2, e2, n2, f2) || !s2.empty() || !f2.empty()) return bad("3b.12a: a line of one tag under the other's rule, a key that does not read, or another tag, taken");   // v9.8y (round 974; directory-spec 3b.12a)
+      { char tg[8] = { 0 }, sc[65] = { 0 }, nn[65] = { 0 }; unsigned long long ee = 0;   // v9.8y (round 974; directory-spec 3b.12a): v9.8x's own reading of a bound line: four words scanned, and its tag is not DNFI1: "its line does not read"
+        if (sscanf(l2.c_str(), "%7s %64s %llu %64s", tg, sc, &ee, nn) != 4 || std::string(tg) == "DNFI1") return bad("3b.12a: v9.8x's reader would take a bound invite up"); }   // v9.8y (round 974; directory-spec 3b.12a)
+      { SlotIn a(2); const bool on0 = inv_on, k0 = fs_keyok; const auto sd0 = side; const std::string f0 = inv_for;   // v9.8y (round 974; directory-spec 3b.12a): the hold (FRI-I14), in the made slot
+        inv_on = true; side = HOME; inv_for = fk; fs_keyok = false; const bool h1 = fs_hold(); fs_keyok = true; const bool h2 = fs_hold();   // v9.8y (round 974; directory-spec 3b.12a)
+        fs_keyok = false; inv_for.clear(); const bool h3 = fs_hold(); inv_for = fk; side = NEW; const bool h4 = fs_hold(); side = HOME; inv_on = false; const bool h5 = fs_hold();   // v9.8y (round 974; directory-spec 3b.12a)
+        inv_on = on0; fs_keyok = k0; side = sd0; inv_for = f0;   // v9.8y (round 974; directory-spec 3b.12a)
+        if (!h1 || h2 || h3 || h4 || h5) return bad("3b.12a (FRI-I14): this home's offer held until the named key showed, on the made side of a bound invite alone"); }   // v9.8y (round 974; directory-spec 3b.12a)
+      { SlotIn a(3); if (!inv_for.empty() || fs_keyok) return bad("3b.12a: the named key seen in another slot"); }   // v9.8y (round 974; directory-spec 3b.12a)
+      if (fs_no_code("not the invited owner") != 4 || std::string(fs_no_word(4)) != "not the invited owner" || fs_no_code("another owner")) return bad("3b.12a: reason 4 and its word");   // v9.8y (round 974; directory-spec 3b.12a)
+      { const bool o0 = dir_owner_ok, d0 = dir_on, dk0 = dir_key_ok, v0 = v7; const std::string p0 = peers_path; dir_owner_ok = dir_on = dir_key_ok = v7 = true; peers_path = "x";   // v9.8y (round 974; directory-spec 3b.12a): the line's refusals (each answers before anything is made)
+        const std::string own = hex_of(dir_owner.pk, 32);   // v9.8y (round 974; directory-spec 3b.12a)
+        const std::string r1 = control_inv({ "dir", "friend", "invite-new", "n", "for", fh.substr(1) }), r2 = control_inv({ "dir", "friend", "invite-new", "n", "for", fh.substr(1) + "g" }), r3 = control_inv({ "dir", "friend", "invite-new", "n", "for", own }),   // v9.8y (round 974; directory-spec 3b.12a)
+            r4 = control_inv({ "dir", "friend", "invite-new", "n", "to", fh }), r5 = control_inv({ "dir", "friend", "invite-new", "n", "for" }), r6 = control_inv({ "dir", "friend", "invite-new", "n", "for", fh, "x" });   // v9.8y (round 974; directory-spec 3b.12a)
+        dir_owner_ok = o0; dir_on = d0; dir_key_ok = dk0; v7 = v0; peers_path = p0;   // v9.8y (round 974; directory-spec 3b.12a)
+        if (r1 != "err the owner key: 64 hex characters\n" || r2 != r1 || r3 != "err your own owner key\n") return bad("3b.12a: the owner key's two refusals");   // v9.8y (round 974; directory-spec 3b.12a)
+        if (r4.compare(0, 30, "err dir friend invite-new NAME") != 0 || r5.compare(0, 30, "err dir friend invite-new NAME") != 0 || r6.compare(0, 30, "err dir friend invite-new NAME") != 0) return bad("3b.12a: a wrong bound line not answered with the usage");   // v9.8y (round 974; directory-spec 3b.12a)
+        if (control_inv({ "dir", "friend", "invite-status" }) != "INVITE side=made state=none\nINVITE side=taken state=none\n") return bad("3b.12a: a refused line left a run behind"); }   // v9.8y (round 974; directory-spec 3b.12a)
+    }   // v9.8y (round 974; directory-spec 3b.12a)
     if (inv_life_s() < 1 || inv_life_s() > 86400) return bad("the life");
     why = "ok"; return true;
 }
@@ -15676,6 +15812,83 @@ static bool op_selftest(std::string & why) {
     x.deliver(fo(13, -1)); if (x.streams.count(13) || rw_closes(x, 13) != 1) return bad("a stranger's F_OPEN naming no port with no door: not refused (v9.6m connected it to the session's target)");
     return true;
 }
+// ======== v9.8y (round 974; directory-spec 3b.9, 3b.13a, 13.6a, 13.8; link-spec 15b): the selftest's M974, in memory: no socket, no file, no wait
+static bool m974_selftest(std::string & why) {
+    auto bad = [&](const char * w) { why = w; return false; };
+    // 3b.9: the word only on an empty list of a replaced owner key
+    if (odv_ok_word(0, true) != "ok 0 replaced\n" || odv_ok_word(0, false) != "ok 0\n" || odv_ok_word(2, true) != "ok 2\n" || odv_ok_word(2, false) != "ok 2\n") return bad("3b.9: the lists' last line");
+    // link-spec 15b: the reader's forms (SP-I7)
+    { mtcard::Card c; if (mtcard::store_door(c) != 0) return bad("a card with no field 21 names a door");
+      c.f[mtcard::F_STORE] = mtcard::f_u(45400, 2); if (mtcard::store_door(c) != 45400) return bad("field 21 not read back");
+      c.f[mtcard::F_STORE] = mtcard::f_u(45400, 3); if (mtcard::store_door(c) != 0) return bad("a field 21 of three bytes read as a door");
+      c.f[mtcard::F_STORE] = mtcard::f_u(0, 2); if (mtcard::store_door(c) != 0) return bad("a field 21 naming port 0 read as a door");
+      c.f[mtcard::F_STORE] = std::string(); if (mtcard::store_door(c) != 0) return bad("an empty field 21 read as a door"); }
+    // link-spec 15b: the published card (SP-I5, SP-I6)
+    {   struct Back { mtid::DevKey k; bool ok, op, v; uint16_t sp; uint64_t nf; bool on;
+                      ~Back() { dir_key = k; dir_key_ok = ok; open_on = op; v7 = v; store_port = sp; sp_n_nofit = nf; sp_card_on = on; } } back{ dir_key, dir_key_ok, open_on, v7, store_port, sp_n_nofit, sp_card_on };
+        mtid::DevKey k; mtid::load_key(nullptr, k); dir_key = k; dir_key_ok = true;
+        const uint64_t un = dir_unix_s(); uint8_t nonce[8] = { 0 };
+        mtcard::Card h; h.f[mtcard::F_KEY] = std::string((const char *) k.pk, 32); h.f[mtcard::F_PROOF] = mtcard::proof_field(nonce, 0, 1); h.f[mtcard::F_SEQ] = mtcard::f_u(5000, 8); h.f[mtcard::F_TIME] = mtcard::f_time(un, 300);
+        h.f[mtcard::F_BLOCK] = std::string(16, 'M') + mtcard::f_u(0, 2) + mtcard::f_u(15, 2) + mtcard::f_u(4096, 4); h.f[mtcard::F_KIND] = "cpu-test"; h.f[mtcard::F_MEASURED] = mtcard::f_f32(9.5f) + mtcard::f_f32(120.0f) + mtcard::f_u(20000, 4);
+        h.f[mtcard::F_ROOM] = std::string("\x05\x03", 2); { std::string a(1, '\x04'); a += std::string("\x7f\x00\x00\x01", 4); mtcard::put(a, 41234, 2); h.f[mtcard::F_ADDRS] = a; } h.f[mtcard::F_VERSION] = mtcard::f_u(95, 4);
+        h.f[200] = "a field of a later version";
+        const int rr = dir_room_round(5); mtcard::Card pc;
+        open_on = true; v7 = true; store_port = 0; const std::string w0 = dir_pub_build(h, 777, un, rr), s0 = dir_pub_state(h, rr);
+        if (w0.empty() || !mtcard::check(w0, pc, 0, un).empty() || mtcard::has(pc, mtcard::F_STORE) || sp_card_on) return bad("no door held: the published card does not check, or names a door");
+        if (mtcard::fld(pc, 200) != "a field of a later version") return bad("a type this version does not know was not kept on the published card");
+        store_port = 45400; const std::string w1 = dir_pub_build(h, 777, un, rr), s1 = dir_pub_state(h, rr);
+        if (w1.empty() || !mtcard::check(w1, pc, 0, un).empty() || mtcard::store_door(pc) != 45400 || !sp_card_on) return bad("SP-I5: a door held by an open member is not on the published card");
+        if (w1.size() != w0.size() + 5) return bad("field 21 is not 5 bytes of the card");
+        { mtcard::Card p0; mtcard::check(w0, p0, 0, un); mtcard::Card p1 = pc; p1.f.erase(mtcard::F_STORE); if (p1.f != p0.f) return bad("SP-I6: field 21 changed another field of the card"); }
+        if (s1 == s0) return bad("the state that re-issues did not move when the door appeared");
+        store_port = 45401; if (dir_pub_state(h, rr) == s1) return bad("the state that re-issues did not move when the door moved");
+        store_port = 45400; if (dir_pub_state(h, rr) != s1) return bad("the same door: the state moved");
+        open_on = false; { const std::string w = dir_pub_build(h, 777, un, rr); if (w != w0 || sp_card_on || dir_pub_state(h, rr) != s0) return bad("SP-I5: a private member's card names the door"); }
+        open_on = true; v7 = false; if (dir_pub_build(h, 777, un, rr) != w0) return bad("SP-I5: a member that is not open (no key of its own) names the door");
+        v7 = true; h.f[mtcard::F_STORE] = mtcard::f_u(1234, 2);   // a hand-over card's own type 21
+        store_port = 0; if (dir_pub_build(h, 777, un, rr) != w0) return bad("SP-I6: a hand-over card's field 21 was copied");
+        store_port = 45400; if (dir_pub_build(h, 777, un, rr) != w1) return bad("SP-I6: a hand-over card's field 21 changed the node's own");
+        h.f.erase(mtcard::F_STORE);
+        // a card at its 1,100 bytes: every other field kept, no field 21, counted
+        store_port = 0; size_t n = 1098 - w0.size() + h.f[200].size(); std::string wp;
+        for (int i = 0; i < 4; i++) { h.f[200] = std::string(n, 'x'); wp = dir_pub_build(h, 777, un, rr); if (wp.empty()) return bad("the padded card was not built"); if (wp.size() == 1098) break; n += 1098 - wp.size(); }
+        if (wp.size() != 1098) return bad("the padded card is not 1,098 bytes");
+        const uint64_t nf = sp_n_nofit; store_port = 45400; const std::string wq = dir_pub_build(h, 777, un, rr);
+        if (wq != wp || sp_card_on || sp_n_nofit != nf + 1) return bad("SP-I6: a card at its 1,100 bytes lost a field for field 21, or took it, or did not count it");
+    }
+    // 13.6a (DIR-I122): the verdict and the witnesses kept and taken
+    {   dialback::DialBack a; a.witness(100, "net-1"); if (a.keep().t_wit > -1e17) return bad("one network's witness is a verdict"); a.witness(200, "net-2");
+        const dialback::DialBack::Kept k = a.keep(); if (!k.any() || k.wit.size() != 2) return bad("keep(): the witnesses");
+        dialback::DialBack b; if (!b.take(k) || !b.reachable(200 + 1800) || b.reachable(200 + 1801) || b.witnesses(300) != 2 || std::string(b.decided_by()) != "strangers") return bad("DIR-I122: a taken strangers' verdict does not end at its own time");
+        dialback::DialBack c; c.witness(50, "net-9"); if (c.take(k) || c.witnesses(60) != 1) return bad("a core with a witness of its own took the copy");
+        dialback::DialBack d; if (d.take(dialback::DialBack::Kept()) || d.has_verdict()) return bad("an empty copy was taken");
+        dialback::DialBack::Kept v; v.have = true; v.verdict = true; v.t_verdict = 1000; v.last_got = 2; v.last_said = 3;
+        dialback::DialBack e; if (!e.take(v) || !e.has_verdict() || !e.reachable(2800) || e.reachable(2801) || e.last_count() != 2 || e.last_said() != 3) return bad("DIR-I122: a taken dial-back verdict does not end 30 minutes after its own time");
+        if (e.take(k)) return bad("a core with a verdict took another copy");
+        dialback::DialBack::Kept n; n.have = true; n.verdict = false; n.t_verdict = 1000; dialback::DialBack g; if (!g.take(n) || g.reachable(1001) || !g.has_verdict()) return bad("a kept NOT REACHABLE verdict taken as reachable");
+        // the host's carry: nothing kept inside the hold after a new mapped address; kept after it; given to a new core
+        dialback::DialBack::Kept kept; dialback::DialBack f; f.witness(10, "net-1"); f.witness(11, "net-2");
+        if (dir_db_carry(f, kept, 12, 30) || kept.any()) return bad("the host kept a verdict inside the hold after a new mapped address");
+        if (dir_db_carry(f, kept, 31, 30) || !kept.any()) return bad("the host did not keep the asking core's verdict");
+        dialback::DialBack g2; if (!dir_db_carry(g2, kept, 32, 30) || !g2.reachable(32) || g2.reachable(11 + 1801)) return bad("a re-made asking core did not take the host's copy");
+        if (dir_db_carry(g2, kept, 33, 30)) return bad("a core took the copy twice");
+    }
+    // 13.8 (DQ-I3): off by default
+    { dir::NodeConf nc; if (nc.no_announce) return bad("no_announce is on by default"); }
+#ifdef MT_PAY
+    // 3b.13a: an old epoch's rule, its name, denied.txt's text, the CH line
+    if (!wk_old_due(10, 20) || wk_old_due(11, 20) || wk_old_due(20, 20) || wk_old_due(25, 20) || wk_old_due(0xffffffffu, 5) || !wk_old_due(0, 10) || wk_old_due(0, 9)) return bad("WK-I9: the rule of an old epoch");
+    if (wk_old_name("counts", 10) != "counts-10" || wk_old_name("claims", 4294967295u) != "claims-4294967295") return bad("the names in old\\");
+    { const std::string a(16, '\x0a'), b(16, '\xb0'); const std::string t = wk_denied_text({ b, a, b });
+      const size_t l1 = t.find('\n'); if (t.empty() || t[0] != '#' || l1 == std::string::npos || t.substr(l1 + 1) != "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a\nb0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0\n") return bad("WK-I10: denied.txt's text (sorted, each once)");
+      const std::string none = wk_denied_text({}); if (none.empty() || none[0] != '#' || none.find('\n') != none.size() - 1) return bad("denied.txt for no id is not the comment line alone");
+      if (!wk_denied_text({ a, std::string(15, 'x') }).empty()) return bad("an id out of form made a denied.txt"); }
+    if (wk_ch_line(20, std::string(16, '\x01'), 1, 7, 900, 123456, 1) != "CH epoch=20 channel=01010101010101010101010101010101 kind=1 seq=7 amount=900 wu=123456 state=accepted\n") return bad("the CH line");
+    if (wk_ch_line(20, std::string(16, '\x01'), 2, 7, 0, 0, 2).find(" state=refused\n") == std::string::npos || wk_ch_line(20, std::string(16, '\x01'), 2, 7, 0, 0, 0).find(" state=waiting\n") == std::string::npos) return bad("the CH line's states");
+    if (wk_counts_epoch("x") != "err pay counts: EPOCH is a number\n" || wk_counts_epoch("007") != "err pay counts: EPOCH is a number\n") return bad("`dir pay counts EPOCH`: a word not refused");
+#endif
+    return true;
+}
 // ======== v9.8x (round 971; link-spec 15a; directory-spec 13.8): the selftest's M971, in memory: `store-port` on a stranger's session and
 // a lab partner's (SP-I1 to SP-I4; no socket is made: an admitted F_OPEN is not delivered here), and a quiet member's relay offer (DQ-I4)
 static bool m971_selftest(std::string & why) {
@@ -16209,6 +16422,8 @@ int main(int argc, char ** argv) {
               st_line("selftest: earning EARN not in this build (MT_NO_PAY, or no ledger header beside the tree: directory-spec 3b.13)\n");
 #endif
             }
+            { std::string ywhy; const bool yok = m974_selftest(ywhy);   // v9.8y (round 974)
+              st_line("selftest: round 974's pieces M974 %s%s\n", yok ? "ok (3b.9: `ok 0 replaced` only on an empty list of a replaced owner key; link-spec 15b, SP-I5 to SP-I7: field 21 on the published card with a door held by an open member, 5 bytes, none for a private member or with no door, a hand-over card's own type 21 dropped, a type this version does not know kept, a card at its 1,100 bytes keeps every other field and goes without field 21, counted, the state moves with the door, the reader's forms; 13.6a, DIR-I122: witnesses and a verdict kept and taken end at their own times, a core with its own takes nothing, an empty copy is not taken, nothing kept inside the hold after a new mapped address; 13.8: no_announce off by default; 3b.13a: an old epoch's rule and its name in old\\, denied.txt's text, the CH line)" : "WRONG: ", yok ? "" : ywhy.c_str()); }
             { std::string qwhy; const bool qok = pk::m969_selftest(qwhy);   // v9.8w (round 969)
               st_line("selftest: round 969's pieces M969 %s%s\n", qok ? "ok (10.16, AGE-I1: a key's first and last day seen and its days of the last 60, read without changing the record, no line for a key not seen in 60 days or known by a TWICE alone; 13.8, DQ-I1 to DQ-I3: a quiet member's view of 2 and its own periods ten times longer, the ticket's renewal, the probe's timeout and every bound the others hold it to unchanged, never DEAD sooner than a full member takes it, no observer served; off unless asked. The ledger's answers at the node, 3b.9, are in the PAY line)" : "WRONG at ", qok ? "" : qwhy.c_str()); }
             { std::string vwhy; const bool vok = pk::m965_selftest(vwhy);   // v9.8v (round 965)

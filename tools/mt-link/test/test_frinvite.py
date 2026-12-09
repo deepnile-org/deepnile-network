@@ -44,19 +44,48 @@
 #   FI15 two homes behind two routers with no direct path (each maps by address and port and filters by address and port), the
 #        DHT on, MTL_TEST_INV_LIFE_S=40: both failed "expired", nothing kept. THE NAMED GAP of 3b.12 (no relay carries an invite's
 #        first contact): the day a relay does, this case turns and its expectation with it
-#   python test_frinvite.py BIN [--card-exe ..\..\mt-dir\out\mt-card.exe] [--only main,own,life,slots,restart,cut,lan,hard] [--out DIR] [--json out.json]
+#   ROUND 974 (mt-node v9.8y; directory-spec 3b.12a: an invite for one owner key). WRITTEN, NOT RUN. `dir friend invite-new NAME for
+#   OWNERKEY`: the binding is the inviting home's alone; the owner keys are read from the test's own .ownrec files and never printed.
+#   bound (BA, BB and BC three owners' homes)
+#   FI25 the line: a key of 63 and of 65 characters and one with a `g`: `err the owner key: 64 hex characters`; BA's own key: `err your
+#        own owner key`; `... NAME to KEY` and `... NAME for`: the usage; the key in upper case: an invite; its status line ends
+#        `bound=1`, its file's one line begins DNFI1B and has five words; an unbound invite's line has no `bound=` and its file DNFI1;
+#        the named key in no output of BA (FRI-I16)
+#   FI20 BA makes one for BB's key, BB takes it: both `done`, mutual; BA's line ended `bound=1` while it waited
+#   FI21 BA makes one for BB's key, BC takes it: both failed "not the invited owner" (BC's f_said=other, its f_in 1 and f_bad 0: the
+#        refusal and nothing else was read), BC lists nothing, BA's list unchanged, BA's invite.used one line more; BB then: "used"
+#   boundrs (RA, RB, RC)
+#   FI23 RA stopped while its bound invite waits and started: `waiting`, `bound=1`, the file still DNFI1B; RC (another key) takes it:
+#        refused as FI21; a new one for RB's key, RA stopped and started, RB takes it: both done
+#   boundold (NOT in the default list; needs --old-bin, a v9.8x binary; OA this binary, OB and OC the old one)
+#   FI22 OA's invite for OB's key taken by OB: both done; one for OB's key taken by OC: OA "not the invited owner", OC "no answer"
+#        with f_bad 2 or more (v9.8u-v9.8x count the reason they do not know)
+#   boundback (NOT in the default list; needs --old-bin)
+#   FI24 a DNFI1B line in D\owner\invite under the OLD binary: "its line does not read", the file removed, no invite lives
+#   boundearly (NOT in the default list; EA with MTL_TEST_FR_EARLY=1: its step begins 1.5 s late, the taker's offer comes early)
+#   FI26 the named key: both done, EA's f_early 1 or more; another key: refused as FI21 (the early offer is judged before EA says its own)
+#   boundfull (NOT in the default list; a home of 256 friends, `dir friend test-fill 256`)
+#   FI27 another key: "not the invited owner" on both, never "too many friends"; the named key: "too many friends" on both
+#   boundlost (NOT in the default list; LA with MTL_TEST_FR_DROP_OFFER=1: what it says at the failure itself is lost)
+#   FI28 another key: the refusal comes again at the taker's next offer: both "not the invited owner", the taker's f_in 1
+#   WHAT NO CASE CAN KNOW BEFORE A RUN: the counts' exact values (f_in, f_out, f_bad are read from the code, never seen); that the
+#   wrong taker's offer reaches the home before the home's ten seconds end on this PC; how long the refused taker waits (the home's
+#   goodbye 2 s after the failure, or its own ten tries). FRI-I14 is shown by counts alone (the taker read one frame, a refusal):
+#   the bytes on the wire are not captured here.
+#   python test_frinvite.py BIN [--card-exe ..\..\mt-dir\out\mt-card.exe] [--only main,own,life,slots,restart,cut,bound,boundrs,lan,hard,hardold,usedrs,takers,lines,boundold,boundback,boundearly,boundfull,boundlost] [--old-bin mt-node-v98x.exe] [--out DIR] [--json out.json]
 # Ports 44300-44399 (test_frcarry.py's) and, for lan and hard, 44400-44420. About 12 minutes without lan and hard. The key files
 # are the test's own throwaway keys in its folder: never printed.
 import argparse, base64, hashlib, json, os, re, socket, subprocess, sys, threading, time
 ap = argparse.ArgumentParser(); ap.add_argument('bin')
 HERE = os.path.dirname(os.path.abspath(__file__))
 ap.add_argument('--card-exe', default=os.path.join(HERE, '..', '..', 'mt-dir', 'out', 'mt-card.exe'))
-ap.add_argument('--only', default='main,own,life,slots,restart,cut'); ap.add_argument('--out', default=''); ap.add_argument('--json', default='')
+ap.add_argument('--only', default='main,own,life,slots,restart,cut,bound,boundrs'); ap.add_argument('--out', default=''); ap.add_argument('--json', default='')
+ap.add_argument('--old-bin', default='')   # round 974 (3b.12a): a v9.8x binary, for boundold and boundback
 AR = ap.parse_args()
 ONLY = set(w for w in AR.only.split(',') if w)
-WORDS = ['main', 'own', 'life', 'slots', 'restart', 'cut', 'lan', 'hard', 'hardold', 'usedrs', 'takers', 'lines']   # (round 962: hardold FI16; with lan and hard outside the default list)
+WORDS = ['main', 'own', 'life', 'slots', 'restart', 'cut', 'lan', 'hard', 'hardold', 'usedrs', 'takers', 'lines', 'bound', 'boundrs', 'boundold', 'boundback', 'boundearly', 'boundfull', 'boundlost']   # (round 962: hardold FI16; with lan and hard outside the default list)
 if ONLY - set(WORDS): sys.exit('--only takes %s: not %s' % (', '.join(WORDS), AR.only))
-BIN = os.path.abspath(AR.bin); CARD = os.path.abspath(AR.card_exe)
+BIN = os.path.abspath(AR.bin); CARD = os.path.abspath(AR.card_exe); OLD = os.path.abspath(AR.old_bin) if AR.old_bin else ''   # (round 974: OLD)
 OUT = os.path.abspath(os.path.join(AR.out or HERE, 'frinvite-' + time.strftime('%H%M%S'))); os.makedirs(OUT, exist_ok=True)
 DHTP, STUNP = 44301, 44310; HELLO_S = 6
 NAME_2, SYS_2 = 'zebra%20desk', 'Linux'
@@ -120,7 +149,8 @@ def parts(text):   # (form, key, secret, end) of a text that checks
 def good_form(t): return bool(t) and re.match(r'k[a-z2-7]{120}$', t) is not None
 
 class Node:
-    def __init__(s, tag, i, owner=None, env=None, go=True):
+    def __init__(s, tag, i, owner=None, env=None, go=True, exe=None):   # (round 974: exe, another binary for this node)
+        s.exe = exe or BIN
         s.tag, s.ip, s.udp, s.ctl = tag, '127.0.0.%d' % (101 + i), 44330 + 2 * i, 44331 + 2 * i
         s.key = Fp(tag + '.key'); card('proof', s.key, 0); s.dev, s.link = keys(s.key)
         s.d = Fp(tag + '-dir'); s.peers = Fp(tag + '.peers'); open(s.peers, 'w').close(); s.fr = Fp(tag + '.fr'); friends(s.fr, [])
@@ -131,7 +161,7 @@ class Node:
         if go: s.start()
     def start(s, env=None):
         s.outs.append(Fp('%s-%d.out' % (s.tag, len(s.outs) + 1))); e = dict(s.env or {}); e.update(env or {})
-        s.p = start([BIN] + s.args, s.outs[-1], e)
+        s.p = start([s.exe] + s.args, s.outs[-1], e)
         for _ in range(100):
             if ctl(s.ctl, 'pake status', 1.0).startswith('PAKE'): break
             time.sleep(0.1)
@@ -390,6 +420,116 @@ def lines_chain():   # FI19 (FRI-I11): a spent invite's peers line leaves on bot
               p.get('ok'), w0, f.get('h'), f.get('n'), t, w1, sa, sb, A.one('state'), B.one('state'), A2.dev in d, ulines(A)))
     for n in (A, A2, B): n.stop()
 
+# ======== round 974 (mt-node v9.8y; directory-spec 3b.12a): an invite for one owner key. WRITTEN, NOT RUN. No owner key is printed
+NOTINV = ('failed', 'not the invited owner')
+def okey(n):   # owner n's public key as hex, read from its OWNREC ("DNOK1" | the owner key | ...), as test_frcarry.py's; never printed
+    k = owner_key(n)
+    try: l = open(k + '.ownrec').read().split()[0]
+    except (OSError, IndexError): return ''
+    return l[10:74] if len(l) >= 74 else ''
+def inew_for(H, keyhex):   # `dir friend invite-new NAME for OWNERKEY`; the answer shown without its text
+    kn = 'iv-' + rnd(); r = ctl(H.ctl, 'dir friend invite-new %s for %s' % (kn, keyhex)).strip(); m = re.match(r'invite (\S+) life (\d+)$', r)
+    return (m.group(1) if m else None), kn, ('ok life %s' % m.group(2) if m else r)
+def mline(H): return H.line('INVITE side=made', 'dir friend invite-status')
+def tline(N): return N.line('INVITE side=taken', 'dir friend invite-status')
+def ifirst(n):   # the living invite's file: (its first word, its words' count); nothing of it is printed
+    try: w = open(os.path.join(n.d, 'owner', 'invite')).read().split()
+    except OSError: return ('', 0)
+    return (w[0] if w else '', len(w))
+def btake(H, N, keyhex, cap=60):   # an invite made on H for keyhex and taken on N: the ends, with the text for a later take
+    text, kn, r = inew_for(H, keyhex); bound = mline(H).rstrip().endswith(' bound=1')
+    if not text: return dict(ok=False, h=('-', r), n=('-', '-'), take='-', s=0, text=None, bound=bound)
+    tk = itake(N, text); f = iends(H, N, cap) if tk == 'ok' else dict(ok=False, h=H.end('made'), n=('-', tk), s=0); f['take'] = tk; f['text'] = text; f['bound'] = bound; return f
+def refused(f, N):   # FI21's rule for the two ends and the taker's counts
+    t = tline(N); return f.get('h') == NOTINV and f.get('n') == NOTINV and N.ist('taken').get('f_said') == 'other' and num(t, 'f_in') == 1 and num(t, 'f_bad') == 0
+
+def bound_chain():   # FI25, FI20, FI21
+    A = Node('BA', 56, owner=owner_key(80)); B = Node('BB', 57, owner=owner_key(81)); C = Node('BC', 58, owner=owner_key(82)); ENG.extend([A, B, C])
+    ka, kb = okey(80), okey(81)
+    # ---- FI25 (the line; FRI-I16). Cannot be known before a run: whether mt-card's .ownrec is read as this test reads it (kb's length says)
+    bad = [ctl(A.ctl, 'dir friend invite-new x for ' + kb[1:]).strip(), ctl(A.ctl, 'dir friend invite-new x for ' + kb + 'a').strip(), ctl(A.ctl, 'dir friend invite-new x for ' + kb[:-1] + 'g').strip()]
+    own = ctl(A.ctl, 'dir friend invite-new x for ' + ka).strip()
+    use = [ctl(A.ctl, 'dir friend invite-new x to ' + kb).strip(), ctl(A.ctl, 'dir friend invite-new x for').strip()]
+    none0 = A.ist('made').get('state')
+    t1, _, r1 = inew_for(A, kb.upper()); l1 = mline(A); f1 = ifirst(A); c1 = ctl(A.ctl, 'dir friend invite-cancel made').strip()
+    t2, _, r2 = inew(A); l2 = mline(A); f2 = ifirst(A); c2 = ctl(A.ctl, 'dir friend invite-cancel made').strip()
+    lg = A.log() + ctl(A.ctl, 'status') + ctl(A.ctl, 'dir friend invite-status'); leak = len(kb) == 64 and (kb in lg or kb.upper() in lg)
+    check('FI25', len(ka) == 64 and len(kb) == 64 and all(x == 'err the owner key: 64 hex characters' for x in bad) and own == 'err your own owner key' and all(x.startswith('err dir friend invite-new NAME') for x in use) and none0 == 'none'
+          and t1 is not None and l1.rstrip().endswith(' bound=1') and f1 == ('DNFI1B', 5) and c1 == 'ok' and t2 is not None and 'bound=' not in l2 and f2 == ('DNFI1', 4) and c2 == 'ok' and not leak,
+          'the owner keys read (%d and %d characters); a key of 63, of 65, with a g: %s; the home\'s own key "%s"; `to` and a cut line answer the usage %s, nothing made (%s); the key in upper case: %s, its line ends bound=1 %s, its file\'s first word and words %s; an unbound one: %s, bound= in its line %s, its file %s; the named key in an output of the home: %s' % (
+              len(ka), len(kb), sorted(set(bad)), own, [x[:30] for x in use], none0, r1, l1.rstrip().endswith(' bound=1'), f1, r2, 'bound=' in l2, f2, leak))
+    if len(kb) != 64: return
+    # ---- FI20
+    f = btake(A, B, kb); time.sleep(0.5); eva = A.evs('invite', side='made'); dna = [e for e in eva if e.get('state') == 'done']
+    check('FI20', f.get('ok') and f.get('bound') and A.one('state') == 'mutual' and B.one('state') == 'mutual' and A.one()[2] == {B.dev} and B.one()[2] == {A.dev} and len(dna) == 1 and dna[0].get('friend') == kb and not A.ifile(),
+          'an invite for B\'s owner key (its line ended bound=1 while it waited: %s), taken by B "%s": %s and %s after %s s; the lists %s and %s, each with the other\'s device %s; the done event with B\'s key %s; the file then %s' % (
+              f.get('bound'), f.get('take'), f.get('h'), f.get('n'), f.get('s'), A.one('state'), B.one('state'), A.one()[2] == {B.dev} and B.one()[2] == {A.dev}, len(dna) == 1 and dna[0].get('friend') == kb, A.ifile()))
+    if not f.get('ok'): return
+    # ---- FI21. Cannot be known before a run: C's f_in exactly 1 (the first refusal read; its copy comes after the step's end)
+    la = sorted(A.fl()[0]); made0 = A.one('made'); u0 = ulines(A); g = btake(A, C, kb, 40); time.sleep(1.0); ok21 = refused(g, C); t = tline(C)
+    evc = C.evs('invite', side='taken'); fc = [e for e in evc if e.get('state') == 'failed']
+    tkb = itake(B, g['text']) if g.get('text') else '-'; tb, _ = wait(lambda: B.ist('taken').get('state') in ('done', 'failed') and B.ist('taken').get('why') != '-', 40, 0.2); eb = B.end('taken')
+    check('FI21', ok21 and g.get('bound') and C.fl()[2] == 'ok 0' and not flines(C) and sorted(A.fl()[0]) == la and len(la) == 1 and A.one('made') == made0 and A.ist('made').get('f_said') == '-' and ulines(A) == u0 + 1 and not tfile(C)
+          and len(fc) >= 1 and fc[-1].get('why') == 'not the invited owner' and fc[-1].get('said') == 'other' and not C.evs('friend') and tkb == 'ok' and eb == ('failed', 'used'),
+          'an invite for B\'s key taken by C (another owner) "%s": A %s, C %s after %s s; C\'s f_said %s, f_in %d, f_bad %d (one frame read: the refusal); C\'s list "%s", its friends file\'s lines %d, its friend events %d, its invite.take left %s; A\'s list unchanged %s, A\'s f_said %s, its invite.used lines %d -> %d; C\'s failed event why "%s" said "%s"; B takes the spent text "%s": %s after %s s' % (
+              g.get('take'), g.get('h'), g.get('n'), g.get('s'), C.ist('taken').get('f_said'), num(t, 'f_in'), num(t, 'f_bad'), C.fl()[2], len(flines(C)), len(C.evs('friend')), tfile(C), sorted(A.fl()[0]) == la and A.one('made') == made0, A.ist('made').get('f_said'), u0, ulines(A),
+              fc[-1].get('why') if fc else '-', fc[-1].get('said') if fc else '-', tkb, eb, tb))
+    for n in (A, B, C): n.stop()
+
+def boundrs_chain():   # FI23. Cannot be known before a run: that 1.5 s after its start the home has read its file (FI8's own wait)
+    A = Node('RA', 59, owner=owner_key(83)); B = Node('RB', 60, owner=owner_key(84)); C = Node('RC', 61, owner=owner_key(85)); ENG.extend([A, B, C]); kb = okey(84)
+    text, kn, r = inew_for(A, kb); time.sleep(1.5); A.stop(); f0 = ifirst(A); time.sleep(2.0); A.start(); time.sleep(1.5)
+    s1 = A.ist('made').get('state'); b1 = mline(A).rstrip().endswith(' bound=1'); f1 = ifirst(A); said = A.log().count('the invite made before this start waits again')
+    tk = itake(C, text) if text else '-'; g = iends(A, C, 40) if tk == 'ok' else dict(h=A.end('made'), n=('-', tk), s=0); time.sleep(1.0); okc = refused(g, C)
+    text2, kn2, r2 = inew_for(A, kb); time.sleep(1.5); A.stop(); time.sleep(2.0); A.start(); time.sleep(1.5); b2 = mline(A).rstrip().endswith(' bound=1')
+    tk2 = itake(B, text2) if text2 else '-'; f = iends(A, B) if tk2 == 'ok' else dict(ok=False, h=A.end('made'), n=('-', tk2), s=0); time.sleep(0.5)
+    check('FI23', text is not None and f0 == ('DNFI1B', 5) and s1 == 'waiting' and b1 and f1 == ('DNFI1B', 5) and said >= 1 and tk == 'ok' and okc and C.fl()[2] == 'ok 0' and text2 is not None and b2 and f.get('ok') and A.one('state') == 'mutual' and B.one('state') == 'mutual',
+          'a bound invite (%s), its home stopped (its file %s) and started: %s, bound=1 %s, the file %s, said %d; another key takes it "%s": %s and %s, its list "%s"; a second one (%s) over a stop and a start, bound=1 %s, taken by the named key "%s": %s and %s after %s s; the lists %s and %s' % (
+              r, f0, s1, b1, f1, said, tk, g.get('h'), g.get('n'), C.fl()[2], r2, b2, tk2, f.get('h'), f.get('n'), f.get('s'), A.one('state'), B.one('state')))
+    for n in (A, B, C): n.stop()
+
+def boundold_chain():   # FI22 (--old-bin: a v9.8x taker). Cannot be known before a run: the old taker's f_bad (2 at the failure, more for the refusals to its later offers)
+    if not OLD or not os.path.exists(OLD): check('FI22', False, 'needs --old-bin (a v9.8x binary): not given or not there'); return
+    A = Node('OA', 62, owner=owner_key(86)); B = Node('OB', 63, owner=owner_key(87), exe=OLD); C = Node('OC', 64, owner=owner_key(88), exe=OLD); ENG.extend([A, B, C]); kb = okey(87)
+    f = btake(A, B, kb); time.sleep(0.5); g = btake(A, C, kb, 40); time.sleep(1.0); t = tline(C)
+    check('FI22', f.get('ok') and A.one('state') == 'mutual' and B.one('state') == 'mutual' and g.get('h') == NOTINV and g.get('n') == ('failed', 'no answer') and num(t, 'f_bad') >= 2 and C.ist('taken').get('f_said', '-') == '-' and C.fl()[2] == 'ok 0' and len(A.fl()[0]) == 1,
+          'an older taker with the named key "%s": %s and %s after %s s, the lists %s and %s; an older taker with another key "%s": the home %s, the taker %s after %s s, its f_bad %d, its f_said %s, its list "%s"; the home lists %d' % (
+              f.get('take'), f.get('h'), f.get('n'), f.get('s'), A.one('state'), B.one('state'), g.get('take'), g.get('h'), g.get('n'), g.get('s'), num(t, 'f_bad'), C.ist('taken').get('f_said', '-'), C.fl()[2], len(A.fl()[0])))
+    for n in (A, B, C): n.stop()
+
+def boundback_chain():   # FI24 (--old-bin). Cannot be known before a run: that the old node's folder may exist before its first start
+    if not OLD or not os.path.exists(OLD): check('FI24', False, 'needs --old-bin (a v9.8x binary): not given or not there'); return
+    X = Node('KA', 65, owner=owner_key(89), exe=OLD, go=False); od = os.path.join(X.d, 'owner'); os.makedirs(od, exist_ok=True)
+    open(os.path.join(od, 'invite'), 'w').write('DNFI1B %s %d iv-back %s\n' % (os.urandom(32).hex(), int(time.time()) + 3600, os.urandom(32).hex()))   # (random bytes: no real invite, no real key)
+    X.start(); time.sleep(2.0); said = X.log().count('its line does not read'); st = X.ist('made').get('state')
+    check('FI24', said == 1 and not X.ifile() and st == 'none', 'a DNFI1B line under the older binary: "its line does not read" said %d, the file left %s, its made side %s' % (said, X.ifile(), st))
+    X.stop()
+
+def boundearly_chain():   # FI26. Cannot be known before a run: f_early's value (the taker's offers in the 1.5 s the home's step is held)
+    A = Node('EA', 66, owner=owner_key(90), env={'MTL_TEST_FR_EARLY': '1'}); B = Node('EB', 67, owner=owner_key(91)); C = Node('EC', 68, owner=owner_key(92)); ENG.extend([A, B, C]); kb = okey(91)
+    f = btake(A, B, kb); e1 = num(mline(A), 'f_early'); time.sleep(0.5); g = btake(A, C, kb, 40); time.sleep(1.0); e2 = num(mline(A), 'f_early'); okc = refused(g, C)
+    check('FI26', f.get('ok') and e1 >= 1 and okc and e2 >= 1 and C.fl()[2] == 'ok 0' and A.one('state') == 'mutual',
+          'the home\'s step held 1.5 s, the taker\'s offer early: the named key "%s": %s and %s after %s s, f_early %d; another key "%s": %s and %s after %s s, f_early %d, the taker\'s f_in %d; its list "%s"' % (
+              f.get('take'), f.get('h'), f.get('n'), f.get('s'), e1, g.get('take'), g.get('h'), g.get('n'), g.get('s'), e2, num(tline(C), 'f_in'), C.fl()[2]))
+    for n in (A, B, C): n.stop()
+
+def boundfull_chain():   # FI27 (the judging's order). Cannot be known before a run: `test-fill`'s time on this PC (20 s allowed, as FC11)
+    A = Node('UA', 69, owner=owner_key(93)); B = Node('UB', 70, owner=owner_key(94)); C = Node('UC', 71, owner=owner_key(95)); ENG.extend([A, B, C]); kb = okey(94)
+    rf = ctl(A.ctl, 'dir friend test-fill 256', 20.0).strip(); g = btake(A, C, kb, 40); time.sleep(1.0); okc = refused(g, C)
+    f = btake(A, B, kb, 40); time.sleep(0.5); full = ('failed', 'too many friends')
+    check('FI27', rf == 'ok 256' and okc and f.get('h') == full and f.get('n') == full and B.ist('taken').get('f_said') == 'other' and A.fl()[2] == 'ok 256' and B.fl()[2] == 'ok 0' and C.fl()[2] == 'ok 0',
+          'a home of 256 friends ("%s"): another key "%s": %s and %s (never "too many friends"); the named key "%s": %s and %s, the taker\'s f_said %s; the lists "%s", "%s" and "%s"' % (
+              rf, g.get('take'), g.get('h'), g.get('n'), f.get('take'), f.get('h'), f.get('n'), B.ist('taken').get('f_said'), A.fl()[2], B.fl()[2], C.fl()[2]))
+    for n in (A, B, C): n.stop()
+
+def boundlost_chain():   # FI28 (FRC-I13 without the offer). Cannot be known before a run: how many of the taker's later offers arrive inside the home's 2 s
+    A = Node('LA', 72, owner=owner_key(96), env={'MTL_TEST_FR_DROP_OFFER': '1'}); B = Node('LB', 73, owner=owner_key(97)); C = Node('LC', 74, owner=owner_key(98)); ENG.extend([A, B, C]); kb = okey(97)
+    g = btake(A, C, kb, 40); time.sleep(1.0); okc = refused(g, C); fo = num(mline(A), 'f_out')
+    check('FI28', okc and 1 <= fo <= 3 and C.fl()[2] == 'ok 0' and A.fl()[2] == 'ok 0',
+          'the home says nothing at the failure itself (as if lost): another key "%s": %s and %s after %s s; the home\'s f_out %d (refusals to the taker\'s later offers, 1 to 3, never its own offer), the taker\'s f_in %d; the lists "%s" and "%s"' % (
+              g.get('take'), g.get('h'), g.get('n'), g.get('s'), fo, num(tline(C), 'f_in'), A.fl()[2], C.fl()[2]))
+    for n in (A, B, C): n.stop()
+
 def cut_chain():   # FI10
     for c in (1, 2, 3):
         X = Node('X%d' % c, 20 + 2 * (c - 1), owner=owner_key(60 + 2 * c), env={'MTL_TEST_FR_CUT': str(c)}); Y = Node('Y%d' % c, 21 + 2 * (c - 1), owner=owner_key(61 + 2 * c), env={'MTL_TEST_FR_CUT': str(c)}); ENG.extend([X, Y])
@@ -483,7 +623,9 @@ try:
             except Exception as e: check(name, False, 'the test itself failed: %r' % (e,))
         return run
     def small():
-        for key, fn, nm in (('own', own_chain, 'FI3'), ('life', life_chain, 'FI5-FI6'), ('slots', slots_chain, 'FI7'), ('restart', restart_chain, 'FI8-FI9'), ('lan', lan_chain, 'FI14'), ('hard', hard_chain, 'FI15'), ('hardold', hardold_chain, 'FI16'), ('usedrs', usedrs_chain, 'FI17'), ('takers', takers_chain, 'FI18'), ('lines', lines_chain, 'FI19')):
+        for key, fn, nm in (('own', own_chain, 'FI3'), ('life', life_chain, 'FI5-FI6'), ('slots', slots_chain, 'FI7'), ('restart', restart_chain, 'FI8-FI9'), ('lan', lan_chain, 'FI14'), ('hard', hard_chain, 'FI15'), ('hardold', hardold_chain, 'FI16'), ('usedrs', usedrs_chain, 'FI17'), ('takers', takers_chain, 'FI18'), ('lines', lines_chain, 'FI19'),
+                             ('bound', bound_chain, 'FI20-FI21, FI25'), ('boundrs', boundrs_chain, 'FI23'), ('boundold', boundold_chain, 'FI22'), ('boundback', boundback_chain, 'FI24'), ('boundearly', boundearly_chain, 'FI26'),
+                             ('boundfull', boundfull_chain, 'FI27'), ('boundlost', boundlost_chain, 'FI28')):   # (round 974, 3b.12a)
             if key in ONLY: guard(fn, nm)()
     side = [threading.Thread(target=small, daemon=True)] + ([threading.Thread(target=guard(cut_chain, 'FI10'), daemon=True)] if 'cut' in ONLY else [])
     for th in side: th.start(); time.sleep(0.5)

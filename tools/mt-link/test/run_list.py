@@ -29,6 +29,8 @@ LIST = [
     ('memberstun', ['test_memberstun.py', BIN], {}, 900),
     ('private', ['test_private.py', BIN], {}, 900),   # v9.6l (round 384; directory-spec 10.10, O-R1's mt-node half): the offer's public: no swarm, no relay for others, the partners' WHO (PV1-PV8, PVF ten flips)
     ('openports', ['test_openports.py', BIN], {}, 600),   # v9.6n (round 386; link-spec 15, the program's N-R5): the members' doors changed on the control port with no restart (OP0-OP9, OPF ten flips)
+    ('friends-reasons', ['test_friends.py', BIN, '--only', 'FGL'], {}, 1500),   # round 974 (open item B.52 (j); directory-spec 3b.10): the go-between's reasons (1), (2), (3), (5), (6) with real processes (FG6, FG7, FG8, FGE, FGY). WRITTEN, NOT RUN
+    ('dirblock', ['test_dirblock.py', BIN], {}, 600),   # round 974 (open item B.45; directory-spec 5c.1; plan 03.8): the hand-over folder's half DC1f-DC6f; the model's half (DC1, DC2, DC5, DC6) only with --block and --model, SKIPPED here. WRITTEN, NOT RUN
     ('pay', ['test_pay.py', BIN, '--ledger-exe', os.path.join(HERE, '..', '..', 'ledger', 'out', 'dn-ledger-l3.exe')], {}, 900),   # v9.8s (round 960 / L3; economy-protocol-spec 15): the node's path to the ledger, PY1-PY12; only where tools/ledger exists
     ('frinvite', ['test_frinvite.py', BIN], {}, 900),   # v9.8r (round 959; directory-spec 3b.12): the keyed friend invite, FI1-FI13 (FI14 `lan` and FI15 `hard` by their words: natbox homes)
     ('recnew', ['test_recnew_node.py', BIN], {}, 900),   # v9.8o (round 957; directory-spec 3b.11): new recovery words on every computer, RC1-RC11

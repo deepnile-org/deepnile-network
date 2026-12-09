@@ -5,6 +5,26 @@
 #   N1  all eight form one swarm: every node's --dir-cards folder holds the seven others' .card and .route <= 20 s
 #   N2  one node killed: its two files renamed .gone at every other node <= 30 s
 #   N3  a goodbye by `quit`: .gone <= 2 s
+#   N3q (round 969; directory-spec 13.8, DQ-I1, DQ-I3; mt-node v9.8w or newer; only by --only N3q; WRITTEN, NOT RUN) node 6 of
+#       N1-N3's frame runs with --dir-quiet: quiet=1 on its DIR line and on no other, an active view of 1 or 2 over ten seconds,
+#       its card and route at every other node and the seven others' at it <= 120 s. Round 974 made the case judge "no
+#       announce" (DQ-I3) in two more check lines of the same --only N3q:
+#   N3q-a (round 974) in N1-N3's frame the quiet node announced at no meeting point: its DIRSWARM line says announced=0 and
+#       thin=0, and the fake DHT's log holds no announce_peer of one of block 0-9's meeting points (its region's 8 and region
+#       0's 8, of the day before, the day and the day after) from its home's public address, while its home did ask the DHT
+#       something. Nobody is reachable in that frame, so none of the eight announces there: alone this half proves little, and
+#       its line says how many announces of the other seven it saw.
+#   N3q-b (round 974) a frame of its own, after N1-N3's nodes are gone: two open holders of block 0-9 of model e9.. on 127.0.0.1
+#       (as test_meet.py's H: MTL_TEST_PUBLIC, MTL_FIXED_PORT, reachable by the test switch MTD_TEST_REACHABLE with MTL_TEST;
+#       --relay-offer off), F a full member and Q with --dir-quiet, started together. F announces at a meeting point <= 60 s
+#       (the control: this frame lets a reachable holder announce). From the start until 30 s after F's first announce Q sends
+#       no announce_peer of a meeting point (the fake DHT's log, by its port), its DIRSWARM line says announced=0 thin=0, its
+#       DIR line quiet=1 and F's quiet=0, while Q published its card and asked the DHT something. NOT JUDGED, named: a quiet
+#       member whose dial-back verdict says REACHABLE (13.2). The core has a second way to announce there (dir-proto.h's
+#       meet_tick: a dial-back that says reachable) which the test switch does not take; judging it needs a third device that
+#       dials back (test_dialback.py's frame). Neither half judges the announces a relay makes under the relays' name (8d):
+#       another name, and a quiet node holds no offer (DQ-I4). Ports: 34380-34381, ctl 34680-34681; hand-over doors
+#       34182-34183 (never bound).
 # (round 345, 20 Nov 2026: directory-spec 10.8 and DIR-I56, DIR-I59, mt-node v9.5y; G.27 (p); tests owed 110) dir.cache
 # across a restart, in a frame of its own run after N1-N3: seven nodes m0-m6 of another block (model c4..), each behind its
 # own full-cone home, a member only (no `dir want`); their way in an invitation each (10.3's `dir invite`, as
@@ -273,6 +293,55 @@ def first_act(polls):   # the first poll at which the core did anything: a conta
 def pwait(n, cap=15):
     try: return n.p.wait(cap)
     except subprocess.TimeoutExpired: n.p.kill(); return 'killed after %d s' % cap
+
+# ---- (round 974) N3q's "no announce" (directory-spec 13.8, DQ-I3): the meeting points, the fake DHT's log, the node's own counts
+MODELQ = 'e9' * 16; QUDP, QCTL = 34380, 34680
+def meet_points(model, first=0, last=9):   # dir-meet.h's meet_key, BLAKE2b-256("DNILE-MEET1" | model | first | last | region | day | i)[:20], for the node's region and region 0 (dir-proto.h's announce_block), three days, i 1..8
+    reg = 13 + (-time.timezone // 60) // 60; day = int(time.time() // 86400); pts = set()   # (mt-node's 03.5 rule for the region, as test_meet.py's)
+    for d in (day - 1, day, day + 1):
+        for r in (reg, 0):
+            for i in range(1, 9):
+                m = b'DNILE-MEET1' + bytes.fromhex(model) + first.to_bytes(2, 'little') + last.to_bytes(2, 'little') + r.to_bytes(2, 'little') + d.to_bytes(4, 'little') + bytes([i])
+                pts.add(hashlib.blake2b(m, digest_size=32).digest()[:20].hex())
+    return pts
+def dht_parsed():   # the fake DHT's log (fake_dht_many.py --log): (time, its port, the query, 'IP:PORT' it came from, the info-hash's hex or '')
+    try: L = open(os.path.join(OUT, 'dht.log'), encoding='utf-8', errors='replace').read().splitlines()
+    except OSError: L = []
+    out = []
+    for l in L:
+        m = re.match(r'^([0-9.]+) (\d+) (\S+) from ([0-9.]+):(\d+)', l); ih = re.search(r' ih=([0-9a-f]*)$', l)
+        if m: out.append((float(m.group(1)), int(m.group(2)), m.group(3), m.group(4) + ':' + m.group(5), ih.group(1) if ih else ''))
+    return out
+def ann_counts(port):   # a node's DIRSWARM lines' announced= and thin= (the core's own counts of its announces), summed over its cores; None when a line does not say them
+    ls = [l for l in ctl(port, 'dir status').splitlines() if l.startswith('DIRSWARM ')]; a = [re.search(r'\bannounced=(\d+) thin=(\d+)', l) for l in ls]
+    return (sum(int(m.group(1)) for m in a), sum(int(m.group(2)) for m in a)) if ls and all(a) else None
+def dir_line(port): return next((l for c in ('dir status', 'status') for l in ctl(port, c).splitlines() if l.startswith('DIR own=')), '')
+def quiet_word(l): return (re.search(r'\bquiet=(\d)', l) or [None, '-'])[1]
+def n3q_frame():   # the header's N3q-b. WRITTEN, NOT RUN
+    sub = os.path.join(OUT, 'n3q'); os.makedirs(sub, exist_ok=True)
+    env = {'MTL_TEST_PUBLIC': '1', 'MTL_FIXED_PORT': '1', 'MTL_NO_V6': '1', 'MTL_TEST_LOOPBACK_CARDS': '1', 'MTD_TEST_NOT_YOUNG': '1', 'MTL_TEST': '1', 'MTD_TEST_REACHABLE': '1'}
+    def mk(tag, j, extra):
+        d = os.path.join(sub, tag); own = os.path.join(d, 'own'); os.makedirs(own, exist_ok=True); key = os.path.join(d, 'device.key')
+        subprocess.run([CARD, 'make', key, os.path.join(own, '0-9.card'), '8', 'seq=%d' % int(time.time() * 1000), 'issued=%d' % int(time.time()), 'ttl=900', 'model=' + MODELQ, 'split=0', 'last=9', 'width=4096',
+                        'addr=127.0.0.1:%d' % (34182 + j)], capture_output=True, text=True)
+        args = [BIN, '--udp', str(QUDP + j), '--ctl', '127.0.0.1:%d' % (QCTL + j), '--stun', 'none', '--dht-boot', '127.0.0.1:%d' % DHT0, '--device-key', key, '--relay-offer', 'off', '--dir-kind', '1', '--dir-dmin', '8',
+                '--dir', d, '--dir-own', own, '--open'] + extra
+        return d, start(args, os.path.join(OUT, 'n3q-%s.out' % tag), env)
+    fd, fp = mk('f', 0, []); qd, qp = mk('q', 1, ['--dir-quiet'])
+    pts = meet_points(MODELQ); fsrc, qsrc = '127.0.0.1:%d' % QUDP, '127.0.0.1:%d' % (QUDP + 1)
+    ann = lambda src: [x for x in dht_parsed() if x[3] == src and x[2] == 'announce_peer' and x[4] in pts]
+    t_pub = wait(lambda: os.path.exists(os.path.join(fd, 'pub', '0-9.card')) and os.path.exists(os.path.join(qd, 'pub', '0-9.card')), 30)
+    t_f = wait(lambda: bool(ann(fsrc)), 60)
+    time.sleep(30.0)   # (Q had F's start and F's switch: 30 s past the control's first announce, or past its 60 s)
+    P = dht_parsed(); q_ann = ann(qsrc); q_any = [x for x in P if x[3] == qsrc]; q_other = [x for x in q_any if x[2] == 'announce_peer' and x[4] not in pts]
+    aq, af = ann_counts(QCTL + 1), ann_counts(QCTL); wq, wf = quiet_word(dir_line(QCTL + 1)), quiet_word(dir_line(QCTL)); alive = qp.poll() is None and fp.poll() is None
+    check('N3q-b a quiet member that would announce does not (DQ-I3): beside a full holder that announces at a meeting point <= 60 s, the quiet one, as reachable by the same switch, sends no announce_peer of a meeting point until 30 s after, says announced=0 thin=0 and quiet=1, and asked the DHT something',
+          t_pub is not None and t_f is not None and af is not None and af[0] > 0 and aq == (0, 0) and not q_ann and bool(q_any) and wq == '1' and wf == '0' and alive,
+          '(both cards published after %s s; the full holder\'s first announce after %s s more%s, its DIRSWARM announced/thin %s, quiet=%s; the quiet one: announced/thin %s, quiet=%s, %d DHT queries, %d announce_peer at a meeting point, %d of other names; both run on %s)'
+          % (t_pub, t_f, '' if t_f is not None else ' (the control never announced: the frame\'s fault, nothing is known of the quiet one)', af, wf, aq, wq, len(q_any), len(q_ann), len(q_other), alive))
+    for p in (fp, qp):
+        try: p.kill()
+        except Exception: pass
 def lines_ok(n, lines, own):   # 10.8 (1)'s form of the swarm's lines, each against its hint card: (True, '') or (False, why)
     per = {}; flags = []
     if len(lines) > 64: return False, '%d lines' % len(lines)
@@ -626,6 +695,13 @@ def one_run(run):
             check('N3q a quiet member: quiet=1 on its DIR line and on no other, an active view of 2 at the most over 10 s, its card and route at every other node and the seven others\' at it <= 120 s',
                   qw(lq) == '1' and lo == ['0'] * len(others) and tq is not None and max(acts) <= 2 and min(acts) >= 1 and q.p.poll() is None,
                   '(after %s s; its active view %s; the others\' %s; quiet= at the others %s; it lacks %s)' % (tq, acts, so, lo, sorted(x[:8] for x in keys(others) - q.held())))
+            # round 974 (the header's N3q-a; directory-spec 13.8, DQ-I3): what the quiet node must NOT send. WRITTEN, NOT RUN
+            an = ann_counts(q.ctl); pts = meet_points(q.model); P = dht_parsed(); qpub = '127.0.0.%d:' % q.home
+            q_any = [x for x in P if x[3].startswith(qpub)]; q_ann = [x for x in q_any if x[2] == 'announce_peer' and x[4] in pts]
+            o_ann = [x for x in P if x[2] == 'announce_peer' and x[4] in pts and not x[3].startswith(qpub)]
+            check('N3q-a the quiet member announced at no meeting point (DQ-I3): announced=0 and thin=0 on its DIRSWARM line, no announce_peer of a meeting point of its block from its home in the fake DHT\'s log',
+                  an == (0, 0) and bool(q_any) and not q_ann,
+                  '(its DIRSWARM announced/thin %s; %d DHT queries from its home, %d of them an announce at a meeting point; the other nodes\' announces at a meeting point: %d (nobody is reachable in this frame, so 0 there proves little: N3q-b is the control))' % (an, len(q_any), len(q_ann), len(o_ann)))
         if 'N3s' in ONLY and way_ok:   # round 965 (mt-node v9.8v; directory-spec 5a "LEAVE at the suspend notice", DIR-I115). WRITTEN, NOT RUN; by --only N3s (with or without N1-N3)
             # The node is told what the system's suspend notice tells it (the test word): its LEAVE reaches the others as a quit's
             # does (2 s); it does not stop: after the 6 s its cores tick again as after a wake, and the others hold its card again.
@@ -641,6 +717,7 @@ def one_run(run):
         for n in nodes + ([relay] if relay else []):   # (round 345) N4's frame runs after N1-N3's nodes are gone; (round 349) and their relay
             try: n.p.kill()
             except Exception: pass
+        if 'N3q' in ONLY: n3q_frame()   # (round 974) N3q-b: its own two nodes, after N1-N3's are gone (whatever N1-N3's way in gave)
         if want('N4') or want('N4b') or want('N4c'): n4_frame(want)
         if want('N5'): n5_frame()   # (round 438)
         if want('N6'): n6_frame()   # (round 441)

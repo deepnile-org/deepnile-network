@@ -41,6 +41,12 @@
 # count the slow members' false-DEAD episodes apart. No case's rule changed.
 # Round 366's helper (dir-emu v25, 24 Nov): NEW SP3c (directory-spec 11.3): crashes under SP3's 5% loss from the 20th minute, their
 # detection at every member, ticket holder and head, and the cuts of 5a's others' rule (DIR-I32) at each crash (no protocol change).
+# Round 974's helper (dir-emu v50f, 9 Dec 2026; directory-spec 13.8 and 11.2; open item B.46 (b)): --quiet-share P, a share of
+# quiet members. NEW, each only when named by --only, WRITTEN, NOT RUN: Q0 (the switch at 0 is the switch absent: DE0 and D-03
+# run with nothing and with --quiet-share 0 give one trace, one count of events and the same measures, and neither line holds
+# a "quiet" object), Q-D03 (D-03 at 10, 20 and 50 percent: the measure 13.8 owes, reported; judged only on what a quiet member
+# may never show from outside: an active view above 2, an announce) and Q-RL1 (RL1 at 20 percent: the dial-back's world, where
+# a quiet node's announces are counted). No regular case's rule changed, and none of the three is in the regular list.
 import argparse, json, os, subprocess, sys, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 ap = argparse.ArgumentParser()
@@ -162,6 +168,39 @@ if not A.no_hostile:
             r, wall = got; word = ('PASS' if r['pass'] else 'FAIL') if sh == 0.2 else 'REPORT'
             print('%s  %s with %s at %d%%  %s  (%.0f s)' % (word, case, sw, int(sh * 100), json.dumps(r['measures']), wall), flush=True)
             summary.append((case, '%s:%g' % (sw, sh), word if word != 'REPORT' else 'REPORT (%s)' % ('held' if r['pass'] else 'broke')))
+# round 974 (dir-emu v50f; directory-spec 13.8 and 11.2). WRITTEN, NOT RUN. Each only when named: --only Q0,Q-D03,Q-RL1
+#   Q0     --quiet-share 0 against the switch absent, DE0 and D-03: the trace, the events and every measure equal, no "quiet" object
+#   Q-D03  D-03 with 10, 20 and 50 percent of its devices quiet: the line's "quiet" object printed whole (the quiet devices' bytes
+#          beside the full members', quiet.case: the crash and goodbye head-trials apart by the leaving member's kind). Under a
+#          rule only: some member is quiet and the quiet are no more than the members, no quiet node's active view above 2 at the end, no
+#          quiet node announced (DQ-I3). D-03's own rule (DIR-I1 over all the members) is said beside it, not judged: 13.8 says a
+#          quiet member that crashes is taken DEAD later, and nothing bounds the share
+#   Q-RL1  RL1 with 20 percent quiet: the same rule. By reading alone (nothing was run): a quiet node whose dial-back says
+#          reachable announces (dir-proto.h's meet_tick has that second way; mt-node's --dir-quiet closes only the first), so
+#          quiet_announces above 0 is expected here until the header closes it: a FAIL of this line is that finding, measured
+# What none of them can say before a run: how many devices the seed's draw makes quiet in a world of 200 (about the share, not
+# exactly); whether a view of 2 ever stands at 3 for a moment at the end of a run; what D-03's own rule does at each share.
+QUIET_CASES = (('Q-D03', 'D-03', (10, 20, 50)), ('Q-RL1', 'RL1', (20,)))
+if 'Q0' in ONLY:
+    for case in ('DE0', 'D-03'):
+        print('---- Q0 on %s: --quiet-share 0 is the switch absent (one trace, one count of events, the same measures, no "quiet" object)' % case, flush=True)
+        g0 = run(case, []); g1 = run(case, ['--quiet-share', '0'])
+        if not g0 or not g1: summary.append(('Q0', case, 'NO RESULT')); continue
+        r0, r1 = g0[0], g1[0]; diff = [k for k in ('trace', 'events', 'pass', 'measures', 'drops', 'records', 'swim', 'frame_bytes', 'wait_dropped') if r0.get(k) != r1.get(k)]
+        word = 'PASS' if not diff and 'quiet' not in r0 and 'quiet' not in r1 else 'FAIL'
+        print('%s  Q0 on %s  (trace %s and %s; differing fields %s; a "quiet" object in %s)' % (word, case, r0.get('trace'), r1.get('trace'), diff or 'none', [n for n, r in (('the plain run', r0), ('the run at 0', r1)) if 'quiet' in r] or 'neither'), flush=True)
+        summary.append(('Q0', case, word))
+for name, case, shares in QUIET_CASES:
+    if name not in ONLY: continue
+    for sh in shares:
+        print('---- %s: %s with --quiet-share %d' % (name, case, sh), flush=True)
+        got = run(case, ['--quiet-share', str(sh)])
+        if not got: summary.append((name, '%d%% quiet' % sh, 'NO RESULT')); continue
+        r, wall = got; q = r.get('quiet') or {}
+        ok = bool(q) and 0 < q.get('quiet_members', 0) <= q.get('members', 0) and q.get('quiet_active_max', 99) <= 2 and q.get('quiet_announces', 1) == 0
+        word = 'PASS' if ok else 'FAIL'
+        print('%s  %s at %d%%  quiet %s  (%s\'s own rule over all members %s: %s; %.0f s)' % (word, name, sh, json.dumps(q), case, 'held' if r['pass'] else 'broke', json.dumps(r['measures']), wall), flush=True)
+        summary.append((name, '%d%% quiet' % sh, word))
 print('== summary')
 for c, h, w in summary: print('  %-6s %-18s %s' % (c, h, w))
 n_rule = [w.split(' (')[0] for c, h, w in summary if w.split(' (')[0] in ('PASS', 'FAIL', 'NO RESULT') and not w.startswith('SKIPPED')]   # (round 702: I3b's words counted by their first word)
