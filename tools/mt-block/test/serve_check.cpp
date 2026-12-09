@@ -6,7 +6,7 @@
 //                          head-serve does, its "answer" a word "w<k> " every SERVE_CHECK_STEP_MS (50) with no model. A turn
 //                          whose text is "retract-test" takes its third and fourth words back after the sixth word and
 //                          writes them again; "fail-test" ends the head with end failed lost. Its positions: the turns'
-//                          bytes and its words. A continue (round 401) goes on with the stopped answer's words. Its card event (round 407): 0, 0, 0. For the channel's cases (test_head_serve.py --stub) and for a program's
+//                          bytes and its words. A continue (round 401) goes on with the stopped answer's words; in READY after a marked resume (round 963) it is turn 1. Its card event (round 407): 0, 0, 0. For the channel's cases (test_head_serve.py --stub) and for a program's
 //                          fake head; it is not the head (its words are no model's).
 // Built: cl /nologo /O2 /EHsc /std:c++17 /MD /W3 /utf-8 serve_check.cpp /Fe:serve_check.exe   (g++ -std=c++17 -O2 -pthread)
 #include "../mt-serve.h"
@@ -41,7 +41,12 @@ static int stand_in() {
         hs::Turn t; const int w = S.wait_turn(t, -1.0);
         if (w != 1 && w != 2) return 0;
         int k_max = 0;
-        if (w == 2) { S.take_continue(); k_max = k + t.max_words; }   // round 401 (7z, AT-R1): the stopped answer goes on, its words counted on
+        if (w == 2 && S.turn_no == 0 && !o.resume.empty()) {   // round 963 (7z, HS-O5): a continue in READY (the reader takes it only after a resume whose last answer is marked stopped): this head's turn 1, its words counted on from the stand-in's count of that answer's text
+            const int w0 = (int) o.resume.back().second.size() / 4; k = w0 > 0 ? w0 : 1; told.clear();
+            S.take_turn(t.max_words); S.maxw.back() = hs::cont_limit(k, t.max_words); k_max = k + t.max_words;
+            if (!chain_said) { S.chain(own, fr, members, rl); chain_said = true; }
+        }
+        else if (w == 2) { S.take_continue(); k_max = k + t.max_words; }   // round 401 (7z, AT-R1): the stopped answer goes on, its words counted on
         else {
             const int need = used + (int) t.text.size() / 4 + 2;
             if (need > lim) { S.refused("turn", "too_long", nullptr, need, lim); continue; }

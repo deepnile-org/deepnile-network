@@ -361,6 +361,13 @@ inline bool units(const std::vector<int> & ims, int np, int hdr, int & F, std::v
     a.push_back(np);
     F = ims[1]; tb = b; ta = a; return true;
 }
+// round 963 (7z, HS-O5; chain-spec 23.5): the units of a cut record that holds one turn (a first answer cut from its start, or a
+// stopped answer continued from its text): ims its two "<|im_start|>" (the user's, the assistant's). F the first user message's end,
+// one unit from there, its answer to np (the caller sets the answer's start after its header). false: not that shape (nothing changed)
+inline bool units1(const std::vector<int> & ims, int np, int & F, std::vector<int> & tb, std::vector<int> & ta) {
+    if (ims.size() != 2 || ims[1] <= ims[0] || ims[1] >= np) return false;
+    F = ims[1]; tb.assign(1, ims[1]); ta.assign(1, np); return true;
+}
 // round 408 (7z, HS-I4; chain-spec 23.5): which resumed turns a cut at the open keeps, 23.5's rule with no current turn. F the first
 // user message's end (its positions, the system text's in it), b each resumed turn's unit start (b[0] = F, answer 1; b[j] turn j's user
 // message), n the history's positions, L the context. The first resumed turn kept whole: the smallest m in [1, R) with F + (n - b[m])
@@ -1000,6 +1007,8 @@ inline bool selftest(std::string & what) {
         ck(open_cut(20, { 20, 100, 180, 260 }, 340, 256) == 3 && open_cut(20, { 20, 100, 180 }, 200, 256) == 1 && open_cut(20, { 20, 100 }, 400, 256) == 2 && open_cut(255, { 255, 300 }, 400, 256) == -1 && open_cut(254, { 254 }, 300, 256) == 1, "the open's cut (round 408)");
         ck(units({ 0, 12, 15, 22, 25 }, 31, 6, F, tb, ta, true) && F == 12 && tb == std::vector<int>({ 12, 22 }) && ta == std::vector<int>({ 21, 31 }) && units({ 0, 22, 25 }, 31, 6, F, tb, ta, true) && F == 22 && tb == std::vector<int>({ 22 }) && ta == std::vector<int>({ 31 })
            && !units({ 0, 12, 15, 22 }, 31, 6, F, tb, ta, true) && !units({ 0 }, 31, 6, F, tb, ta, true) && first_need({ 0, 12, 15, 22, 25 }, 31) == 12 + 9 + 2 && first_need({ 0, 22, 25 }, 31) == 33, "a cut prompt's units (round 408)");
+        ck(units1({ 0, 5 }, 31, F, tb, ta) && F == 5 && tb == std::vector<int>({ 5 }) && ta == std::vector<int>({ 31 }) && !units1({ 0, 5, 12 }, 31, F, tb, ta) && !units1({ 5, 5 }, 31, F, tb, ta)
+           && !units1({ 0, 31 }, 31, F, tb, ta) && !units1({ 0 }, 31, F, tb, ta) && F == 5, "a one-turn cut record's units (round 963)");
         ck(history({ { "u", "a" }, { "v", "b" } }, true) == "<|im_start|>user\nu<|im_end|>\n<|im_start|>user\nv<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\nb<|im_end|>\n" && history({ { "u", "a" } }, false) == history({ { "u", "a" } }), "the first user message alone (round 408)");
     }
     what = bad == 0 ? std::to_string(n) + " checks of the reader, the writer, the UTF-8 cut, the ops, the END codes, the events and the units as expected" : (std::to_string(bad) + " of " + std::to_string(n) + " WRONG: " + w);

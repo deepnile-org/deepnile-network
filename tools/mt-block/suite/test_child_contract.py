@@ -11,6 +11,7 @@
 #     EV6 the switch unset, 0, 2, yes: no state line; the error stream's line for 2 and yes
 #     EV7 one scenario's lines for people the same on v2.142, on v2.143 without the switch and with it (its EV1 lines aside)
 #     EV8 MT_BLOCK_PLACES=2: ready's places 2
+#     BP1 (round 963, mt-block v2.234; block-layer-spec 8q) a head's BYE to a parked session: the member's "BYE session" line, once
 #   docs\block-layer-spec.md 8i (N2, D5: a door's port held by another program): PH1-PH5 (PORT-I1, PORT-I2)
 #   docs\block-layer-spec.md 7z's tail (N8, D11; HS17): TL1-TL7, and the baseline on v2.142 (TL1b, TL4, TL5, TL6, TL7)
 #   python tools\mt-block\suite\test_child_contract.py [--exe ...\mt-block-r383.exe] [--old-exe ...\mt-block-r382b.exe]
@@ -337,10 +338,15 @@ def ev6():
         finally: m.kill()
     result('EV6', all(r[1] for r in res), '; '.join('%s: %s' % (r[0] if r[0] is not None else 'unset', r[2]) for r in res))
 
+# round 963 (G.36 (ab)): two lines that a newer binary and v2.142 do not share, named and set aside before EV7 compares: the WIT line
+# (block-layer-spec 8p, since v2.187; v2.142 has none) and the "TEST NOWIPE_OK: its backends cannot wipe" line (written only beside a
+# llama.dll without the zero calls: v2.142 on r278b's; not on round 913's or later). Each run's count of them is in EV7's result
+EV7_ASIDE = ('WIT: ', 'TEST NOWIPE_OK: ')
+def aside_n(s): return sum(1 for l in s.splitlines() if l.startswith(EV7_ASIDE))
 def norm(s, out):   # a run's lines for people (its EV1 lines set aside first), its varying figures set aside
     s = s.replace(out, 'OUT')
     for v in (VERSION, OLD_VERSION): s = s.replace(v, 'VERSION') if v else s
-    return [re.sub(r'\d+', '#', re.sub(r'[0-9a-f]{8,}', 'H', l)) for l in s.splitlines() if not l.startswith('EV1 ')]
+    return [re.sub(r'\d+', '#', re.sub(r'[0-9a-f]{8,}', 'H', l)) for l in s.splitlines() if not l.startswith('EV1 ') and not l.startswith(EV7_ASIDE)]
 def scenario(tag, exe, events):
     off = F('EV7.offer'); write_offer(off, public=True)   # one name for the three runs (its path is in a line for people)
     env = {'MT_BLOCK_OFFER': off, 'MT_BLOCK_TEST_SHUTDOWN': '2'}
@@ -368,8 +374,18 @@ def ev7():
             if not (x == y == z): diff = 'line %d: %r / %r / %r' % (i, x[:80], y[:80], z[:80]); break
         if not diff: diff = 'lengths %d %d %d' % (len(got[0][2]), len(got[1][2]), len(got[2][2]))
     ok = same_out and same_err and all(g[1] == 0 for g in got) and got[0][4] == 0 and got[1][4] == 0 and got[2][4] > 0 and lines_ok(got[2][5]) == ''
-    result('EV7', ok, 'exits %s; lines for people %d, %d, %d: %s; the error stream %s; state lines %d, %d, %d (%s)%s'
-           % ([g[1] for g in got], len(got[0][2]), len(got[1][2]), len(got[2][2]), 'the same' if same_out else 'DIFFER', 'the same' if same_err else 'DIFFERS', got[0][4], got[1][4], got[2][4], lines_ok(got[2][5]) or 'ok', (': ' + diff) if diff else ''))
+    result('EV7', ok, 'exits %s; lines for people %d, %d, %d (the WIT and TEST NOWIPE_OK lines set aside: %s): %s; the error stream %s; state lines %d, %d, %d (%s)%s'
+           % ([g[1] for g in got], len(got[0][2]), len(got[1][2]), len(got[2][2]), [aside_n(g[5].text()) for g in got], 'the same' if same_out else 'DIFFER', 'the same' if same_err else 'DIFFERS', got[0][4], got[1][4], got[2][4], lines_ok(got[2][5]) or 'ok', (': ' + diff) if diff else ''))
+
+def bp1():   # round 963 (G.36 (p); block-layer-spec 8q): a head's BYE to a session parked in RAM: the member's own line, once; a BYE to a session not parked writes none
+    m = Member('BP1-m', env={})
+    try:
+        a = Raw(m); j = m.wait_text('JOIN session', 5); a.park(); p = m.wait_text('PARK session', 5); a.bye(); b = m.wait_text('BYE session', 5); a.close()
+        d = Raw(m); m.wait_text('JOIN session', 5, 2); d.step(); d.bye(); m.wait_text('BYTES session', 5, 2); d.close(); time.sleep(0.5)
+        ln = [l for l in m.text().splitlines() if l.startswith('BYE session')]
+        result('BP1', j is not None and p is not None and b is not None and len(ln) == 1 and 'while it was parked in RAM' in ln[0],
+               'joined %s, parked %s; its line after the BYE %s; BYE lines %d (1 wanted: none for the second session, not parked): %s' % (j is not None, p is not None, b is not None, len(ln), (ln or ['NONE'])[0][:110]))
+    finally: m.kill()
 
 def ev8():
     m = Member('EV8-m', env={'MT_BLOCK_EVENTS': '1', 'MT_BLOCK_PLACES': '2'})
@@ -508,6 +524,7 @@ def main():
         if want('EV4'): ev4('EV4' + sfx)
     if want('EV6'): ev6()
     if want('EV7'): ev7()
+    if want('BP1'): bp1()   # round 963
     if want('EV8'): ev8()
     if want('PH1') or want('PH'): ph()
     if want('EV5'): ev5()

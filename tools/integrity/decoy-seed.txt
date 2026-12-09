@@ -86,6 +86,8 @@
 @clause قريت إن النسبة وصلت {pct}% في {place}.
 @clause عندي [ولد|بنت|عيلين|تلات عيال] في [ابتدائي|إعدادي|ثانوي|الجامعة].
 @clause جربت {product} قبل كده و[ما عجبنيش|عجبني|بين بين].
+@clause رقم الطلب بتاعي {code:8} ولسه [موصلش|ماوصلنيش رد].
+@clause عندي حجز رقمه {code:8} [في الفندق|على الطيارة|في القطر].
 @tail 2
 @tail ورد عليا باختصار لو سمحت.
 @tail وياريت أمثلة.
@@ -163,6 +165,8 @@
 @clause I read the rate reached {pct}% in {place}.
 @clause I have [a son|a daughter|two kids|three kids] in [primary school|middle school|high school|university].
 @clause I tried {product} before and [did not like it|liked it|found it so-so].
+@clause My order number is {code:8} and [it has not arrived yet|nobody has answered me].
+@clause My booking reference is {code:8} for the [hotel|flight|train].
 @tail 2
 @tail Please keep it short.
 @tail Examples would help.

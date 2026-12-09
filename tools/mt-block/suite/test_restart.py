@@ -297,6 +297,7 @@ def quiet(h):   # HP10 (HS-I32): after ready, only the first turn's events: word
     nend = sum(1 for e in h.ev if e.get('ev') == 'end'); nw = sum(1 for e in after if e.get('ev') == 'words')
     return not bad and nend == 1 and nw > 0, 'events after ready %d (words %d, ends %d), others %s' % (len(after), nw, nend, bad[:5])
 def rec_cut(r): return bool(r) and isinstance(r.get('steps', [None])[0], dict) and 'cut' in r['steps'][0]
+def rec_nop(r): return {k: v for k, v in r.items() if k != 'p'} if isinstance(r, dict) else r   # round 963 (G.32 (10)): a record but for its process index (round 786: 1 the first head, 2 the resumed one), as HP17 compares
 def cases_481():
     names = [x for x in ('HP7', 'HP8', 'HP9', 'HP10', 'HP7b', 'HP12') if x in ONLY]
     if not names: return
@@ -316,8 +317,8 @@ def cases_481():
             h2 = Head('HP7-r2'); h2.send(open_msg(addrs([a]), record=True, resume=[r1e, r2e])); _, y2 = h2.wait(evk('ready'), 300)
             f3 = converse(h2, T3, 40)[1]; h2.close_in(); rc2 = h2.done(30); an2 = answers(h2)
             q10 += [('HP7-r1', quiet(h1)), ('HP7-r2', quiet(h2))]
-            ok = (all(recs) and y1 is not None and y1['positions']['used'] == e1['positions']['used'] and an1.get(1) == w.get(2) and f2 is not None and f2.get('rec') == recs[1]
-                  and y2 is not None and y2['positions']['used'] == e2['positions']['used'] and an2.get(1) == w.get(3) and f3 is not None and f3.get('rec') == recs[2]
+            ok = (all(recs) and y1 is not None and y1['positions']['used'] == e1['positions']['used'] and an1.get(1) == w.get(2) and f2 is not None and rec_nop(f2.get('rec')) == rec_nop(recs[1])
+                  and y2 is not None and y2['positions']['used'] == e2['positions']['used'] and an2.get(1) == w.get(3) and f3 is not None and rec_nop(f3.get('rec')) == rec_nop(recs[2])
                   and 'the resume\'s records check' in h1.text_log() and 'the resume\'s records check' in h2.text_log() and 'does not check' not in h1.text_err() + h2.text_err() and rc0 == 0 and rc1 == 0 and rc2 == 0)
             if 'HP7' in names: result('HP7', ok, 'the records of answers 1-3 given %s; resumed after turn 1: ready used %s (turn 1\'s end %s), answer 2 %s the uninterrupted head\'s (%d chars), its record %s; resumed after turn 2: ready used %s (%s), answer 3 %s (%d chars), its record %s; exits %s %s %s' % (
                 all(recs), y1 and y1['positions']['used'], e1 and e1['positions']['used'], '=' if an1.get(1) == w.get(2) else 'DIFFERS from', len(w.get(2, '')), '=' if f2 and f2.get('rec') == recs[1] else 'DIFFERS',
@@ -433,7 +434,7 @@ def cases_482():
         h2 = Head('HP14-r2', MTP); h2.send(open_msg(addrs([a]), record=True, resume=[{'user': T1, 'answer': w.get(1, ''), 'rec': recs[0]}, {'user': T2, 'answer': w.get(2, ''), 'rec': recs[1]}])); _, y2 = h2.wait(evk('ready'), 300)
         f3 = converse(h2, T3, 40)[1]; h2.close_in(); rc = h2.done(30); an = answers(h2)
         g = sum(len(x[2]) for r in recs[:2] if r for x in r['steps'] if isinstance(x, list)); kept = sum(x[0] for r in recs[:2] if r for x in r['steps'] if isinstance(x, list))
-        ok = all(recs) and y2 is not None and y2['positions']['used'] == es[1]['positions']['used'] and an.get(1) == w.get(3) and f3 is not None and f3.get('rec') == recs[2] and 'records check' in h2.text_log() and rc == 0
+        ok = all(recs) and y2 is not None and y2['positions']['used'] == es[1]['positions']['used'] and an.get(1) == w.get(3) and f3 is not None and rec_nop(f3.get('rec')) == rec_nop(recs[2]) and 'records check' in h2.text_log() and rc == 0
         result('HP14', ok, 'the records of answers 1-2: %d guesses, %d kept, steps cut at their limit %d and %d; resumed after turn 2: ready used %s (%s), answer 3 %s the uninterrupted head\'s (%d chars), its record %s; exit %s' % (
             g, kept, n_cut(recs[0]), n_cut(recs[1]), y2 and y2['positions']['used'], es[1] and es[1]['positions']['used'], '=' if an.get(1) == w.get(3) else 'DIFFERS from', len(w.get(3, '')), '=' if f3 and f3.get('rec') == recs[2] else 'DIFFERS', rc))
         stop(a)
@@ -586,7 +587,7 @@ def cases_954():   # round 954 (block-layer-spec 7z, HS-O5, HS-I39): a resumed c
         h3 = Head('HP18-next'); h3.send(open_msg(addrs([a]), record=True, resume=[{'user': T1, 'answer': W['t1'] + R2['c'], 'rec': rc_}])); _, y3 = h3.wait(evk('ready'), 300); h3.close_in(); rc3 = h3.done(30)
         next_ok = rec_cut(rc_) and R2['c'] == R['c'] and y3 is not None and g2 is not None   # its rec starts with its prompt's words; what the next open says of it is written down (one turn's cut is no resumed prompt's shape: hs::units)
         l3 = re.search(r"HEAD-SERVE: the resume's record of turn \d+ does not check \(([^\n]*)\)", h3.text_err()); said3 = 'its records check' if "the resume's records check" in h3.text_log() else ('does not check (%s): its text read again' % l3.group(1)) if l3 else '?'
-        ok = (y is not None and f2 is not None and f2['turn'] == 1 and 'code' not in f2 and 'rec' not in f2 and R['turns2'] == [1] and same and count and quiet_ and next_ok and W['rc'] == 0 and R['rc'] == 0 and R2['rc'] == 0 and rc3 == 0)
+        ok = (y is not None and f2 is not None and f2['turn'] == 1 and 'code' not in f2 and 'rec' not in f2 and R['turns2'] == [1] and same and count and quiet_ and next_ok and said3 == 'its records check' and W['rc'] == 0 and R['rc'] == 0 and R2['rc'] == 0 and rc3 == 0)   # round 963: judged (v2.234's units1: one turn's cut record has its units)
         result('HP18', ok, 'stopped at %s words; resumed with its text marked, no record: ready used %s; its continue: turn %s, end %s at %s words (the stopped end\'s %s and %s told: %s), its words %s the plain head\'s given the text (%d chars; %s the uninterrupted continue\'s), events of turns %s, its lines %s; with record on: its rec starts with a cut %s, its words the first run\'s %s; the next open: %s (ready used %s, that end\'s %s); exits %s %s %s %s' % (
             e1['words'], y and y['positions']['used'], f2 and f2['turn'], f2 and f2['reason'], f2 and f2['words'], e1['words'], R['told'], 'the count holds' if count else 'ANOTHER COUNT', '=' if same else 'DIFFER from', len(ref or ''),
             '=' if as_whole else 'not', R['turns2'], quiet_, rec_cut(rc_), R2['c'] == R['c'], said3, y3 and y3['positions']['used'], g2 and g2['positions']['used'], W['rc'], R['rc'], R2['rc'], rc3))

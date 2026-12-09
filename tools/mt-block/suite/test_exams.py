@@ -652,10 +652,11 @@ def case_sx28b():   # round 774 (SX28's second half): its members' parks release
     hb = len(re.findall(r'BYE sent at once \(EX-I4\)', lt.split('answer 2: done')[-1])) if 'answer 2: done' in lt else -1   # round 775: the decoy's own EX-I4 line after its last answer
     jn = set(re.findall(r'member (\d+) \(port \d+\) joins', lt)); leak = [x for x in re.findall(r'member (\d+) \(port \d+\) [^\n]*lost while its conversation was parked', lt) if x not in jn]   # CO-I9
     hl = '\n'.join(l for l in tx.splitlines() if 'mt-block v2.' not in l)
+    nbp = len(re.findall(r'^BYE session \d+: its head said goodbye while it was parked', ml, re.M))   # round 963 (G.36 (p)): the member's own line since v2.234 (none wanted: no BYE reaches a parked session here; an older member writes none whatever came)
     ok = bool(rdy and len(ends) == 3 and all(x is not None and x.get('reason') == 'done' for x in ends) and g1 and g2 and rc == 0 and nd == 1
-              and an == [('1', 'done', '1'), ('2', 'done', '2')] and pg and dd and int(dd.group(1)) >= 1 and nrel >= 3 and hb == 0 and not leak and 'DECOY' not in hl)
-    result('SX28b', ok, 'ready %s; his ends %s; the decoy at D_GAP %s, D_DONE %s; its answers %s; its turn 2 after the release (PARKED) %s; D_DONE kept %s; the member\'s releases %d, its EX-I4 BYEs after its answer 2 %s, loss lines of members not its own %s; its end "%s"; exit %s' % (
-        rdy, [x and x.get('reason') for x in ends], g1, g2, an, pg, dd.group(0)[:160] if dd else None, nrel, hb, leak, rec_end(rt)[:100], rc))
+              and an == [('1', 'done', '1'), ('2', 'done', '2')] and pg and dd and int(dd.group(1)) >= 1 and nrel >= 3 and hb == 0 and nbp == 0 and not leak and 'DECOY' not in hl)
+    result('SX28b', ok, 'ready %s; his ends %s; the decoy at D_GAP %s, D_DONE %s; its answers %s; its turn 2 after the release (PARKED) %s; D_DONE kept %s; the member\'s releases %d, its EX-I4 BYEs after its answer 2 %s, the member\'s lines of a BYE to a parked session %d, loss lines of members not its own %s; its end "%s"; exit %s' % (
+        rdy, [x and x.get('reason') for x in ends], g1, g2, an, pg, dd.group(0)[:160] if dd else None, nrel, hb, nbp, leak, rec_end(rt)[:100], rc))
 def case_sx25e():   # round 768 (8q HS3.3c2's first piece): MT_BLOCK_TEST_HPARK_FAIL=2: the decoy's set-back fails at its wake: CLOSED, his conversation on
     pl = sx25_plain('', {})
     w = World('SX25e'); m = w.member('m1'); e = {'MT_BLOCK_WANT': '4', 'MT_BLOCK_MTP': '2', 'MT_BLOCK_TEST_HPARK_FAIL': '2'}; e.update(dk_env(w))

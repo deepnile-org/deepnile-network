@@ -4535,6 +4535,28 @@ def pw_case(tag, back):   # round 354 (23.3's last resort, CH-I95; block-layer-s
     rl.kill(); stop(b1, b2, b3)
 if want('PW1'): pw_case('PW1', True)
 if want('PW2'): pw_case('PW2', False)
+def pw3_case():   # round 963 (chain-spec 23.3, CH-I95's "a key's other addresses", round 499; open item G.29 (v), tests owed 203): WRITTEN, NOT RUN
+    # One key behind two addresses: block 2's only member reached through relay A (the address the head starts with) and through relay B
+    # (a candidate of block 2, never used while A serves: MT_BLOCK_WANT 1). A drops every connection at step 40 and stays down: the key is
+    # barred for its loss, and B shows the same key. Wanted on v2.179 and later: the pause's last resort joins B once, its bar for a loss
+    # waived; RESUMED within 5 s of PAUSED, no END, every step once, REF_FAKE_C3. Before v2.179 B carried the bar and no loss's end: the END
+    # at MAX_S. Read in the code, not seen: whether the head knows B's key before the loss (its probe) or learns it at a first, refused,
+    # greeting inside the pause; either way one waived join names B's port. Both addresses are lab relays (relay.py), not a link's relay.
+    ref = ch_ref(); b1 = Member(port(), 'PW3-b1', split=25, end=30, fake=True); b2 = Member(port(), 'PW3-b2', split=30, end=35, fake=True); b3 = Member(port(), 'PW3-b3', split=35, fake=True)
+    ra = Relay(b2.port, 'PW3-a'); rb = Relay(b2.port, 'PW3-b'); cf = os.path.join(OUT, 'PW3-cand.txt'); open(cf, 'w').write('127.0.0.1:%d b=30\n' % rb.port)
+    p_, o = chain_head_bg('PW3', [[b1.port], [ra.port], [b3.port]], env=fk_env(MT_BLOCK_CHECK='never', MT_BLOCK_CANDIDATES=cf, MT_BLOCK_WANT='1'))
+    t = wait_step(o, 40, 300); a_ = ra.cmd('drop') if t is not None else 'not dropped'
+    rc = bg_wait(p_); r = cparse(o); i1 = check_I1(r)
+    paused = all_lines(r, 'PAUSED: no member for layers 30-34'); waived = [e for e in all_lines(r, 'its bar for a loss') if e.startswith('PAUSED: a holder')]
+    res = all_lines(r, 'RESUMED after PAUSED'); end = [e for e in r['events'] if e.startswith('END: the model is not available (C.13)')]
+    after = [float(mm.group(1)) for e in res for mm in [re.search(r'after PAUSED: ([0-9.]+) s', e)] if mm]
+    early = [e for e in all_lines(r, '(port %d)' % rb.port) if 'joins' in e or 'joined' in e]   # written down: every line of B's joins (a join before the loss would be a second session of one key)
+    one = len(waived) == 1 and '(port %d)' % rb.port in waived[0]
+    result('PW3', rc == 0 and bool(paused) and one and bool(after) and after[0] <= 5.0 and not end and i1[0] and r['text'] == ref,
+           'exit %s; relay A "%s"; %s; waived joins %d (one wanted, the other address\'s, port %d): %s; %s; END %s; I1 %s; text %s; the other address\'s join lines %d: %s' % (
+               rc, a_[:24], (paused or ['NO PAUSED LINE'])[0][:80], len(waived), rb.port, (waived or ['none'])[0][:150], (res or ['no RESUMED line'])[0][:60], (end or ['none'])[0][:100], i1[1], same(r, ref), len(early), (early or ['none'])[0][:110]))
+    ra.kill(); rb.kill(); stop(b1, b2, b3)
+if want('PW3'): pw3_case()
 
 def tr_turns(tag):   # plan 04.10 (chain-spec 23.7): a turns file of one turn
     tf = os.path.join(OUT, tag + '-turns.txt'); open(tf, 'w', encoding='utf-8', newline='\n').write('"Now say it again in one short sentence."\n'); return tf
@@ -5189,6 +5211,32 @@ def na4_case():   # round 417 (chain-spec 23.3, CH-I90; open item G.29 (i)); rou
                rc, (paused or ['NO PAUSED LINE'])[0][:80], bool(joined), (end or ['NO END LINE'])[0][:110], len(inwait), (inwait or ['none'])[0][:110], len(replay), len(rows_end)))
     stop(b1, *b2, b3, *([nw] if nw else []))
 if want('BY6'): by6_case()
+def by7_case():   # round 963 (chain-spec 21, CH-I99's second path, ring_lead_check; open item G.15 (g)): WRITTEN, NOT RUN
+    # BY6 kills block 2's lead, so its TAKE may come from the lost lead's path (chain_take) before ring_lead_check is asked. Here the lead
+    # lives: BY6's three members of block 2 (a fast unmetered lead, a metered follower of 2.5 MB, an unmetered third), and LF2's delay
+    # (80 ms on the hop into block 2's lead from step 30), so slow_rule moves the block's lead while the old one is still in the ring;
+    # the step's used answer is then another member's than the CHAIN's lead, which is ring_lead_check's case. Wanted: the text the
+    # reference's, a lead's move after step 30 (a SLOW line or a TAKE), and no TAKE and no "leads
+    # this block" line naming the metered follower (the line does not let it lead: take_to_of's pick). Read in the code and in LF2
+    # and BY6, not seen: that the move's first used answer comes before the TAKE of the slow rule's own; which member the pick names
+    # (the unmetered third, or none while the old lead is the pick) is written down, not judged.
+    ref = ch_ref(); rf = routes_path('BY7')
+    b1 = Member(port(), 'BY7-b1', {'MT_BLOCK_ROUTES': rf}, split=25, end=30, fake=True)
+    ld = Member(port(), 'BY7-b2-lead', {'MT_BLOCK_FAKE_MS': '5,50'}, split=30, end=35, fake=True)
+    mt = Member(port(), 'BY7-b2-met', {'MT_BLOCK_LINE_MB': '2.5', 'MT_BLOCK_FAKE_MS': '10,100'}, split=30, end=35, fake=True)
+    un = Member(port(), 'BY7-b2-un', split=30, end=35, fake=True)
+    b3 = Member(port(), 'BY7-b3', split=35, fake=True); ms = [[b1], [ld, mt, un], [b3]]
+    rl = Relay(ld.port, 'BY7', fine=True); routes_put(rf, [(ld.key, rl.port)])
+    p_, o = chain_head_bg('BY7', [[m.port for m in g] for g in ms], env=ring_env(MT_BLOCK_LINE_LEAD='1', MT_BLOCK_WANT='3', MT_BLOCK_PROMOTE='0', MT_BLOCK_CHECK='never'))
+    t = wait_step(o, 30, 300); a_ = rl.cmd('delay 80') if t is not None else 'not delayed'
+    rc = bg_wait(p_); r = cparse(o)
+    tk = take_lines(r, 2); rg = [e for e in all_lines(r, 'leads this block') if e.startswith('RING step')]; sl = all_lines(r, 'SLOW b2 step')
+    to_mt = [e for e in tk + rg if '(port %d) leads' % mt.port in e]; to_un = [e for e in tk + rg if '(port %d) leads' % un.port in e]
+    result('BY7', rc == 0 and r['text'] == ref and bool(sl or tk) and not to_mt,
+           'exit %s; text %s; relay "%s"; SLOW lines of block 2 %d: %s; TAKE lines %d, RING lead lines %d; to the metered follower %d (none wanted): %s; to the unmetered third %d: %s' % (
+               rc, same(r, ref), a_[:24], len(sl), (sl or ['none'])[0][:110], len(tk), len(rg), len(to_mt), (to_mt or ['none'])[0][:110], len(to_un), (to_un or ['none'])[0][:110]))
+    rl.kill(); stop(*[m for g in ms for m in g])
+if want('BY7'): by7_case()
 if want('NA4'): na4_case()
 
 # ---- round 514 (mt-block v2.181)
