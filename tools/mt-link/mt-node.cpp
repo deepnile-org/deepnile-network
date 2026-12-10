@@ -650,6 +650,10 @@
 //       code too: a member's near list and NEARA, NEARQ 0x3D, NEARA 0x3B, WATCH 0x3C, the head's walk, B, the kept view,
 //       MPONG's busy byte as nonce | 1, DIR-I146 to DIR-I148, DIR-I158 to DIR-I161); `dir status`'s DIRTWO line a core with
 //       it. Without it a node sends, writes and decides as v9.8zg (DIR-I158). The selftest's NEW line M986c.
+// v9.8zi (round L13F; open item L13-F; BUILT, NOT RUN but the self check). No line of this file changed but the version: built
+//       against the ledger's dn-econ.h with round L13's section 23 folded in (the ties, the asker's counts, the taken file's
+//       kind 12, the state file's format 9; dn-econ-l13.h is gone from beside it). The node calls none of the functions
+//       the fold changed; it sends, writes and decides as v9.8zh.
 //
 // The environment names this file reads, in one list (round 965; open item E.8 (a); tools\mt-link\test\lint_switches.py
 // checks it: a name of the two families read anywhere below and not here, or here and read nowhere, is a finding).
@@ -1371,7 +1375,7 @@ using dncrypto::os_random;
 // secret; signed cards come with the directory)
 static bool v7 = false; static uint8_t my_sk[32], my_pk[32]; static std::map<std::string, std::string> peer_pk;   // role -> 32 bytes
 static const char V7_PROLOGUE[] = "MTL3 lab";
-static const char * const MT_NODE_VERSION = "mt-node v9.8zh" " (round 986c; directory-spec 5c.23, the head's view in two halves, off by default)";   // v9.0: the one version string (the start line and the selftest)
+static const char * const MT_NODE_VERSION = "mt-node v9.8zi" " (round L13F; the ledger's header with section 23 folded in; as v9.8zh: round 986c, directory-spec 5c.23, the head's view in two halves, off by default)";   // v9.0: the one version string (the start line and the selftest)
 static uint64_t own_echo = 0;   // v9.3l (link-security-spec 8b, SEC-I1): our own broadcast come back, dropped before any check
 static uint64_t v7_hs_ok = 0, v7_hs_bad = 0, v7_drops = 0, v7_plain_refused = 0, v7_replays = 0, v7_stale = 0, v7_glare = 0;   // v8.0: sealed packets of an old session number, dropped; v8.1: crossing first messages left unanswered
 // v8.8 (docs\link-security-spec.md 9a): WireGuard's cookie under load. First messages 'J' carry mac1 (keyed with the
