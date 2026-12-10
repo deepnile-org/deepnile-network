@@ -54,6 +54,12 @@
 #                  (mt-block.exe and llama.dll stay MSVC's)
 #   -Step check    dumpbin /dependents of every file of both sets (DEPENDS.txt); every name imported from a set's DLL among
 #                  that DLL's exports (RB-I9); the lab-path search (RB-I8)
+#   -Pay (round 993R, release-profile-spec 4.7 "The release's form", decision 297; OFF): without it the release's mt-block is the form
+#                  without the path to the ledger of credits: -Step source leaves every tools/ledger file out of the include
+#                  closure (named in SOURCE-FILES.txt and SOURCE.txt), -Step block gives /DMT_NO_PAY, -Step check requires the set's
+#                  selftest to say "not in this form (no pay path)" when the source holds mt-xc.h (NP-I1 to NP-I3); -Pay (the
+#                  day the economy opens, by the owner's word) takes the closure whole and gives no MT_NO_PAY, as before; give
+#                  it to every step of one build or to none
 #   -Step compare  -Name A -Other B: every file of both sets compared; each that differs named with its PE sections
 #   -Step aside    C:\dn-rel moved to C:\dn-rel-aside\<Name> (never deleted), so the next build starts clean
 # Each heavy piece (a ninja call, the mt-block compile) runs at below-normal priority under a memory guard (killed with its
@@ -76,7 +82,8 @@ param([Parameter(Mandatory = $true)][ValidateSet('patch', 'source', 'toolkit', '
       [int]$Jobs = 6, [int]$FloorMB = 5120, [int]$Piece = 75, [int]$LockGap = 90, [string]$Lock = '', [string]$Who = 'build-block', [ValidateSet('both', 'cpu', 'cuda')][string]$Set = 'both',
       [string]$ReleaseKeys = '',
       [ValidateSet('on', 'off')][string]$CudaKeep = 'on', [string]$CudaSeed = '0x444e494c', [int]$FreeGB = 30,   # round 575   # round 571 (CK-4): the ceremony's release-keys.txt; '' builds with no built-in key (every lab build)
-      [ValidateSet('on', 'off')][string]$CudaGaps = 'off')   # round 579
+      [ValidateSet('on', 'off')][string]$CudaGaps = 'off',   # round 579
+      [switch]$Pay)   # round 993R (decision 297): off: the release's mt-block without the pay path
 if (-not $Patch) { $Patch = Join-Path $PSScriptRoot 'llama\llama-8bed7cf-r394.patch' }
 $ErrorActionPreference = 'Continue'   # native programs write to stderr; every exit code is checked by hand
 $Root = 'C:\dn-rel'; $Src = "$Root\src"; $Bc = "$Root\b-cpu"; $Bg = "$Root\b-cuda"; $Blk = "$Root\blk"; $Tmp = "$Root\tmp"
@@ -469,19 +476,22 @@ switch ($Step) {
   # every file it reaches; a name the commit lacks there is llama.cpp's when the release source's include folders hold it, else
   # written down as not followed (a __has_include branch the line does not take); the compile judges the rest
   $reach = [ordered]@{ 'tools/mt-block/mt-block.cpp' = 'fixed' }; $todo = New-Object System.Collections.Generic.Queue[string]; $todo.Enqueue('tools/mt-block/mt-block.cpp')
-  $llamaH = [ordered]@{}; $notF = [ordered]@{}
+  $llamaH = [ordered]@{}; $notF = [ordered]@{}; $noPay = [ordered]@{}
   while ($todo.Count) {
     $f = $todo.Dequeue(); $dir = if ($f.Contains('/')) { $f.Substring(0, $f.LastIndexOf('/')) } else { '' }
     $txt = @(& git -C $Lab -c core.autocrlf=false show "${mc}:$f" 2>$null); if ($LASTEXITCODE -ne 0) { Stop-Build "git show ${mc}:$f failed (the include closure)" }
     foreach ($l in $txt) {
       if ($l -notmatch '^\s*#\s*include\s*"([^"]+)"') { continue }
       $inc = $matches[1]; $p = Norm-Rel "$dir/$inc"
+      if ($p -and -not $Pay -and $p.StartsWith('tools/ledger/')) { $noPay["$p (in $f)"] = 1; continue }   # round 993R (NP-I1): the public form takes no ledger file
       if ($p -and ((& git -C $Lab cat-file -t "${mc}:$p" 2>$null) -eq 'blob')) { if (-not $reach.Contains($p)) { $reach[$p] = "included by $f"; $todo.Enqueue($p) }; continue }
       if (@("$Src\include", "$Src\ggml\include", "$Src\src") | Where-Object { Test-Path (Join-Path $_ $inc) }) { $llamaH[$inc] = 1; continue }
       $notF["$inc (in $f)"] = 1
     }
   }
   foreach ($k in $reach.Keys) { if ($k -ne 'tools/mt-block/mt-block.cpp' -and -not ($bp | Where-Object { $k -eq $_ -or $k.StartsWith("$_/") })) { $bp += $k } }
+  if (-not $Pay -and ($bp | Where-Object { $_ -eq 'tools/ledger' -or $_.StartsWith('tools/ledger/') })) { Stop-Build 'a tools/ledger path in the public form''s source (NP-I1)' }
+  $form = if ($Pay) { 'the form WITH the pay path (-Pay)' } else { "the form without the pay path (decision 297; left out: $(if ($noPay.Count) { ($noPay.Keys) -join '; ' } else { 'none reached' }))" }
   if (& git -C $Lab ls-tree --name-only $mc tools/release/beacon.json) { $bp += 'tools/release/beacon.json' }   # round 790 (hs-o3-design 2.5, 11.4): {bin}/beacon.json
   if (& git -C $Lab ls-tree --name-only $mc tools/integrity/decoy-seed.txt) { $bp += 'tools/integrity/decoy-seed.txt' }   # round 790 (integrity-spec 9.2): {bin}/decoy-seed.txt
   if (($bp -contains 'tools/mt-block/blst') -and (& git -C $Lab ls-tree --name-only $mc tools/mt-block/test/blst_check.cpp)) { $bp += 'tools/mt-block/test/blst_check.cpp' }   # round 790 (RB-I16): SX5 on the release's blst
@@ -490,14 +500,14 @@ switch ($Step) {
   $vl = Select-String -Path "$Blk\tools\mt-block\mt-block.cpp" -Pattern 'MT_BLOCK_VERSION = "([^"]+)"' | Select-Object -First 1
   $vv = if ($vl) { $vl.Matches[0].Groups[1].Value } else { '' }
   if (-not ($vv -eq $Version -or $vv.StartsWith("$Version "))) { Stop-Build "the commit's mt-block is '$vv', not $Version" }
-  @("llama.cpp $Base (upstream) + $(Split-Path $Patch -Leaf) (SHA-256 $h)", "mt-block: commit $mc, '$vv'", "CCCL $CcclTag ($CcclCommit)",
+  @("llama.cpp $Base (upstream) + $(Split-Path $Patch -Leaf) (SHA-256 $h)", "mt-block: commit $mc, '$vv'", "mt-block's form (round 993R, NP-I1): $form", "CCCL $CcclTag ($CcclCommit)",
     "mt-block's files (round 790, RB-I14): $($reach.Count) reached from mt-block.cpp by its quoted includes, the commit's (SOURCE-FILES.txt); llama.cpp's: $(($llamaH.Keys) -join ', '); not followed: $(if ($notF.Count) { ($notF.Keys) -join '; ' } else { 'none' })") | Set-Content -Encoding ascii "$Root\SOURCE.txt"
-  $sl = @("# round 790 (update-trust-spec 4e, RB-I14): the release source's mt-block files, commit $mc; each with how it was taken")
+  $sl = @("# round 790 (update-trust-spec 4e, RB-I14): the release source's mt-block files, commit $mc; each with how it was taken", "# round 993R (NP-I1): $form")
   foreach ($k in $reach.Keys) { $sl += "$k $($reach[$k])" }
   foreach ($k in $bp) { if (-not $reach.Contains($k)) { $sl += "$k $(if ($BlkPaths -contains $k) { 'fixed' } else { 'taken when the commit holds it' })" } }
   [System.IO.File]::WriteAllText("$Root\SOURCE-FILES.txt", (($sl -join "`n") + "`n"))
   Say "mt-block's files: $($reach.Count) reached by the include closure; llama.cpp's headers $(($llamaH.Keys) -join ', '); not followed: $(if ($notF.Count) { ($notF.Keys) -join '; ' } else { 'none' }); taken: $($bp -join ', ')"
-  Say "source ready in ${Root}: llama.cpp 8bed7cf + the patch ($h); mt-block $mc ($vv); CCCL $CcclTag"
+  Say "source ready in ${Root}: llama.cpp 8bed7cf + the patch ($h); mt-block $mc ($vv); CCCL $CcclTag; $form"
 }
 'cpu' { Enter-Vs; Prep-Cpu; Ninja-Pieces $Bc 'cpu' @(, $script:cpuT); Done-Cpu }   # one hold (77 s on this PC at -j 6)
 'cuda' { Enter-Vs; Prep-Cuda; Ninja-Pieces $Bg 'cuda' $script:cudaP; Done-Cuda }
@@ -570,6 +580,12 @@ switch ($Step) {
     Say "mt-block: the built-in release keys: $($rk.Count) from $ReleaseKeys (SHA-256 $(Sha $ReleaseKeys))"
   } else { Say 'mt-block: no built-in release key (-ReleaseKeys not given: a statement only from the switch, as in every lab build)' }
   if (-not $useBlst) { $cl = $cl.Replace(' /DMT_DRAW_BLST', '').Replace(" $blobj", ''); Say 'mt-block: no blst (the source''s mt-block files do not name MT_DRAW_BLST): the line without it' }
+  if (-not $Pay) {   # round 993R (NP-I2; decision 297): the release's mt-block is the form without the pay path
+    if (Test-Path "$Blk\tools\ledger") { Stop-Build 'the source holds tools\ledger: the public form takes none (NP-I1; -Step source again, or -Pay)' }
+    $cl = $cl.Replace(' /DMT_BLOCK_REPRO=1 ', ' /DMT_BLOCK_REPRO=1 /DMT_NO_PAY ')
+    if ($cl -notmatch '/DMT_NO_PAY ') { Stop-Build 'MT_NO_PAY not in the line (NP-I2)' }
+    Say 'mt-block: the form without the pay path (/DMT_NO_PAY; decision 297)'
+  } else { Say 'mt-block: the form WITH the pay path (-Pay: the closure''s ledger header taken, no MT_NO_PAY)' }
   if ($cl -match 'MT_BLOCK_WITH_FAKE') { Stop-Build 'the fake member in a release line (RB-I2)' }
   Take-Lock 'the mt-block release build: mt-block.exe'
   if ($useBlst) {   # round 579 (block-layer-spec 8n.2): blst's C, then its Windows assembly, in this hold, before mt-block's cl
@@ -764,8 +780,9 @@ switch ($Step) {
   [System.IO.File]::WriteAllText("$Logs\selftest-$Name.txt", (($st -join "`n") + "`n"))
   $stw = @($st | Where-Object { $_ -cmatch '\bWRONG\b' }).Count; $sth = @($st | Where-Object { $_.StartsWith('selftest (HS-O3)') }).Count; $needH = Test-Path "$Blk\tools\mt-block\mt-draw.h"
   $sig1 = & $sig
-  $stBad = if ($stc -ne 0) { "exit $stc" } elseif ($stw) { "$stw line(s) saying WRONG" } elseif ($needH -and -not $sth) { 'no (HS-O3) line from a source with mt-draw.h' } elseif ($sig1 -ne $sig0) { 'the set''s files changed under it' } else { '' }
-  $out += "the set's mt-block.exe selftest (RB-I17): " + $(if ($stBad) { "FAILED: $stBad" } else { "exit 0, $($st.Count) lines, none WRONG$(if ($needH) { ', the (HS-O3) line ok' }), the set unchanged" }) + " ($Logs\selftest-$Name.txt)"
+  $needNp = (-not $Pay) -and (Test-Path "$Blk\tools\mt-block\mt-xc.h"); $stNp = @($st | Where-Object { $_.Contains('not in this form (no pay path)') }).Count   # round 993R (NP-I3)
+  $stBad = if ($stc -ne 0) { "exit $stc" } elseif ($stw) { "$stw line(s) saying WRONG" } elseif ($needH -and -not $sth) { 'no (HS-O3) line from a source with mt-draw.h' } elseif ($needNp -and -not $stNp) { 'no line saying "not in this form (no pay path)": the set''s mt-block holds the pay path (NP-I3)' } elseif ($sig1 -ne $sig0) { 'the set''s files changed under it' } else { '' }
+  $out += "the set's mt-block.exe selftest (RB-I17): " + $(if ($stBad) { "FAILED: $stBad" } else { "exit 0, $($st.Count) lines, none WRONG$(if ($needH) { ', the (HS-O3) line ok' })$(if ($needNp) { ', the form without the pay path' }), the set unchanged" }) + " ($Logs\selftest-$Name.txt)"
   [System.IO.File]::WriteAllText("$A\DEPENDS.txt", (($out -join "`n") + "`n"))
   $out | ForEach-Object { Say $_ }
   if ($bad) { Stop-Build "$bad import(s) found nowhere (RB-I5)" }

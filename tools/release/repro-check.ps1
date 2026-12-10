@@ -34,12 +34,17 @@
 # the set: anything but a pass stops the call ("OUTSIDE " before each of its lines). After the compare, with -Release: FILES.txt names
 # the commit, each data file is its FILES.txt line, the checker with --set the CPU set's folder, the CUDA set holds none of the CPU
 # set's names: else NOT A RELEASE SET with every reason; all: RELEASE SET. -Python names the interpreter (default python).
+# Round 993R (release-profile-spec 4.7 "The release's form", decision 297; NP-I4): -Pay (OFF) is given to build-block.ps1's steps;
+# without it, with -Release, each mt-node's selftest must say "credits path PAY not in this build" (else NOT A RELEASE, exit 1); a set
+# whose FILES.txt says "the form WITH the pay path" is NOT A RELEASE SET without -Pay; with -Release a set must name the form without
+# it (a set built before round 993R names no form: under -CheckSet alone that is said, not refused).
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\release\repro-check.ps1 -CheckSet <the CPU set's folder> -Commit X [-Python P]
 #       the end check alone, on a set already built (the signing's last step): SET OK, exit 0, or NOT A RELEASE SET, exit 1
 param([string]$Commit = 'HEAD', [switch]$Block, [string]$Name = '', [string]$Version = '', [ValidateSet('12.4', '12.9.2')][string]$Cuda = '12.9.2',
       [string]$Lock = '', [string]$Who = 'repro-check', [int]$Piece = 75, [int]$Jobs = 6, [string]$Log = '',
       [switch]$Release, [string]$ReleaseKeys = '', [switch]$Plan, [string]$Patch = '',   # round 795; -Patch round 796
-      [string]$CheckSet = '', [string]$Python = 'python')   # round 854
+      [string]$CheckSet = '', [string]$Python = 'python',   # round 854
+      [switch]$Pay)   # round 993R (decision 297): off: the release's programs without the pay path
 $ErrorActionPreference = 'Stop'
 $short = ''; try { $short = (New-Object -ComObject Scripting.FileSystemObject).GetFolder($env:USERPROFILE).ShortName } catch {}
 function Mask([string]$t) {   # the user's folder never shown (build-block.ps1's Say)
@@ -98,6 +103,12 @@ function Set-Check([string]$at, [string]$sha, [string]$A, [bool]$judge) {   # th
     if ("$fz" -ne $q[1] -or $fh -ne $q[2]) { $script:nr += "$n in the folder is $fz bytes $($fh.Substring(0, 16)).., not its FILES.txt line" }
   }
   if (-not $judge) { return }
+  # round 993R (NP-I4): the set's mt-block form, as build-block.ps1's source step wrote it into FILES.txt
+  $fm = @($fls | Where-Object { $_ -match "^# mt-block's form \(round 993R, NP-I1\): " } | Select-Object -First 1)
+  $fw = if (-not $fm.Count) { 'none named (a set built before round 993R)' } elseif ($fm[0].Contains('the form WITH the pay path')) { 'WITH the pay path' } else { 'without the pay path' }
+  "SET mt-block's form: $fw"
+  if (-not $Pay -and $fw -eq 'WITH the pay path') { $script:nr += "the set's mt-block holds the pay path and -Pay was not given (decision 297; NP-I4)" }
+  if (-not $Pay -and $Release -and $fw -ne 'without the pay path') { $script:nr += "with -Release the set must name the form without the pay path (it names: $fw; NP-I4)" }
   $cm = @($fls | ForEach-Object { [regex]::Match($_, '^# mt-block: commit ([0-9a-f]{40})\b') } | Where-Object { $_.Success } | Select-Object -First 1)
   $cs = if ($cm.Count) { $cm[0].Groups[1].Value } else { '' }
   "SET FILES.txt names the commit: $(if ($cs -eq $sha) { 'yes' } elseif ($cs) { "no ($cs)" } else { 'no (no mt-block commit line)' })"
@@ -181,7 +192,7 @@ if ($Block) {
   }
   if (-not $Plan) { New-Item -ItemType Directory -Force $Log | Out-Null }
   $bb = Join-Path $PSScriptRoot 'build-block.ps1'
-  $common = @('-Cuda', $Cuda, '-Commit', $sha, '-Version', $Version)
+  $common = @('-Cuda', $Cuda, '-Commit', $sha, '-Version', $Version); if ($Pay) { $common += '-Pay' }   # round 993R
   $heavy = @('-Piece', "$Piece", '-Jobs', "$Jobs"); if ($Lock) { $heavy += @('-Lock', $Lock, '-Who', $Who) }
   foreach ($side in @($Name, "${Name}b")) {
     $blk = @('block'); if ($Lock) { $blk += @('-Lock', $Lock, '-Who', $Who) }; if ($rk) { $blk += @('-ReleaseKeys', $rk) }   # round 795 (RB-I18)
@@ -219,7 +230,7 @@ $paths = @('tools/mt-link/mt-node.cpp', 'tools/mt-link/mtl3.h', 'tools/mt-link/l
 $tar = Join-Path $root 'src.tar'
 & git -C $repo archive --format=tar -o $tar $Commit -- @paths
 if ($LASTEXITCODE -ne 0) { "STOP: git archive of $Commit failed (are these files committed?)"; exit 1 }
-$sum = @{}
+$sum = @{}; $formBad = @()   # round 993R (NP-I4)
 foreach ($side in 'a', 'b') {
   $d = Join-Path $root $side; New-Item -ItemType Directory -Force $d | Out-Null
   & "$env:SystemRoot\System32\tar.exe" -xf $tar -C $d; if ($LASTEXITCODE -ne 0) { "STOP: tar failed in $d"; exit 1 }
@@ -230,6 +241,9 @@ foreach ($side in 'a', 'b') {
   $exes = @{ 'mt-node' = (Join-Path $d 'tools\mt-link\out\mt-node-repro.exe'); 'mt-card' = (Join-Path $d 'tools\release\out\mt-card-repro.exe'); 'agg-sim' = (Join-Path $d 'tools\obs\out\agg-sim-repro.exe') }
   foreach ($k in $exes.Keys) { $sum["$side|$k"] = if (Test-Path $exes[$k]) { (Get-FileHash $exes[$k] -Algorithm SHA256).Hash.ToLower() } else { 'missing' } }
   $st = & $exes['mt-node'] --selftest 2>&1; "selftest ($side): exit $LASTEXITCODE, $(($st | Select-Object -First 1))"
+  $np = @($st | Where-Object { "$_".Contains('credits path PAY not in this build') }).Count   # round 993R (NP-I4): the form without the pay path
+  "mt-node's form ($side): $(if ($np) { 'without the pay path' } else { 'the pay path compiled in, or its line not said' })"
+  if ($Release -and -not $Pay -and -not $np) { $formBad += $side }
 }
 $same = $true
 foreach ($k in 'mt-node', 'mt-card', 'agg-sim') {
@@ -237,4 +251,5 @@ foreach ($k in 'mt-node', 'mt-card', 'agg-sim') {
   if ($x -ne 'missing' -and $x -eq $y) { "REPRO $k SAME $x" } else { $same = $false; "REPRO $k DIFFERS $($x.Substring(0, [Math]::Min(16, $x.Length))).. $($y.Substring(0, [Math]::Min(16, $y.Length))).." }
 }
 "the two folders: $root"
+if ($formBad.Count) { "NOT A RELEASE: mt-node's selftest in $($formBad -join ', ') does not say its credits path is not in the build (decision 297; NP-I4)"; exit 1 }
 if ($same) { 'ALL SAME'; exit 0 } else { exit 1 }
