@@ -213,6 +213,7 @@ struct Figures {
     std::map<std::string, Hist> h; std::map<std::string, Share> s; std::map<std::string, double> lang; Tags tags; Registry reg; Pauses pause;
     std::vector<double> gaps; std::vector<std::string> keep; int bad = 0;   // keep: lines of kinds this version does not use, written back as read
     Share xcut[10];   // round 786 (8q c3b2a (9)): the decoys' "x cut <t> <hits> <total>", each decoy answer's last end a sample each tenth
+    Share rtext;   // round 992 (8q round 992 (1) (d)): "x rshape <hits> <total>": his processes opened with a resume, a hit when it was read as text (D6); written only once counted
     std::map<std::string, std::map<std::string, std::pair<double, int64_t>>> vec;   // round 990 (8q round 990 (2)): "v <model> <vector> <count> <day>": each model's (32 hex) chain class vectors, their decayed counts, the day last seen
     Figures() {
         h["first"] = Hist(32, 256); h["later"] = Hist(32, 256); h["words"] = Hist(16, 128); h["turns"] = Hist(1, 64); h["procs"] = Hist(1, 32);
@@ -231,6 +232,7 @@ inline std::string write_figures(const Figures & F) {
     for (int e = 0; e < 3; e++) { o += std::string("r ") + END_NAME[e]; for (int b = 0; b < PBINS; b++) o += " " + num(F.pause.w[e][b]); o += "\n"; }
     if (!F.gaps.empty()) { o += "x gaps"; for (double g : F.gaps) o += " " + num(g); o += "\n"; }
     for (int t = 0; t < 10; t++) if (F.xcut[t].total > 0) o += "x cut " + std::to_string(t) + " " + num(F.xcut[t].hits) + " " + num(F.xcut[t].total) + "\n";   // round 786
+    if (F.rtext.total > 0) o += "x rshape " + num(F.rtext.hits) + " " + num(F.rtext.total) + "\n";   // round 992
     for (auto & m : F.vec) for (auto & v : m.second) o += "v " + m.first + " " + v.first + " " + num(v.second.first) + " " + std::to_string(v.second.second) + "\n";   // round 990
     for (auto & k : F.keep) o += k + "\n";
     return o;
@@ -285,8 +287,9 @@ inline bool read_figures(const std::string & text, Figures & F, std::string & wh
         else if (f[0] == "r" && f.size() == (size_t) PBINS + 2 && nums(2)) { int e = -1; for (int k = 0; k < 3; k++) if (f[1] == END_NAME[k]) e = k; ok = e >= 0; if (ok) for (int k = 0; k < PBINS; k++) F.pause.w[e][k] = v[(size_t) k]; }
         else if (f[0] == "x" && f.size() >= 2 && f[1] == "gaps" && nums(2) && v.size() <= 50) { F.gaps = v; ok = true; }
         else if (f[0] == "x" && f.size() == 5 && f[1] == "cut" && nums(2) && v[0] == std::floor(v[0]) && v[0] <= 9 && v[1] <= v[2]) { F.xcut[(int) v[0]].hits = v[1]; F.xcut[(int) v[0]].total = v[2]; ok = true; }   // round 786 (8q c3b2a (9))
+        else if (f[0] == "x" && f.size() == 4 && f[1] == "rshape" && nums(2) && v[0] <= v[1]) { F.rtext.hits = v[0]; F.rtext.total = v[1]; ok = true; }   // round 992 (8q round 992 (1) (d))
         else if (f[0] == "v" && f.size() == 5 && vec_model_ok(f[1]) && vec_ok(f[2]) && nums(3) && v[1] == std::floor(v[1]) && (int) F.vec[f[1]].size() < VEC_MAX) { F.vec[f[1]][f[2]] = { v[0], (int64_t) v[1] }; ok = true; }   // round 990 (8q round 990 (2))
-        else if (f[0] != "h" && f[0] != "s" && f[0] != "l" && f[0] != "t" && f[0] != "p" && f[0] != "g" && f[0] != "r" && f[0] != "v" && !(f[0] == "x" && f.size() >= 2 && (f[1] == "gaps" || f[1] == "cut"))) { F.keep.push_back(ln); ok = true; }   // FIG-I7
+        else if (f[0] != "h" && f[0] != "s" && f[0] != "l" && f[0] != "t" && f[0] != "p" && f[0] != "g" && f[0] != "r" && f[0] != "v" && !(f[0] == "x" && f.size() >= 2 && (f[1] == "gaps" || f[1] == "cut" || f[1] == "rshape"))) { F.keep.push_back(ln); ok = true; }   // FIG-I7
         if (!ok) F.bad++;
     }
     return true;
@@ -353,6 +356,27 @@ inline Plan draw_plan(const Figures & F, std::mt19937_64 & g, int ctx) {
             t.gap_ms = (std::max)(0.0, (gb * 5.0 + U(g) * 5.0) * 1000.0 - gmed);
         }
     }
+    return P;
+}
+// round 992 (block-layer-spec 8q round 992 (1) (d)): the share of his real resumes read as text, its prior 0 (the lane's figure: no real
+// resume seen, no decoy resumed by text); and a resumed decoy's plan for this process: draw_plan's within the context less the history's
+// positions, its first turn a later turn (h later), its processes the record's. No turn: under 64 positions left, or none fits
+inline double rtext_p(const Figures & F) { return (F.rtext.hits + PRIOR_W * 0.0) / (F.rtext.total + PRIOR_W); }
+inline Plan draw_plan_resumed(const Figures & F, std::mt19937_64 & g, int ctx, int hist, int procs) {
+    Plan P; const int room = ctx - hist; if (hist < 0 || room < 64) return P;
+    P = draw_plan(F, g, room); if (P.turns.empty()) return P;
+    std::uniform_real_distribution<double> U(0.0, 1.0); const Hist & hl = F.h.at("later"); const int w = (int) hl.width;
+    const int bp = draw_bin(hl, "later", 0, U(g)); PlanTurn & t0 = P.turns[0];
+    t0.pos = (std::max)(1, (bp < 0 ? 0 : bp) * w + (int) std::floor(U(g) * w));
+    const int lim = room - 16;
+    if (t0.pos > room / 2) { t0.pos = room / 2; P.cut = true; }
+    if (t0.pos + t0.mw > lim) { t0.mw = (std::max)(2, lim - t0.pos); P.cut = true; }
+    if (t0.pos + t0.mw > lim) { P.turns.clear(); return P; }
+    if (t0.stop_w >= t0.mw) { t0.stop_w = -1; t0.stop_t = -1; t0.cont = false; }
+    int sum = t0.pos + t0.mw; size_t keep = 1;
+    for (size_t k = 1; k < P.turns.size(); k++) { if (sum + P.turns[k].pos + P.turns[k].mw > lim) break; sum += P.turns[k].pos + P.turns[k].mw; keep++; }
+    if (keep < P.turns.size()) { P.turns.resize(keep); P.cut = true; }
+    P.procs = (std::max)(1, (std::min)(32, procs));
     return P;
 }
 // the local estimate (4): his live steps' and first steps' ms, his turns' positions, his answers' words
