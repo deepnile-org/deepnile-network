@@ -46,7 +46,8 @@ GUARDS = {'MT_BLOCK_MEM_CHECK', 'MT_BLOCK_PAGING_PAGES', 'MT_BLOCK_HEAD_RAM_KEEP
 # round 985 (RP-I14; release-profile-spec 8 and 10): never tried, so never in a profile, whatever class section 6 gives the
 # row. A name leaves this list in the round that registers its trial's result (and, where it changes what a person's
 # device does, the owner's word). Round 986: --no-suspend-notice (directory-spec 5a, DIR-I157) joins, never tried. Round 986b:
-# --pay-pages-carry (directory-spec 3b.13c), MT_BLOCK_PLANNED_CARD (round 987) and round 989's five join, never tried
+# --pay-pages-carry (directory-spec 3b.13c), MT_BLOCK_PLANNED_CARD (round 987) and round 989's five join, never tried. Round 992R:
+# --dir-two-halves (round 986c, directory-spec 5c.23) and round 990's three (reach network, the class vectors, the summary)
 UNTRIED = {'--pay-signers', '--pay-forward', '--pay-intake-direct', '--pay-work', '--pay-tickets', '--pay-answers9',
            '--pay-evidence', '--pay-fwd-large', '--pay-answers10', '--pay-kinds', '--suspend-notice', '--no-suspend-notice', '--dir-quiet',
            '--dir-look', '--dir-dialback6', '--dir-meet6', '--relay-window-mend', '--opener-ttl', '--loop-qos',
@@ -54,7 +55,8 @@ UNTRIED = {'--pay-signers', '--pay-forward', '--pay-intake-direct', '--pay-work'
            'MT_BLOCK_ECONOMY', 'MT_BLOCK_ECONOMY_DIR', 'MT_BLOCK_ECONOMY_REQUIRE', 'MT_BLOCK_INLOG_DIR', 'MT_BLOCK_INLOG_MB',
            'MT_BLOCK_EXAM_PROJECTS', 'MT_BLOCK_EXAM_OUTCOME', 'MT_BLOCK_EXAM_CHOOSE', 'MT_BLOCK_NEWCOMERS',
            '--pay-pages-carry', 'MT_BLOCK_PLANNED_CARD', 'MT_BLOCK_FEED_COMPACT', 'MT_BLOCK_RESUME_KEPT', 'MT_BLOCK_ROWS_BITS',
-           'MT_BLOCK_KV_TYPE', 'MT_BLOCK_OWN_SYS_ROOM'}
+           'MT_BLOCK_KV_TYPE', 'MT_BLOCK_OWN_SYS_ROOM',
+           '--dir-two-halves', 'MT_BLOCK_REACH_NETWORK', 'MT_BLOCK_EXAM_VECTORS', 'MT_BLOCK_SUMMARY'}
 # round 985 (C15, RP-I13): where an #include "F" is looked for after the including file's own folder; a name found in none
 # is another tree's (llama.cpp's, zstd's) and is not followed
 INCLUDE_DIRS = ('tools/crypto', 'tools/mt-block', 'tools/mt-dir', 'tools/mt-link', 'tools/obs', 'tools/ledger')
