@@ -587,6 +587,7 @@
 //       --dir-layout-strict  a published range off its model's units gets no swarm (5a.31, DIR-I31)
 //       --dir-recover LIST   5c.19's parts for every head core: 1,2,3,4 with commas, or all, or off (the default)
 //       --dir-two-halves     v9.8zh (5c.23): the head's view in two halves, the near lists, WATCH, MPONG busy (off: v9.8zg's)
+//       --sealed-only        v9.8zj (link-security-spec 9g): only with a key; v6.4's cards and v5's MTR1 dropped, counted (off: v9.8zi's)
 //       The build's define MTL_GATE_TEST_SWITCHES (link-spec 14a; given by no build script): every test switch behind
 //       MTL_TEST. Without it the 24 older ones are read as before. The selftest's NEW line M977. Built, the self check alone ran.
 // v9.8za (round 977, its second build): v9.8z's source with mt-view.h's mend of 5c.19's B4 (a slot silent exactly miss_s is
@@ -654,6 +655,14 @@
 //       against the ledger's dn-econ.h with round L13's section 23 folded in (the ties, the asker's counts, the taken file's
 //       kind 12, the state file's format 9; dn-econ-l13.h is gone from beside it). The node calls none of the functions
 //       the fold changed; it sends, writes and decides as v9.8zh.
+// v9.8zj (round 993; plan 12 step 5, open item G.3's last part; link-security-spec 9g, written before the code; BUILT, NOT
+//       RUN but the self check). --sealed-only NEW (off by default): the start refused without a key (--keys or --device-key)
+//       and with --intro-serve (9g.3); v6.4's F_CARDS (8) and F_INTRO (9) frames from a sealed session dropped before any
+//       table and counted so_frames; v5's MTR1 datagrams, dropped with keys since v7.0, counted so_mtr1 (9g.4); the start's
+//       SEALED-ONLY line and the status line's " sealed_only=on so_mtr1=N so_frames=N" (9g.5). NEW test switch
+//       MTL_TEST_SO_SEND_CARDS (with MTL_TEST): a keyed node sends a pair of cards and an introduction every 15 s (9g.8's
+//       SO4). Without the option and the switch a node sends, writes and prints as v9.8zi (SO-I1). The selftest's NEW
+//       line M993.
 //
 // The environment names this file reads, in one list (round 965; open item E.8 (a); tools\mt-link\test\lint_switches.py
 // checks it: a name of the two families read anywhere below and not here, or here and read nowhere, is a finding).
@@ -719,6 +728,7 @@
 //   MTL_TEST_RELAY_PROOF_S: 8d's 24 hours of a proof; read without MTL_TEST
 //   MTL_TEST_RELAY_RETRY_S: 8d's 6 hours before a new trial; read without MTL_TEST
 //   MTL_TEST_RELAY_TRIAL_S: 8d's 30 minutes of a trial; read without MTL_TEST
+//   MTL_TEST_SO_SEND_CARDS: a keyed node sends v6.4's F_CARDS and F_INTRO over its sealed sessions (link-security-spec 9g.8, SO4)
 //   MTL_TEST_STORE_LIFE_S: the 180 s a store door lasts after its last line (link-spec 15a)
 //   MTL_TEST_UN_SLOT_S: the unsends' slot of 300 s (link-spec 17.1)
 //   MTL_TEST_V6: with MTL_FW6, the tests' IPv6 firewall model; read without MTL_TEST
@@ -1375,7 +1385,7 @@ using dncrypto::os_random;
 // secret; signed cards come with the directory)
 static bool v7 = false; static uint8_t my_sk[32], my_pk[32]; static std::map<std::string, std::string> peer_pk;   // role -> 32 bytes
 static const char V7_PROLOGUE[] = "MTL3 lab";
-static const char * const MT_NODE_VERSION = "mt-node v9.8zi" " (round L13F; the ledger's header with section 23 folded in; as v9.8zh: round 986c, directory-spec 5c.23, the head's view in two halves, off by default)";   // v9.0: the one version string (the start line and the selftest)
+static const char * const MT_NODE_VERSION = "mt-node v9.8zj" " (round 993; link-security-spec 9g, --sealed-only, off by default)";   // v9.0: the one version string (the start line and the selftest)
 static uint64_t own_echo = 0;   // v9.3l (link-security-spec 8b, SEC-I1): our own broadcast come back, dropped before any check
 static uint64_t v7_hs_ok = 0, v7_hs_bad = 0, v7_drops = 0, v7_plain_refused = 0, v7_replays = 0, v7_stale = 0, v7_glare = 0;   // v8.0: sealed packets of an old session number, dropped; v8.1: crossing first messages left unanswered
 // v8.8 (docs\link-security-spec.md 9a): WireGuard's cookie under load. First messages 'J' carry mac1 (keyed with the
@@ -1525,6 +1535,34 @@ static uint32_t ts_now() { return (uint32_t) (uint64_t) ((now() - t_base) * 1e4)
 // ---- packets: "MTL2" | type | session (4) | flags (bit 0: we hear you, bit 1: this hello answers yours) | ...
 enum : char { P_HELLO = 'H', P_DATA = 'D', P_ACK = 'A', P_KEEP = 'K' };
 enum : uint8_t { F_OPEN = 1, F_DATA = 2, F_CLOSE = 3, F_LOGREQ = 4, F_LOG = 5, F_LOGEND = 6, F_SHAPE = 7, F_CARDS = 8, F_INTRO = 9, F_WINDOW = 10 };   // v6.4: 8-9 (stream 0): our cards for our other partners; a partner introduced   // v4: 4-6 (stream 0); v4.9: 7
+// ======== v9.8zj (round 993; link-security-spec 9g): --sealed-only (off by default). Pure rules; the paths call them.
+static bool so_on = false; static uint64_t so_mtr1 = 0, so_frames = 0;
+static bool r993_arg(const std::string & a) { if (a != "--sealed-only") return false; so_on = true; return true; }
+static std::string so_start_refusal(bool on, bool has_key, bool intro_serve) {   // (pure) 9g.3: "" = the start goes on
+    if (!on) return std::string();
+    if (!has_key) return "--sealed-only: this node has no key (give --device-key FILE or --keys FILE); a node with --sealed-only never starts in the clear nor on a shared secret (link-security-spec 9g)";
+    if (intro_serve) return "--sealed-only: --intro-serve is v6.3's introducer, the shared secret's form; with keys a relay is --relay-serve (link-security-spec 9g)";
+    return std::string();
+}
+static bool so_frame_drop(bool on, uint8_t kind) { return on && (kind == F_CARDS || kind == F_INTRO); }   // (pure) 9g.4
+static bool so_dgram_drop(bool on, const char * p, int n) { return on && p && n >= 4 && memcmp(p, "MTR1", 4) == 0; }   // (pure) 9g.4
+static std::string so_status(bool on, uint64_t m, uint64_t f) {   // (pure) 9g.5: nothing without the option
+    if (!on) return std::string();
+    char b[96]; snprintf(b, sizeof b, " sealed_only=on so_mtr1=%llu so_frames=%llu", (unsigned long long) m, (unsigned long long) f); return b;
+}
+static std::string so_test_cards() {   // (pure) 9g.8's SO4: two v6.4 cards that name each other (ids X = 16 x A1, Y = 16 x B2), doors 127.0.0.1:40000 and none, a MAC of 5A
+    std::string o;
+    for (int k = 0; k < 2; k++) {
+        o.append(16, (char) (k == 0 ? 0xA1 : 0xB2)); o.append(16, (char) (k == 0 ? 0xB2 : 0xA1));
+        const unsigned char d[12] = { 127, 0, 0, 1, 0x9C, 0x40, 0, 0, 0, 0, 0, 0 }; o.append((const char *) d, 12); o.append(16, (char) 0x5A);
+    }
+    return o;
+}
+static std::string so_test_intro(const std::string & my_id, const std::string & peer_id) {   // (pure) SO4: an F_INTRO naming this side and its partner, as the partner reads it
+    std::string o = my_id + peer_id; o.append(12, '\0'); o.append(16, (char) 0x5A);
+    const unsigned char seen[6] = { 127, 0, 0, 1, 0x9C, 0x40 }; o.append((const char *) seen, 6); return o;
+}
+static bool so_test_send_cards() { static const bool v = getenv("MTL_TEST") && getenv("MTL_TEST_SO_SEND_CARDS"); return v; }   // a test switch (named, 9g.8's SO4)
 static const size_t HDR = 10, MAX_FRAME = 1172, SACK_BITS = 1024;
 // v6.5 (docs\link-spec.md K4): a stream's window: how far the partner may send ahead of what our local program took
 static const uint64_t STREAM_WIN = getenv("MTL_STREAM_WIN") ? (uint64_t) atoll(getenv("MTL_STREAM_WIN")) : (4ull << 20);
@@ -3188,7 +3226,7 @@ struct Session {
         std::string o = b;
         if (v7) { char c[300]; snprintf(c, sizeof c, " | v7=on sealed=%s keys_age=%.0f rekeys=%llu hs_ok=%llu hs_bad=%llu sealed_drops=%llu replays=%llu plain_refused=%llu own_echo=%llu",
                                    sec.est ? "yes" : "no", sec.est ? now() - sec.t_est : -1.0, (unsigned long long) sec.rekeys, (unsigned long long) v7_hs_ok,
-                                   (unsigned long long) v7_hs_bad, (unsigned long long) v7_drops, (unsigned long long) v7_replays, (unsigned long long) v7_plain_refused, (unsigned long long) own_echo); o += c;
+                                   (unsigned long long) v7_hs_bad, (unsigned long long) v7_drops, (unsigned long long) v7_replays, (unsigned long long) v7_plain_refused, (unsigned long long) own_echo); o += c; o += so_status(so_on, so_mtr1, so_frames);   /* v9.8zj (round 993; 9g.5): empty without --sealed-only */
             char ckb[260]; snprintf(ckb, sizeof ckb, " | cookie j_in=%llu i_in=%llu mac1_bad=%llu c_sent=%llu c_got=%llu c_bad=%llu dh=%llu i_dropped=%llu mac2_ok=%llu load=%zu peer_j=%s",   // v8.8
                 (unsigned long long) ck_j_in, (unsigned long long) ck_i_in, (unsigned long long) ck_mac1_bad, (unsigned long long) ck_c_sent, (unsigned long long) ck_c_got, (unsigned long long) ck_c_bad,
                 (unsigned long long) hs_dh, (unsigned long long) ck_i_dropped, (unsigned long long) ck_mac2_ok, ck_hs_times.size(), ck_peer_j ? "yes" : "no"); o += ckb;
@@ -9690,6 +9728,48 @@ static bool r977d_selftest(std::string & why) {   // pure: no socket, no file, n
     std::string w;
     if (!view::recover_selftest(w)) { static std::string keep; keep = "RB (5c.19 B1-B3): " + w; why = keep; return false; }   // (J): with the parts off the Observer's record is the one without 5c.19
     if (!view::rb4_selftest(w)) { static std::string keep; keep = "RB (5c.19 B4): " + w; why = keep; return false; }
+    return true;
+}
+// ======== v9.8zj (round 993; link-security-spec 9g.8): M993, pure (no socket, no file, no wait)
+static bool r993_selftest(std::string & why) {
+    auto bad = [&](const char * w) { why = w; return false; };
+    if (so_on) return bad("--sealed-only on with no option given");
+    if (so_mtr1 || so_frames) return bad("a sealed-only counter moved with the option off");
+    if (r993_arg("--sealed") || r993_arg("--sealed-only=1") || r993_arg("--sealedonly") || r993_arg("--sealed_only") || so_on) { so_on = false; return bad("--sealed-only taken under another name"); }
+    // 9g.3: the start rule
+    for (int k = 0; k < 4; k++) if (!so_start_refusal(false, (k & 1) != 0, (k & 2) != 0).empty()) return bad("9g.3: a start refused with the option off");
+    if (so_start_refusal(true, false, false).find("has no key") == std::string::npos) return bad("9g.3: no key and the option on, not refused");
+    if (so_start_refusal(true, false, true).find("has no key") == std::string::npos) return bad("9g.3: no key and --intro-serve: the key's line is not the one said");
+    if (so_start_refusal(true, true, true).find("--intro-serve") == std::string::npos) return bad("9g.3: --intro-serve with a key, not refused");
+    if (!so_start_refusal(true, true, false).empty()) return bad("9g.3: a keyed start refused");
+    // 9g.4: the frames
+    for (int k = 0; k < 256; k++) {
+        if (so_frame_drop(false, (uint8_t) k)) return bad("9g.4: a frame dropped with the option off");
+        if (so_frame_drop(true, (uint8_t) k) != (k == F_CARDS || k == F_INTRO)) return bad("9g.4: the frame rule is not exactly kinds 8 and 9");
+    }
+    { const uint8_t kept[] = { F_OPEN, F_DATA, F_CLOSE, F_LOGREQ, F_LOG, F_LOGEND, F_SHAPE, F_WINDOW, F_CANDS, F_CANDS6, F_NAT, F_BS, F_DOOR, F_FD, F_MINVER, F_CARD, F_CARDANS, F_BCN_MODE, F_BCN_ROUNDS, F_BCN_PULL };
+      for (const uint8_t k : kept) if (so_frame_drop(true, k)) return bad("9g.4: a kind of the intake's list dropped"); }
+    if (F_CARDS != 8 || F_INTRO != 9) return bad("9g.4: F_CARDS or F_INTRO is not the kind the spec names");
+    // 9g.4: the datagrams
+    { struct D { const char * p; int n; bool drop; };
+      const D ds[] = { { "MTR1R", 5, true }, { "MTR1S\x01", 6, true }, { "MTR1F0123456789abcdef", 21, true }, { "MTR1I", 5, true }, { "MTR1", 4, true },
+                       { "MTR3F", 5, false }, { "MTR3K", 5, false }, { "MTL3\x01", 5, false }, { "MTR", 3, false }, { "mtr1R", 5, false }, { "MTR2R", 5, false },
+                       { "d1:ad2:id20:", 12, false }, { "\x00\x01\x00\x08", 4, false }, { "", 0, false } };
+      for (const D & d : ds) {
+          if (so_dgram_drop(false, d.p, d.n)) return bad("9g.4: a datagram dropped by the rule with the option off");
+          if (so_dgram_drop(true, d.p, d.n) != d.drop) return bad("9g.4: the datagram rule is not exactly \"MTR1\"");
+      }
+      if (so_dgram_drop(true, nullptr, 5)) return bad("9g.4: no bytes, dropped"); }
+    // 9g.5: the words
+    if (!so_status(false, 5, 7).empty()) return bad("9g.5: words with the option off");
+    if (so_status(true, 0, 0) != " sealed_only=on so_mtr1=0 so_frames=0") return bad("9g.5: the words with the option on and nothing counted");
+    if (so_status(true, 3, 18446744073709551615ull) != " sealed_only=on so_mtr1=3 so_frames=18446744073709551615") return bad("9g.5: the counters' form");
+    // 9g.8: the test switch's frames (SO4), as the receiving side's intake reads them
+    { const std::string c = so_test_cards(); const std::string X(16, (char) 0xA1), Y(16, (char) 0xB2);
+      if (c.size() != 120 || c.substr(0, 16) != X || c.substr(16, 16) != Y || c.substr(60, 16) != Y || c.substr(76, 16) != X) return bad("SO4: the two cards do not name each other");
+      const std::string a(16, 'a'), b(16, 'b'); const std::string i = so_test_intro(a, b);
+      if (i.size() != 66 || i.substr(0, 16) != a || i.substr(16, 16) != b || (unsigned char) i[60] != 127 || (unsigned char) i[64] != 0x9C) return bad("SO4: the introduction's form"); }
+    if (so_on || so_mtr1 || so_frames) return bad("the check left the option's state moved");
     return true;
 }
 // ======== v9.8zh (round 986c; directory-spec 5c.23 as built): --dir-two-halves, ViewConf's two_halves for every core (off by default)
@@ -18494,7 +18574,7 @@ int main(int argc, char ** argv) {
 #endif
         else if (a == "--friends") fr_file = next();   // v9.6m (directory-spec 10.11): the engine's friends file (MT_BLOCK_FRIENDS's), read by mt-block's rule
         else if (r980_arg(a) || r986b_arg(a)) { }   // v9.8zb (round 980): --pay-answers10, --pay-kinds, each off by default
-        else if (r977p_arg(a, next) || r977v_arg(a, next) || r977l_arg(a, next) || r977s_arg(a, next) || r977d_arg(a, next) || r986c_arg(a)) { }   /* v9.8zh (round 986c): --dir-two-halves */   // v9.8z (round 977): the five lanes' options, each off by default (the list: the head comment's v9.8z entry)
+        else if (r977p_arg(a, next) || r977v_arg(a, next) || r977l_arg(a, next) || r977s_arg(a, next) || r977d_arg(a, next) || r986c_arg(a) || r993_arg(a)) { }   /* v9.8zh (round 986c): --dir-two-halves */   // v9.8z (round 977): the five lanes' options, each off by default (the list: the head comment's v9.8z entry)
         else if (a == "--beacon") bcn_file = next();   // v9.7k (link-spec 17.2): the release's beacon.json
         else if (a == "--bcn-test-chain") { const std::string s1 = next(), s2 = next(), s3 = next(), s4 = next(); return bk::test_chain(s1, s2, s3, s4); }   // v9.7k: a test tool (MTL_TEST); v9.7n: KEY_HEX FROM COUNT FILE (8n.1)
         else if (a == "--offer") dir_offer_file = next(); else if (a == "--advice") advice_dir = next();   // v9.5l (directory-spec 12b): the offer file (share_mb, read only); the one-shot adviser
@@ -18678,6 +18758,8 @@ int main(int argc, char ** argv) {
             { const std::string w984 = dncrypto::sha256_selftest(); const bool rs984 = dncrypto::os_random_selftest();   // v9.8ze (round 984): pure (no socket, no file, no wait)
               st_line("selftest: round 984's pieces M984 %s%s\n", w984.empty() && rs984 ? "ok (link-security-spec CR-I2: SHA-256 is tools/crypto/dn-sha256.h's, the one copy: FIPS 180-4's examples, every length from 0 to 300 bytes whole and in pieces against a digest folded outside this code, both call forms alike; CR-I3: the system's random source is tools/crypto/dn-random.h's, the one copy: a draw of 32 bytes and one of 600 answer true and fill their buffers and nothing past them, two draws differ; no option, line or byte of v9.8zd changed)" : "WRONG at ",
                       w984.empty() && rs984 ? "" : !w984.empty() ? w984.c_str() : "the random source's form"); }
+            { std::string w993; const bool ok993 = r993_selftest(w993);   // v9.8zj (round 993): pure (no socket, no file, no wait)
+              st_line("selftest: round 993's pieces M993 %s%s\n", ok993 ? "ok (link-security-spec 9g as built, off by default: the option's default and its one name; 9g.3 the start rule: no key refused, a key taken, --intro-serve with a key refused, nothing refused with it off; 9g.4: frames of kinds 8 (F_CARDS) and 9 (F_INTRO) dropped and every other kind of the intake kept, datagrams beginning \"MTR1\" dropped and MTR3, MTL3, a DHT message and STUN kept, nothing dropped with it off; 9g.5: no words with it off, the counters' form with it on; SO4's two cards naming each other and its introduction's 66 bytes)" : "WRONG at ", ok993 ? "" : w993.c_str()); }
             { std::string w986c; const bool ok986c = r986c_selftest(w986c);   // v9.8zh (round 986c): pure (no socket, no file, no wait)
               st_line("selftest: round 986c's pieces M986c %s%s\n", ok986c ? "ok (5c.23 as built, off by default: the option's default and its one name; HN: (A) with two_halves off the head's record is RB (J)'s RBJ_V49A, on another; (B) a member's near list (DIR-I147), the third NEARQ in a second n 0, malformed NEARQs dropped; (C) the walk's 4 NEARQs to 4 networks of the 8 nearest at 120 s, a stranger's and a second NEARA dropped, a busy answerer replaced, a liar's 16 keys of one network: 2 at most in the view, B at most half and measured (DIR-I146, DIR-I161); (D) three strikes; (E) WATCH at the head and the source (DIR-I148); (F) MPONG busy as nonce | 1, nonce | 0 an answer, nothing new sent with it off (DIR-I158, DIR-I159); (G) the kept view (DIR-I160))" : "WRONG at ", ok986c ? "" : w986c.c_str()); }
             { std::string w986b; const bool ok986b = r986b_selftest(w986b);   // v9.8zg (round 986b): pure (no socket, no file, no wait)
@@ -18942,6 +19024,9 @@ int main(int argc, char ** argv) {
         const std::string ow = open_ports_parse(open_ports_arg, open_ports);
         if (!ow.empty()) { fprintf(stderr, "--open-ports %s: %s (link-spec 15)\n", open_ports_arg.c_str(), ow.c_str()); return 2; }
     }
+    { const std::string so = so_start_refusal(so_on, !keys_file.empty() || !device_key_file.empty(), intro_only);   // v9.8zj (round 993; link-security-spec 9g.3): only with --sealed-only
+      if (!so.empty()) { fprintf(stderr, "%s\n", so.c_str()); return 2; }
+      if (so_on) printf("SEALED-ONLY: this node speaks only sealed (MTL3, MTR3); v6.4's cards and introductions and v5's MTR1 are dropped and counted (link-security-spec 9g)\n"); }
     { const int qo = quiet_offer_rule(dir_quiet, relay_serve, relay_offer_given, relay_offer_kbit);   // v9.8x (round 971; directory-spec 13.8, DQ-I4)
       if (qo == 2) { fprintf(stderr, "--dir-quiet with a relay offer: a quiet member carries nothing for others (directory-spec 13.8); give --relay-offer off, or leave --dir-quiet out\n"); return 2; }
       if (qo == 1) { relay_offer_kbit = 0; relay_offer_given = true; printf("QUIET: no --relay-offer was given: the offer is off (directory-spec 13.8, DQ-I4)\n"); } }
@@ -19345,6 +19430,7 @@ int main(int argc, char ** argv) {
             for (auto & sp : sessions) { Session & s = *sp;
                 if (!s.ctl_in.empty()) {
                     for (auto & ci : s.ctl_in) {
+                        if (so_frame_drop(so_on, ci.first)) { so_frames++; continue; }   // v9.8zj (round 993; 9g.4, SO-I3, SO-I5): with --sealed-only, v6.4's cards and introductions never reach card_register nor intro_take
                         if (ci.first == F_CARDS) { for (size_t o = 0; o + 60 <= ci.second.size() && o < 16 * 60; o += 60) card_register(ci.second.substr(o, 60), s.addr, s.name, t); }
                         else if (ci.first == F_INTRO && ci.second.size() >= 66) intro_take(ci.second.data(), s.addr);
                         else if (ci.first == F_CANDS) s.v8_cands((const uint8_t *) ci.second.data(), ci.second.size());   // v8
@@ -19365,6 +19451,10 @@ int main(int argc, char ** argv) {
                     for (auto & xp : sessions) if (xp.get() != &s && xp->seek && !xp->my_id.empty() && nc < 16) { cards += make_card(*xp); nc++; }
                     if (!cards.empty()) s.frame(0, F_CARDS, cards.data(), cards.size());
                     s.t_cards = t + 15;
+                }
+                if (v7 && s.up && so_test_send_cards() && t >= s.t_cards && s.my_id.size() == 16 && s.peer_id.size() == 16) {   // v9.8zj (round 993; 9g.8's SO4): a test switch (gated): v6.4's two frames from a keyed node
+                    const std::string c = so_test_cards(), i = so_test_intro(s.my_id, s.peer_id);
+                    s.frame(0, F_CARDS, c.data(), c.size()); s.frame(0, F_INTRO, i.data(), i.size()); s.t_cards = t + 15;
                 }
             }
             if (t >= t_partners) { partners_save(); t_partners = t + 1; }   // v8.7b: every second (written only when it changed): a node up for 3 s had none
@@ -19621,7 +19711,7 @@ int main(int argc, char ** argv) {
                     memmove(buf, buf + 21, (size_t) r - 21); r -= 21;   // the partner's own sealed packet, from its virtual address
                 }
                 if (r >= 5 && memcmp(buf, "MTR1", 4) == 0) {   // v5: relays
-                    if (v7) continue;   // v7.0: no relays nor introductions with keys (their cards are proven by the shared secret)
+                    if (v7) { if (so_dgram_drop(so_on, (const char *) buf, r)) so_mtr1++; continue; }   // v7.0: no relays nor introductions with keys (their cards are proven by the shared secret); v9.8zj (round 993; 9g.4): counted with --sealed-only
                     char rt = buf[4]; double tn = now();
                     if (rt == 'R' && relay_serve && r >= 6) {   // a registration: its names, from here
                         int nn = (unsigned char) buf[5]; if (nn < 1 || nn > 16 || r < 6 + 16 * nn) continue;
