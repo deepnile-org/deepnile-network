@@ -55,3 +55,30 @@ f69661638db7b6f8f1947bc5f077f5b0782bfacf1abda4067318910226bb2c56 build/win64/mul
 0f67d8c45e7ce7cf7e15af3bcd90a0f0596d6d42e2ec440cd7fc7ab8cfc44903 build/win64/mulx_mont_256-x86_64.asm
 0af9c4fdd4562651f4984d18015926d1818917c5fe6c863b001a9db6583698ca build/win64/mulx_mont_384-x86_64.asm
 f47476003c328216a0c447eea4ce1a4c7313614cb50cfb27532f8c1881fc7a79 build/win64/sha256-x86_64.asm
+
+Added 10 Dec 2026 (plan 12, decision 300, Q63): the Mac assembly of the same crate (SHA-256 above), build/assembly.S and
+build/mach-o/*, copied unchanged for tools/mt-block/mac/build-block-mac.sh; each file's SHA-256:
+ef84dc6ef8670a1deb3f4a2a16c529b1091dd416b6a7463c9a9e8eb1c7ff6552 *build/assembly.S
+803057a71553a4de247cee2e5fc3093c10a5586830a418c31c897f94569bbdea *build/mach-o/add_mod_256-armv8.S
+ffc21a55fb23e2fe5e5acf9adcea836a0ddc83d6e58fc9ae748630660f9fa7a0 *build/mach-o/add_mod_256-x86_64.s
+18994e7cb09de079394891e8d5268ebe11d4a31b7e8e254a64ec647583d5f075 *build/mach-o/add_mod_384-armv8.S
+3a8fd579a55839f90b2ef044c33e5d0fed3bd17ded97b7c4e99f21d3a2838a0d *build/mach-o/add_mod_384-x86_64.s
+98dd0bbb0609a3a63156441c83f584de6067c8582bb4a34df4af3a2617e6af12 *build/mach-o/add_mod_384x384-x86_64.s
+445ee039d31e00d93b68d9f51f0a8384cde45f56d627916624ce3b5dcd60d900 *build/mach-o/ct_inverse_mod_256-armv8.S
+b61ed05a1303e24bdb53ac39feb6b18d97aceef1b20f3a21b9781aced1fe19f4 *build/mach-o/ct_inverse_mod_256-x86_64.s
+719fa8b86e47b11dd03b35fef434174b824058107dca038d4d29c3846374213d *build/mach-o/ct_inverse_mod_384-armv8.S
+0da87342965a9ea7eec68c0631d7462583553526181227e60a1355ea23f986b4 *build/mach-o/ct_is_square_mod_384-armv8.S
+6145d1fde1f407a3779b3b8017588fbaa74688f6745e577bffda2abe13ca1b9b *build/mach-o/ct_is_square_mod_384-x86_64.s
+3de1a27f3b09dfc5cf847c77b50e8bdad36dba7f9d1736a60169d4b205162e8f *build/mach-o/ctq_inverse_mod_384-x86_64.s
+72af33caa9d379e171a7e243da2a8a3a362d5ff74fede1930ba5eeb17ffb7608 *build/mach-o/ctx_inverse_mod_384-x86_64.s
+054bae3ea9662ba9e0b677d7db8f14d79a59a3ec791f84179f633dc5bdd72895 *build/mach-o/div3w-armv8.S
+143c4b2fc4279e8e45fcfff512769f25f22d635585584a0a44bddd8b1c589359 *build/mach-o/div3w-x86_64.s
+768b46ac0b0566888ee8a0933c32158fe5f9d2ea0f4439e8d250ec5c549e6097 *build/mach-o/mul_mont_256-armv8.S
+8ae43db8ed58046607b5b6d49167b25e91050b32fa274812896ddcafe9f0c2c9 *build/mach-o/mul_mont_384-armv8.S
+97bf607ea2db61fb10b733535751ed99b7682c117528fca70be5ce9276c67e79 *build/mach-o/mulq_mont_256-x86_64.s
+a015c0829753b6a1436aacf019b8be585050f0f1481d01934e21bfe3be6c05b9 *build/mach-o/mulq_mont_384-x86_64.s
+7b170a8dde671fc808c7c78840ab75dbbfa1d44be973ae24f298f9694bf2e163 *build/mach-o/mulx_mont_256-x86_64.s
+80b16f847e2969b499242eeee885f0f5f751b341c479988602244ea1c6d39285 *build/mach-o/mulx_mont_384-x86_64.s
+2f11ce94c76870ea995f65b0cc360eab4a6d64f226c8ecf55886976d67219203 *build/mach-o/sha256-armv8.S
+3063e17bd8c61f1cdeefe65b9b3f1073daafeb4d39a6d75222b4fe26c6145185 *build/mach-o/sha256-portable-x86_64.s
+bbd6d9feeeaa323d9d58b92c9b57cded74bd4aa617e0681a87481913e969aa3d *build/mach-o/sha256-x86_64.s
