@@ -210,6 +210,7 @@ struct Open {
     bool choose = false;                              // round 450 (7z, HS-O1): the head finds members by their cards within the reach
     bool cuts_choose = false;                         // round 492 (7z, E.17 (b)): "cuts":"choose", the head cuts its own slices (with choose only)
     size_t rec_max = 0;                               // round 494 (7z, G.37 (b), HS-I38): the open's bound of a record's steps (0: not given, 64 KiB)
+    bool summary = false;                             // round 990 (chain-spec 27.11 stage 4): the resume holds a summary entry (its turn resume[1]; MT_BLOCK_SUMMARY=1 only)
     std::string tagkey;                               // round 783 (7z, HS-O3's tag key): its 32 bytes, "" none; in RAM only, never in a line or a file (HS-I8)
 };
 struct Turn { std::string text; int max_words = 1024; bool cont = false; };   // round 401 (7z, AT-R1): cont, a continue (no text)
@@ -230,6 +231,14 @@ inline bool hex32(const std::string & x) {   // round 480 (7z, E.17 (a)): 32 low
     for (char ch : x) if (!((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f'))) return false;
     return true;
 }
+// round 990 (block-layer-spec 8q round 990 (1); chain-spec 27.11 stage 4): two lab switches head-serve sets once at its start, before its
+// reader runs (unset: false, the checks as v2.248's): MT_BLOCK_REACH_NETWORK (the reach network taken) and MT_BLOCK_SUMMARY (a resume's
+// summary entry taken). The summary turn's lead, the hidden turn's request (the lane's wording, named) and the entry's bound
+inline bool & reach_net_flag() { static bool v = false; return v; }
+inline bool & summary_flag() { static bool v = false; return v; }
+inline const char * sum_lead() { return "Summary of the earlier conversation:\n"; }
+inline const char * sum_ask() { return "Summarize the conversation so far in at most 300 words. Keep every name, number, decision and open question. Write only the summary."; }
+static const size_t SUM_MAX_BYTES = 8192;
 inline const char * open_check(const J & j, Open & o, std::string & field) {
     o = Open(); field.clear();
     auto bad = [&](const char * f) { field = f; return "bad_field"; };
@@ -281,7 +290,11 @@ inline const char * open_check(const J & j, Open & o, std::string & field) {
     if (const J * rs = j.get("resume")) {
         if (rs->t == J::ARR) {
             if (rs->a.size() > 64) return bad("resume");
-            for (auto & e : rs->a) { const J * u = e.get("user"), * an = e.get("answer");
+            for (auto & e : rs->a) {
+                if (summary_flag()) if (const J * sm = e.get("summary")) {   // round 990 (chain-spec 27.11 stage 4): one entry right after M1's, its only field the text
+                    if ((size_t) (&e - &rs->a[0]) != 1 || o.summary || e.o.size() != 1 || sm->t != J::STR || sm->s.empty() || sm->s.size() > SUM_MAX_BYTES) return bad("resume");
+                    o.summary = true; o.resume.push_back({ std::string(sum_lead()) + sm->s, std::string() }); o.recs.push_back(J()); continue; }   // the summary turn: its text after the lead, an empty answer, no record
+                const J * u = e.get("user"), * an = e.get("answer");
                 if (!u || !an || u->t != J::STR || an->t != J::STR || u->s.empty() || u->s.size() > TURN_MAX_BYTES || an->s.size() > TURN_MAX_BYTES) return bad("resume");
                 const J * rc = e.get("rec"); if (rc && rc->t != J::OBJ && rc->t != J::NUL) return bad("resume");   // round 481 (7z, HS-O2 (2a)): its record, an object or null
                 const J * sp = e.get("stopped"); if (sp && sp->t != J::BOOL && sp->t != J::NUL) return bad("resume");   // round 954 (7z, HS-O5): the mark, a boolean or null (false, null or absent: closed)
@@ -304,7 +317,7 @@ inline const char * open_check(const J & j, Open & o, std::string & field) {
     if (const J * mh = j.get("modelhex")) {   // round 480 (7z, E.17 (a), HS-I30): 32 lower-case hex, or null (none: the environment's)
         if (mh->t == J::STR && hex32(mh->s)) o.modelhex = mh->s; else if (mh->t != J::NUL) return bad("modelhex");
     }
-    if (o.reach == "network") { field = "reach"; return "not_built"; }
+    if (o.reach == "network" && !reach_net_flag()) { field = "reach"; return "not_built"; }   // round 990 (8q round 990 (1)): taken with MT_BLOCK_REACH_NETWORK=1 (stage B, a lab switch)
     return nullptr;
 }
 inline const char * turn_check(const J & j, Turn & t, std::string & field) {
@@ -399,6 +412,7 @@ inline std::string ev_chain(int own, int fr, int members, bool relay) { return "
 inline std::string ev_words(int turn, const std::string & text, int n, double ms) { return "{\"ev\":\"words\",\"turn\":" + std::to_string(turn) + ",\"text\":" + q(text) + ",\"n\":" + std::to_string(n) + ",\"ms\":" + ms_js(ms) + "}"; }
 inline std::string ev_retract(int n, int chars) { return "{\"ev\":\"retract\",\"n\":" + std::to_string(n) + ",\"chars\":" + std::to_string(chars) + "}"; }
 inline std::string ev_note(const char * kind) { return std::string("{\"ev\":\"note\",\"kind\":\"") + kind + "\"}"; }
+inline std::string ev_summary(int turn, int b, int e, const std::string & text) { return "{\"ev\":\"summary\",\"turn\":" + std::to_string(turn) + ",\"dropped\":[" + std::to_string(b) + "," + std::to_string(e) + "],\"text\":" + q(text) + "}"; }   // round 990 (chain-spec 27.11 stage 4): written, sent by nothing in this build
 inline std::string ev_end(int turn, const char * reason, const char * code, int words, double ms, int used, int limit, const std::string & rec = std::string()) {   // round 481: rec, the answer's record (only without a code)
     return "{\"ev\":\"end\",\"turn\":" + std::to_string(turn) + ",\"reason\":\"" + reason + "\"" + (code && *code ? std::string(",\"code\":\"") + code + "\"" : std::string()) +
            ",\"words\":" + std::to_string(words) + ",\"ms\":" + ms_js(ms) + ",\"positions\":" + pos_js(used, limit) + (rec.empty() || (code && *code) ? std::string() : ",\"rec\":" + rec) + "}";

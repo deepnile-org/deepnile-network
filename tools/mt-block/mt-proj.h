@@ -167,6 +167,28 @@ inline std::string outcome_make(mtdraw::Outcome & o, const std::string & c32, co
     return std::string();
 }
 
+// round 987 (block-layer-spec 8q, "Round 987: plan 12's answers in mt-block" (1); "The idle exam: its design" (3); plan 12 Q1, decision
+// 290): the idle exam's examinee among one stranger block's candidates. Eligible: its card says idle, and this head has not examined it
+// in the last hour (last_s 0: never by this head; a time ahead of the clock: not eligible). Of the eligible, a never-examined EARNING
+// device first (never: no exam of it known to the caller; earning: it serves strangers' counted work), so "no exam was drawn" cannot
+// last; the head's own random r picks within the group. -1 none eligible (8q's (7): PENDING again). group: 1 the first group, 2 any
+// eligible, 0 none. The idle exam itself has no code (IDLE-I6: p_idle and IDLE_EXAM_CAP null): the selftest alone calls this
+struct IdleC { bool idle = false, earning = false, never = false; uint64_t last_s = 0; };
+static const uint64_t IDLE_AGAIN_S = 3600;
+inline int idle_pick(const std::vector<IdleC> & c, uint64_t now_s, uint64_t r, int * group = nullptr) {
+    std::vector<int> all, first;
+    for (size_t i = 0; i < c.size(); i++) { const IdleC & x = c[i]; if (!x.idle) continue; if (x.last_s && (x.last_s > now_s || now_s - x.last_s < IDLE_AGAIN_S)) continue;
+        all.push_back((int) i); if (x.earning && x.never) first.push_back((int) i); }
+    const std::vector<int> & g = first.empty() ? all : first; if (group) *group = g.empty() ? 0 : first.empty() ? 2 : 1;
+    return g.empty() ? -1 : g[(size_t) (r % g.size())];
+}
+// round 987 (8q HS3.4c (6) built; plan 12 Q49, decision 298): the person's choosers rank a device a decoy holds after every other; a rank,
+// never a removal (XS-I8: no chooser finds fewer candidates). last_of: the held ones moved after the rest, each part in its order;
+// prefer_free: a list drawn from at random loses its held ones only when one that is not held stays; before_rank: (rank, score) in order
+template <class T, class P> inline void last_of(std::vector<T> & v, P held) { std::stable_partition(v.begin(), v.end(), [&](const T & x) { return !held(x); }); }
+template <class T, class P> inline void prefer_free(std::vector<T> & v, P held) { std::vector<T> f; for (auto & x : v) if (!held(x)) f.push_back(x); if (!f.empty() && f.size() < v.size()) v.swap(f); }
+inline bool before_rank(int r1, double s1, int r2, double s2) { return r1 < r2 || (r1 == r2 && s1 < s2); }
+
 // ---- the selftest's cases ("" ok, else the first that failed). rec, hk, vs: a draw's record with an outcome part made here,
 // its head's key and its members' verdicts, for the caller to carry through the claim maker (mt-xc.h) in the form that has it
 inline std::string selftest(std::string & rec, std::string & hk, std::vector<std::pair<std::string, uint8_t>> & vs) {

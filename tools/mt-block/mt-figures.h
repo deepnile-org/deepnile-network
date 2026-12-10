@@ -213,6 +213,7 @@ struct Figures {
     std::map<std::string, Hist> h; std::map<std::string, Share> s; std::map<std::string, double> lang; Tags tags; Registry reg; Pauses pause;
     std::vector<double> gaps; std::vector<std::string> keep; int bad = 0;   // keep: lines of kinds this version does not use, written back as read
     Share xcut[10];   // round 786 (8q c3b2a (9)): the decoys' "x cut <t> <hits> <total>", each decoy answer's last end a sample each tenth
+    std::map<std::string, std::map<std::string, std::pair<double, int64_t>>> vec;   // round 990 (8q round 990 (2)): "v <model> <vector> <count> <day>": each model's (32 hex) chain class vectors, their decayed counts, the day last seen
     Figures() {
         h["first"] = Hist(32, 256); h["later"] = Hist(32, 256); h["words"] = Hist(16, 128); h["turns"] = Hist(1, 64); h["procs"] = Hist(1, 32);
         for (int t = 0; t < 10; t++) s["stop" + std::to_string(t)] = Share(); s["cont"] = Share(); s["resume"] = Share(); s["system"] = Share();
@@ -230,6 +231,7 @@ inline std::string write_figures(const Figures & F) {
     for (int e = 0; e < 3; e++) { o += std::string("r ") + END_NAME[e]; for (int b = 0; b < PBINS; b++) o += " " + num(F.pause.w[e][b]); o += "\n"; }
     if (!F.gaps.empty()) { o += "x gaps"; for (double g : F.gaps) o += " " + num(g); o += "\n"; }
     for (int t = 0; t < 10; t++) if (F.xcut[t].total > 0) o += "x cut " + std::to_string(t) + " " + num(F.xcut[t].hits) + " " + num(F.xcut[t].total) + "\n";   // round 786
+    for (auto & m : F.vec) for (auto & v : m.second) o += "v " + m.first + " " + v.first + " " + num(v.second.first) + " " + std::to_string(v.second.second) + "\n";   // round 990
     for (auto & k : F.keep) o += k + "\n";
     return o;
 }
@@ -237,6 +239,29 @@ inline bool parse_num(const std::string & t, double & v) {
     if (t.empty() || t.size() > 24) return false; bool dot = false, dig = false;
     for (char c : t) { if (c >= '0' && c <= '9') dig = true; else if (c == '.' && !dot) dot = true; else return false; }
     if (!dig) return false; v = atof(t.c_str()); return std::isfinite(v);
+}
+// round 990 (block-layer-spec 8q round 990 (2); HS3.4d's vectors, design 3.5): a vector is one class a block in block order ('2' own,
+// '3' a friend's, '4' a stranger's), 1 to 8 blocks; a model 32 lower-case hex; at most 64 vectors a model. A count multiplies every
+// vector of its model by 0.98 (the lane's figure, named), drops one under 0.01, adds 1 to the one seen. The draw: a vector of nb blocks
+// with a '4' in it, by its count; "" none (VEC-I1: never one without a stranger block)
+static const int VEC_MAX = 64; static const double VEC_DECAY = 0.98, VEC_DROP = 0.01;
+inline bool vec_ok(const std::string & v) { if (v.empty() || v.size() > 8) return false; for (char c : v) if (c < '2' || c > '4') return false; return true; }
+inline bool vec_model_ok(const std::string & m) { if (m.size() != 32) return false; for (char c : m) if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return false; return true; }
+inline bool vec_count(Figures & F, const std::string & model, const std::string & v, int64_t day) {
+    if (!vec_model_ok(model) || !vec_ok(v)) return false;
+    auto & M = F.vec[model];
+    for (auto it = M.begin(); it != M.end();) { it->second.first *= VEC_DECAY; if (it->second.first < VEC_DROP && it->first != v) it = M.erase(it); else ++it; }
+    auto & e = M[v]; e.first += 1.0; e.second = day;
+    while ((int) M.size() > VEC_MAX) { auto lo = M.end(); for (auto it = M.begin(); it != M.end(); ++it) if (it->first != v && (lo == M.end() || it->second.first < lo->second.first)) lo = it; if (lo == M.end()) break; M.erase(lo); }
+    return true;
+}
+inline std::string vec_draw(const Figures & F, const std::string & model, int nb, double u01) {
+    auto mi = F.vec.find(model); if (mi == F.vec.end() || nb < 1) return std::string();
+    double tot = 0; for (auto & v : mi->second) if ((int) v.first.size() == nb && v.first.find('4') != std::string::npos && v.second.first > 0) tot += v.second.first;
+    if (!(tot > 0)) return std::string();
+    double x = (u01 < 0 ? 0 : u01 >= 1 ? 0.999999999 : u01) * tot; std::string last;
+    for (auto & v : mi->second) { if ((int) v.first.size() != nb || v.first.find('4') == std::string::npos || !(v.second.first > 0)) continue; last = v.first; if (x < v.second.first) return v.first; x -= v.second.first; }
+    return last;
 }
 // true: read (bad lines dropped, counted in F.bad); false: not a figures file (the prior alone)
 inline bool read_figures(const std::string & text, Figures & F, std::string & why) {
@@ -260,7 +285,8 @@ inline bool read_figures(const std::string & text, Figures & F, std::string & wh
         else if (f[0] == "r" && f.size() == (size_t) PBINS + 2 && nums(2)) { int e = -1; for (int k = 0; k < 3; k++) if (f[1] == END_NAME[k]) e = k; ok = e >= 0; if (ok) for (int k = 0; k < PBINS; k++) F.pause.w[e][k] = v[(size_t) k]; }
         else if (f[0] == "x" && f.size() >= 2 && f[1] == "gaps" && nums(2) && v.size() <= 50) { F.gaps = v; ok = true; }
         else if (f[0] == "x" && f.size() == 5 && f[1] == "cut" && nums(2) && v[0] == std::floor(v[0]) && v[0] <= 9 && v[1] <= v[2]) { F.xcut[(int) v[0]].hits = v[1]; F.xcut[(int) v[0]].total = v[2]; ok = true; }   // round 786 (8q c3b2a (9))
-        else if (f[0] != "h" && f[0] != "s" && f[0] != "l" && f[0] != "t" && f[0] != "p" && f[0] != "g" && f[0] != "r" && !(f[0] == "x" && f.size() >= 2 && (f[1] == "gaps" || f[1] == "cut"))) { F.keep.push_back(ln); ok = true; }   // FIG-I7
+        else if (f[0] == "v" && f.size() == 5 && vec_model_ok(f[1]) && vec_ok(f[2]) && nums(3) && v[1] == std::floor(v[1]) && (int) F.vec[f[1]].size() < VEC_MAX) { F.vec[f[1]][f[2]] = { v[0], (int64_t) v[1] }; ok = true; }   // round 990 (8q round 990 (2))
+        else if (f[0] != "h" && f[0] != "s" && f[0] != "l" && f[0] != "t" && f[0] != "p" && f[0] != "g" && f[0] != "r" && f[0] != "v" && !(f[0] == "x" && f.size() >= 2 && (f[1] == "gaps" || f[1] == "cut"))) { F.keep.push_back(ln); ok = true; }   // FIG-I7
         if (!ok) F.bad++;
     }
     return true;

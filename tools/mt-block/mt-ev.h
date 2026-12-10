@@ -5,7 +5,9 @@
 // NO SESSION AND NO GOSSIP CARRIES A DNEX4. Since round 981 one FILE does (block-layer-spec 8l.14): the evidence file this device's
 // node carries, written by a decoy's own head process beside its DNEX2 (mt-block.cpp's evf_hand), with MT_BLOCK_ECONOMY on.
 // mt-block.cpp's own EXEV (DNEX1, DNEX2), its files, its gossip and the ladder that reads them
-// are what they were, byte for byte; DNEX3 is the name a second reading's record keeps (block-layer-spec 7z). DNEX4 is DNEX2's
+// are what they were, byte for byte. DNEX3 was the name design 3.8 gave a second reading's record of two conversations; decided
+// (round 987, plan 12 Q51, decision 298): ONE form, a served conversation's exam's evidence is a DNEX4 too (ev4_served), of the
+// deciding reading's one conversation; no DNEX3 is ever written (block-layer-spec 8l.14). DNEX4 is DNEX2's
 // fields in DNEX2's order, then what a ledger lacked: each key's network inside what the accuser signs, and the network's own two
 // names (the cluster's and the pool's, 32 bytes each) inside the signature's text, so that a record signed in one network verifies
 // in no other.
@@ -182,6 +184,54 @@ inline std::string ev4_of2(const std::string & dnex2, const mtid::DevKey & k, co
     src = src_of(n.exm); e.net_src = src; e.acc_net = net_for(src, n.acc); e.exm_net = net_for(src, n.exm);
     for (auto & v : e.votes) { v.net = net_none(); for (auto & kv : n.voters) if (kv.first == v.key) { v.net = net_for(src, kv.second); break; } }
     rec = ev_seal(e, k, cluster32, pool32); if (rec.empty()) return "its DNEX4 does not read back (a field outside block-layer-spec 8l.10's bounds)";
+    return "";
+}
+
+// round 987 (block-layer-spec 8l.14, "The served conversation's exam", decided: plan 12 Q51, decision 298): ONE form. A served
+// conversation's exam's evidence is a DNEX4 of the DECIDING reading's one conversation (design 3.8: only the last reading's outcome is
+// evidence): its messages, its failed message, its votes with their voters' own signatures, its rows file's hash, as that reading keeps
+// them (HS3.5c's and HS3.5d's, not built), each key's network by EVF-I5's one-source rule, sealed under the network's two names. A
+// record never holds votes of two conversations. "" and rec, or why not
+struct Served { std::string examinee, block, conv, kind, rows_hash; uint64_t t = 0; uint32_t split = 0, last = 0, width = 0, failed = 0; std::vector<uint32_t> tokens; std::vector<Msg> msgs; std::vector<Vote> votes; };
+inline std::string ev4_served(const Served & s, const mtid::DevKey & k, const std::string & cluster32, const std::string & pool32, const Nets & n, std::string & rec, uint8_t & src) {
+    rec.clear(); src = 0;
+    if (cluster32.size() != 32 || pool32.size() != 32) return "the network's two names are not 32 bytes each";
+    if (s.examinee.size() != 32 || s.block.size() != 32 || s.conv.size() != 8 || s.rows_hash.size() != 32) return "a reading's part of a wrong size";
+    if (s.msgs.empty() || s.failed >= s.msgs.size()) return "no failed message among its messages";
+    if (s.votes.empty()) return "no vote";
+    for (auto & v : s.votes) if (v.key.size() != 32 || v.hash.size() != 16 || v.sig.size() != 64) return "a vote of a wrong size";
+    if (s.examinee == mtdraw::key_of(k)) return "the examinee is the accuser";
+    Ev e; e.examinee = s.examinee; e.t = s.t; e.block = s.block; e.split = s.split; e.last = s.last; e.width = s.width; e.conv = s.conv; e.kind = s.kind;
+    e.tokens = s.tokens; e.msgs = s.msgs; e.failed = s.failed; e.votes = s.votes; e.rows_hash = s.rows_hash;
+    src = src_of(n.exm); e.net_src = src; e.acc_net = net_for(src, n.acc); e.exm_net = net_for(src, n.exm);
+    for (auto & v : e.votes) { v.net = net_none(); for (auto & kv : n.voters) if (kv.first == v.key) { v.net = net_for(src, kv.second); break; } }
+    rec = ev_seal(e, k, cluster32, pool32); if (rec.empty()) return "its DNEX4 does not read back (a field outside block-layer-spec 8l.10's bounds)";
+    return "";
+}
+// round 987: a served exam's DNEX4 made, read back, verified under its names and no others, its votes' verdicts, its file; six refusals
+inline std::string selftest_served() {
+    using namespace mtdraw;
+    uint8_t sd[32]; auto mk = [&](int b) { mtid::DevKey k; for (int i = 0; i < 32; i++) sd[i] = (uint8_t) (i * 7 + b); mtid::ed25519_keypair(sd, k.sk, k.pk); return k; };
+    const mtid::DevKey acc = mk(11), exm = mk(12), v2 = mk(13);
+    const std::string cl(32, '\x1a'), po(32, '\x1b'), other(32, '\x1c');
+    Served s; s.examinee = key_of(exm); s.t = 1765300000000ull; s.block = "fedcba9876543210fedcba9876543210"; s.split = 0; s.last = 24; s.width = 8; s.conv = std::string("\x10\x32\x54\x76\x98\xba\xdc\xfe", 8);
+    s.kind = "stranger fedcba9876543210 | r1"; s.tokens = { 7, 8 }; s.msgs = { { 0, 3, sha256("reading rows 0") }, { 3, 1, sha256("reading rows 1") } }; s.failed = 1; s.rows_hash = sha256("the reading's rows file");
+    const std::string hA(16, '\x0a'), hB(16, '\x0b');
+    s.votes = { { s.examinee, hA, sign(exm, "a vote " + hA), std::string() }, { key_of(v2), hB, sign(v2, "a vote " + hB), std::string() } };
+    Nets n; n.acc = net_in("home-acc", true); n.exm = net_in("home-x", true); n.voters = { { key_of(v2), net_in("home-y", true) } };
+    std::string rec; uint8_t src = 0; const std::string w = ev4_served(s, acc, cl, po, n, rec, src); Ev b;
+    if (!w.empty() || rec.empty() || src != SRC_FILE) return "a served exam's DNEX4 made: " + w;
+    if (!ev_read(rec, b).empty() || b.accuser != key_of(acc) || b.examinee != s.examinee || b.conv != s.conv || b.msgs.size() != 2 || b.failed != 1 || b.votes.size() != 2 || b.rows_hash != s.rows_hash
+        || b.exm_net != net_of_text("home-x") || b.votes[0].net != net_none() || b.votes[1].net != net_of_text("home-y") || b.acc_net != net_of_text("home-acc")) return "a served exam's DNEX4 read back";
+    if (!ev_check(rec, cl, po) || ev_check(rec, other, po) || ev_check(rec, cl, other)) return "a served exam's DNEX4 under the network's two names";
+    if (ev_votes(b) != std::vector<char>{ 0, 0 }) return "a served exam's votes: signatures of another statement are no vote's";
+    if (evf_make(20432, rec).empty()) return "a served exam's DNEX4 in the node's file";
+    { Served f = s; f.failed = 2; if (ev4_served(f, acc, cl, po, n, rec, src).empty()) return "a failed message past its messages"; }
+    { Served f = s; f.votes.clear(); if (ev4_served(f, acc, cl, po, n, rec, src).empty()) return "no vote"; }
+    { Served f = s; f.votes[1].sig.resize(63); if (ev4_served(f, acc, cl, po, n, rec, src).empty()) return "a vote's signature of 63 bytes"; }
+    { Served f = s; f.examinee = key_of(acc); if (ev4_served(f, acc, cl, po, n, rec, src).empty()) return "the accuser as its own examinee"; }
+    { Served f = s; f.conv.resize(7); if (ev4_served(f, acc, cl, po, n, rec, src).empty()) return "a conversation of 7 bytes"; }
+    if (ev4_served(s, acc, cl.substr(1), po, n, rec, src).empty() || !rec.empty()) return "a cluster name of 31 bytes";
     return "";
 }
 
