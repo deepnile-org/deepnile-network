@@ -586,6 +586,7 @@
 //       --dir-revoke-swarm   kind 6: the owner's REVOKEs told in the swarms, each link acknowledged (5b.5)
 //       --dir-layout-strict  a published range off its model's units gets no swarm (5a.31, DIR-I31)
 //       --dir-recover LIST   5c.19's parts for every head core: 1,2,3,4 with commas, or all, or off (the default)
+//       --dir-two-halves     v9.8zh (5c.23): the head's view in two halves, the near lists, WATCH, MPONG busy (off: v9.8zg's)
 //       The build's define MTL_GATE_TEST_SWITCHES (link-spec 14a; given by no build script): every test switch behind
 //       MTL_TEST. Without it the 24 older ones are read as before. The selftest's NEW line M977. Built, the self check alone ran.
 // v9.8za (round 977, its second build): v9.8z's source with mt-view.h's mend of 5c.19's B4 (a slot silent exactly miss_s is
@@ -625,6 +626,30 @@
 //       984's mt-id.h (the Mac's Keychain reader with the keychain's own interaction off; nothing of it on Windows or
 //       Linux). The selftest's NEW line M984: the one copy against digests made outside the code, the random
 //       source's form.
+// v9.8zf (round 986; plan 12's answers 23, 13, 46 and 47, decisions 293, 292, 297; directory-spec 5a, 3b.2 and 3b.13e (C),
+//       written before the code; BUILT, NOT RUN but the self check). (1) Linux: the system's suspend notice watched by
+//       default on a node with the directory where gdbus is found on PATH (by its full path), nothing said where it is
+//       not; --no-suspend-notice NEW turns it off on every system (DIR-I157). (2) Two SUCCEEDs of one old owner: the
+//       ledger's word (a PAYA plain that checks against the signers, its part 7 the replaced key) decides; the earliest
+//       time only while no word is held; a device paired by its own rule yields to the word's key; a home that lost
+//       sends no PAYREG; `dir owner succeed-ledger FILE` (SUC-I1 to SUC-I4). (3) Behind --pay-kinds WITH --pay-work:
+//       KEYTIE (a relay key's, its proof a MAC under X25519 with the intake's key; a day key's, signed by it) sent to
+//       the ledger, and the ASKER's counts of relay work (kind 2) and directory work (kind 4: the asked bytes alone)
+//       signed and kept for the bundles; `dir pay kinds asked` (WK-I33 to WK-I36). The release's build (decision 295)
+//       gives MTL_GATE_TEST_SWITCHES (build-msvc.ps1 -Release, -ReleaseKeys): this file is unchanged by it. The
+//       selftest's NEW line M986.
+// v9.8zg (round 986b; plan 12 Q13 with the ledger's round L12 (economy-protocol-spec 22.3, decision 292), plan 12 step 3; directory-
+//       spec 3b.2 and 3b.13c, written before the code; BUILT, NOT RUN but the self check). (1) Two SUCCEEDs of one old owner: the
+//       pick is the ledger header's succeed_follow12; this home's own BACK of its SUCCEED and a refusal 5 ("another SUCCEED of
+//       its old owner key was registered first") are kept (D\owner\succown-OLDHEX); after a refusal 5 neither that SUCCEED nor
+//       a PAYREG is sent (SUC-I5, SUC-I6). (2) --pay-pages-carry NEW (off by default; with --pay-answers10 and --pay-work): the
+//       denied list's pages carried among members, PAY_DPGQ 0x7A / PAY_DPGA 0x7B, each page checked alone by its proof under
+//       the head's root before it is written; `dir pay denied carry` (WK-I37 to WK-I40). The selftest's NEW line M986b.
+// v9.8zh (round 986c; plan 12; directory-spec 5c.23 "as built", written before the code; BUILT, NOT RUN but the self check).
+//       --dir-two-halves NEW (off by default): every core's view in two halves (mt-view.h and dir-proto.h, the emulator's
+//       code too: a member's near list and NEARA, NEARQ 0x3D, NEARA 0x3B, WATCH 0x3C, the head's walk, B, the kept view,
+//       MPONG's busy byte as nonce | 1, DIR-I146 to DIR-I148, DIR-I158 to DIR-I161); `dir status`'s DIRTWO line a core with
+//       it. Without it a node sends, writes and decides as v9.8zg (DIR-I158). The selftest's NEW line M986c.
 //
 // The environment names this file reads, in one list (round 965; open item E.8 (a); tools\mt-link\test\lint_switches.py
 // checks it: a name of the two families read anywhere below and not here, or here and read nowhere, is a finding).
@@ -1346,7 +1371,7 @@ using dncrypto::os_random;
 // secret; signed cards come with the directory)
 static bool v7 = false; static uint8_t my_sk[32], my_pk[32]; static std::map<std::string, std::string> peer_pk;   // role -> 32 bytes
 static const char V7_PROLOGUE[] = "MTL3 lab";
-static const char * const MT_NODE_VERSION = "mt-node v9.8ze" " (round 984; mt-id.h E.9 (e))";   // v9.0: the one version string (the start line and the selftest)
+static const char * const MT_NODE_VERSION = "mt-node v9.8zh" " (round 986c; directory-spec 5c.23, the head's view in two halves, off by default)";   // v9.0: the one version string (the start line and the selftest)
 static uint64_t own_echo = 0;   // v9.3l (link-security-spec 8b, SEC-I1): our own broadcast come back, dropped before any check
 static uint64_t v7_hs_ok = 0, v7_hs_bad = 0, v7_drops = 0, v7_plain_refused = 0, v7_replays = 0, v7_stale = 0, v7_glare = 0;   // v8.0: sealed packets of an old session number, dropped; v8.1: crossing first messages left unanswered
 // v8.8 (docs\link-security-spec.md 9a): WireGuard's cookie under load. First messages 'J' carry mac1 (keyed with the
@@ -1801,6 +1826,25 @@ static uint64_t sp_n_nofit = 0; static bool sp_card_on = false;   // v9.8y (roun
 static int quiet_offer_rule(bool quiet, bool serve, bool given, int kbit) { if (!quiet) return 0; if (serve || (given && kbit > 0)) return 2; return given ? 0 : 1; }
 static bool sus_arg = false;                  // --suspend-notice (Linux: read the system's own `gdbus monitor`)
 static bool sus_hold(double t, double t_notice) { return t_notice > -1e17 && t - t_notice < 6.0; }   // (pure) the cores' ticks are held
+// v9.8zf (round 986; directory-spec 5a, DIR-I157; plan 12 Q23, decision 293): on Linux the notice is watched by default where gdbus
+// is found; --no-suspend-notice turns it off on every system. (pure) os: 0 Windows, 1 Linux, 2 another; the answer: 0 not watched
+// and nothing said, 1 watched, 2 not to be had and said (asked for by --suspend-notice)
+static bool sus_off = false;                  // --no-suspend-notice
+static int sus_want_rule(int os, bool dir, bool arg, bool off, bool gdbus) {
+    if (!dir || off) return 0;
+    if (os == 0) return 1;
+    if (os == 1) return gdbus ? 1 : arg ? 2 : 0;
+    return arg ? 1 : 0;
+}
+// (pure but for is_exec) the first folder of PATH, in its order, that holds `name` this user may run: a folder that is empty or
+// not absolute is skipped (the current folder is never searched), and so is a path with a single quote (the child's line quotes it)
+static bool sus_path_find(const std::string & path, const char * name, const std::function<bool(const std::string &)> & is_exec, std::string & out) {
+    out.clear(); size_t i = 0;
+    while (i <= path.size()) { size_t j = path.find(':', i); if (j == std::string::npos) j = path.size(); const std::string d = path.substr(i, j - i); i = j + 1;
+        if (d.empty() || d[0] != '/') continue; const std::string f = d + (d.back() == '/' ? "" : "/") + name;
+        if (f.find('\'') != std::string::npos) continue; if (is_exec(f)) { out = f; return true; } }
+    return false;
+}
 #ifdef _WIN32
 struct MtPowerSub { ULONG (CALLBACK * fn)(PVOID, ULONG, PVOID); PVOID ctx; };   // (DEVICE_NOTIFY_SUBSCRIBE_PARAMETERS, written out: no header of the power library is needed)
 static ULONG CALLBACK on_power(PVOID, ULONG type, PVOID) { if (type == 4) { g_suspend = 1; for (int i = 0; i < 40 && g_suspend == 1; i++) Sleep(10); } return 0; }   // 4: PBT_APMSUSPEND; the loop is given 400 ms, as on_ctrl gives it
@@ -1812,8 +1856,11 @@ static bool sus_register() {   // PowerRegisterSuspendResumeNotification of the 
     return f && f(2, (HANDLE) &sub, &reg) == 0;   // 2: DEVICE_NOTIFY_CALLBACK
 }
 #elif defined(__linux__)
+static std::string sus_gdbus_path;   // v9.8zf (round 986; DIR-I157): the gdbus found on PATH at the start ("" none)
+static bool sus_gdbus_find() { const char * p = getenv("PATH"); return p && sus_path_find(p, "gdbus", [](const std::string & f) { struct stat s; return stat(f.c_str(), &s) == 0 && S_ISREG(s.st_mode) && access(f.c_str(), X_OK) == 0; }, sus_gdbus_path); }
 static void sus_watch() {   // logind's PrepareForSleep(true), as the system's own tool prints it (no delay lock: best effort)
-    FILE * f = popen("gdbus monitor --system --dest org.freedesktop.login1 --object-path /org/freedesktop/login1 2>/dev/null", "r"); if (!f) return;
+    const std::string cmd = "'" + (sus_gdbus_path.empty() ? std::string("gdbus") : sus_gdbus_path) + "' monitor --system --dest org.freedesktop.login1 --object-path /org/freedesktop/login1 </dev/null 2>/dev/null";   // v9.8zf: by the full path found
+    FILE * f = popen(cmd.c_str(), "r"); if (!f) return;
     char l[512]; while (fgets(l, sizeof l, f)) if (strstr(l, "PrepareForSleep") && strstr(l, "true")) g_suspend = 1;
     pclose(f);
 }
@@ -8210,10 +8257,64 @@ static bool dir_rev_names(const std::vector<std::string> & revs, const std::stri
     for (auto & r : revs) { std::string o, d; uint64_t f = 0; if (mtcard::revoke_check(r, o, d, f).empty() && o == owner && d == dev) return true; }
     return false;
 }
-static bool dir_succeeded(const std::string & old_owner, const std::string & new_owner) {   // a held SUCCEED (the earliest of that old owner) names this new owner
-    const std::string * best = nullptr; uint64_t bt = UINT64_MAX;
-    for (auto & x : dir_succeeds) { std::string n; uint64_t t2 = 0; if (x.compare(5, 32, old_owner) == 0 && mtcard::succeed_check(x, dir_my_ownrec, n, t2).empty() && t2 < bt) { bt = t2; best = &x; } }
-    return best && best->compare(37, 32, new_owner) == 0;
+// v9.8zf (round 986; directory-spec 3b.2 "Two SUCCEEDs of one old owner: the ledger's order", decision 292, SUC-I1 to SUC-I4): the
+// ledger's word for a replaced owner key (the new key the ledger registered first), taken only from a PAYA plain that checks (the
+// pay half, MT_PAY; a build without it holds none). With a word the word's key wins; without, the earliest time inside (the own rule)
+struct R986Word { std::string nw, plain; uint32_t epoch = 0; };
+static std::map<std::string, R986Word> r986_words;   // by the old owner key; 64 at most (the one of the oldest epoch leaves)
+static uint64_t r986_n_word = 0, r986_n_word_bad = 0, r986_n_yield = 0, r986_n_lost = 0;
+static std::string r986_pick(const std::vector<std::pair<std::string, uint64_t>> & cands, const std::string & word) {   // (pure) the winner's new key, "" none
+    if (!word.empty()) { for (auto & c : cands) if (c.first == word) return word; return std::string(); }   // SUC-I1
+    const std::pair<std::string, uint64_t> * best = nullptr;
+    for (auto & c : cands) if (c.first.size() == 32 && (!best || c.second < best->second || (c.second == best->second && c.first < best->first))) best = &c;   // SUC-I2
+    return best ? best->first : std::string();
+}
+static std::vector<std::pair<std::string, uint64_t>> r986_cands(const std::vector<std::string> & succ, const std::string & old_owner, const std::vector<std::string> & recs) {   // (pure) the held SUCCEEDs of that old owner that check against one of recs: (new key, time)
+    std::vector<std::pair<std::string, uint64_t>> v; if (old_owner.size() != 32) return v;
+    for (auto & x : succ) { if (x.size() != mtcard::SUCCEED_B || x.compare(5, 32, old_owner) != 0) continue;
+        for (auto & r : recs) { std::string n; uint64_t t2 = 0; if (r.size() == mtcard::OWNREC_B && mtcard::succeed_check(x, r, n, t2).empty()) { v.push_back({ x.substr(37, 32), t2 }); break; } } }
+    return v;
+}
+static std::string r986_word_of(const std::string & old_owner) { const auto it = r986_words.find(old_owner); return it == r986_words.end() ? std::string() : it->second.nw; }
+// v9.8zg (round 986b; directory-spec 3b.2 "as built with the ledger's round L12", SUC-I5, SUC-I6): this home's own answer from the
+// ledger on its own SUCCEED of an old key: 1 a BACK (registered first, or the same again), 2 a refusal 5 (another was registered
+// first). Never carried (it is sealed to the home); the word, when held, wins over it
+struct R986bOwn { std::string nw; uint8_t st = 0; };
+static std::map<std::string, R986bOwn> r986b_own; static uint64_t r986b_n_back = 0, r986b_n_lost5 = 0;
+// (pure) the ledger's code for the held SUCCEED to nw (economy-protocol-spec 22.3's succeed_follow12): 0 nothing, 1 taken, 2 lost
+static uint8_t r986b_code_of(const std::string & word, const std::string & own_nw, uint8_t own_st, const std::string & nw) {
+    if (word.size() == 32) return word == nw ? 1 : 2;
+    if (own_nw.size() == 32 && own_st == 1) return own_nw == nw ? 1 : 2;
+    if (own_nw.size() == 32 && own_st == 2 && own_nw == nw) return 2;
+    return 0;
+}
+static uint8_t r986b_code(const std::string & old_owner, const std::string & nw) {
+    const auto it = r986b_own.find(old_owner); return it == r986b_own.end() ? r986b_code_of(r986_word_of(old_owner), std::string(), 0, nw) : r986b_code_of(r986_word_of(old_owner), it->second.nw, it->second.st, nw);
+}
+static std::string r986b_own_text(const std::string & nw, uint8_t st) { return dir_hexs(nw) + "\n" + std::to_string((unsigned) st) + "\n"; }   // (pure) succown's two lines
+static bool r986b_own_read(const std::string & text, std::string & nw, uint8_t & st) {   // (pure) exactly the form r986b_own_text makes
+    nw.clear(); st = 0; if (text.size() != 67) return false; std::string k(32, '\0'); if (!mtid::unhex(text.substr(0, 64), (uint8_t *) &k[0], 32)) return false;
+    const uint8_t c = (uint8_t) (text[65] - '0'); if ((c != 1 && c != 2) || r986b_own_text(k, c) != text) return false; nw = k; st = c; return true;
+}
+static bool dir_succeeded(const std::string & old_owner, const std::string & new_owner) {   // the held SUCCEED that wins for that old owner names this new owner (v9.5j-v9.8ze: the earliest, always)
+    if (new_owner.size() != 32) return false; const std::vector<std::string> recs = { dir_my_ownrec };
+#ifdef MT_PAY
+    std::vector<std::string> held; std::vector<uint8_t> codes;   // v9.8zg (round 986b; decision 292): the ledger header's own rule, with the ledger's codes
+    for (auto & x : dir_succeeds) { if (x.size() != mtcard::SUCCEED_B || x.compare(5, 32, old_owner) != 0) continue;
+        for (auto & r : recs) { std::string n; uint64_t t2 = 0; if (r.size() == mtcard::OWNREC_B && mtcard::succeed_check(x, r, n, t2).empty()) { held.push_back(x); codes.push_back(r986b_code(old_owner, n)); break; } } }
+    const int i = dnecon::succeed_follow12(held, codes); return i >= 0 && held[(size_t) i].compare(37, 32, new_owner) == 0;
+#else
+    return r986_pick(r986_cands(dir_succeeds, old_owner, recs), r986_word_of(old_owner)) == new_owner;
+#endif
+}
+// (yielding) the current owner came by a SUCCEED of an old key whose word names the one asked, and a held SUCCEED of that key names it
+static bool r986_yield(const std::string & cur, const std::string & asked) {
+    if (cur.size() != 32 || asked.size() != 32 || cur == asked || r986_words.empty()) return false;
+    std::vector<std::string> recs = dir_succ_recs; if (!dir_my_ownrec.empty()) recs.push_back(dir_my_ownrec);
+    for (auto & kv : r986_words) { if (kv.second.nw != asked) continue; bool c1 = false, c2 = false;
+        for (auto & x : r986_cands(dir_succeeds, kv.first, recs)) { if (x.first == cur) c1 = true; if (x.first == asked) c2 = true; }
+        if (c1 && c2) return true; }
+    return false;
 }
 static std::string dir_own_sig_check(const std::string & body, const std::string & dev32, const std::string & asked) {   // v9.8j: an OWNSIG's checks for that device key (3b.2) and its owner the one asked (3b.8, OWS-I8): "" or why not (pure)
     if (dev32.size() != 32 || body.size() != mtcard::OWNF_B + mtcard::OWNREC_B) return "not an OWNSIG for this device";
@@ -8227,7 +8328,7 @@ static std::string dir_own_take_sig(const std::string & body, const std::string 
     if (!dir_key_ok) return "not an OWNSIG for this device";
     { const std::string e = dir_own_sig_check(body, std::string((const char *) dir_key.pk, 32), asked); if (!e.empty()) return e; }
     const std::string f13 = body.substr(0, mtcard::OWNF_B), rec = body.substr(mtcard::OWNF_B), cur = dir_my_owner();
-    if (!cur.empty() && cur != asked && !dir_succeeded(cur, asked)) return "this device is paired to another owner (a SUCCEED of it would let the new owner in)";
+    if (!cur.empty() && cur != asked && !dir_succeeded(cur, asked)) { if (!r986_yield(cur, asked)) return "this device is paired to another owner (a SUCCEED of it would let the new owner in)"; r986_n_yield++; }   // v9.8zf (round 986; 3b.2): or the ledger's word names the one asked
     const std::string file = dir_dev_key_file + ".owner";
     if (dir_dev_key_file.empty() || !dir_write(file, dir_hexs(f13) + "\n" + dir_hexs(rec) + "\n", true)) return "its .owner file cannot be written";
     dir_my_f13 = f13; dir_my_ownrec = rec; dir_n_paired++;
@@ -8687,12 +8788,13 @@ static bool r980_a10 = false;   // --pay-answers10
 static std::string r980_paya10(const std::string & m, const std::string & nonce, dnecon::PayA & a, const dnecon::HistAnchor * anp);   // paya_check10 with the signers file's set; what it said is held for r977p_answer and r980_answer
 static void r980_answer();   // after an answer was TAKEN, after r977p_answer: the head of a denied list in pages
 static std::string r980_work_words(); static void r980_tick(double t, uint32_t today); static void r980_start(); static void r980_mend_tick();
+static void r986b_tick(double t); static void r986b_hold(const std::vector<std::string> & pages); static void r986b_start();   // v9.8zg (round 986b; 3b.13c): the carrier of the pages
 static bool r980_control(const std::vector<std::string> & w, std::string & out);   // `dir pay denied`, `dir pay kinds`, `dir pay seeded ...`
 // v9.8zc (round 982; directory-spec 3b.13d (B)): `dir pay denied own`, this computer's own denied tickets as rows; no option of its own
 static void r982_list_set(const dnecon::DeniedList & l, uint32_t epoch);   // the checked list whose ids are about to be dropped from the stock: its reasons and its epoch
 static void r982_own_note(const dnecon::PTicket & t);   // a ticket of the stock that the list names, as it leaves
 static void r982_tick(double t); static bool r982_control(const std::vector<std::string> & w, std::string & out);
-static void r980k_dgram_in(Session & s, const std::string & b); static void r980k_tick(double t); static bool r980_selftest(std::string & why);
+static void r980k_dgram_in(Session & s, const std::string & b); static void r980k_tick(double t); static void r986_tick(double t); static void r986_tie_failed(const PayOp & op); static void r986_tie_back(const PayOp & op, bool taken, int code);   /* v9.8zf (round 986; 3b.13e (C)) */ static bool r980_selftest(std::string & why);
 // the penalties' view: PAYA's part 13 as it checked against the proven leaf (D\pay\pens); read: the records are the leaf's
 static std::vector<dnecon::Pen> pay_pens; static bool pay_pens_read = false; static uint32_t pay_floor_kept = 0;
 static void pay_pens_take(const PaySt & old, const PaySt & st, const dnecon::PayA & a) {
@@ -8833,7 +8935,7 @@ static void pay_fwda_in(Session & s, const std::string & body, double t) {
 static void pay_x_fail(double t) {   // no partner forwarded, or the intake gave nothing of use: the question and the statement come again by their own clocks
     const int what = pay_x.what; r977p_x_failed(pay_x.direct, !pay_x.tried.empty(), pay_x.sealed.size(), t);   /* v9.8z (round 977; 3b.13b): nothing without --pay-fwd-large */ pay_x = PayX(); pay_path = "none";
     if (what == 0) { pay_q_on = false; pay_q_nonce.clear(); crypto_wipe(pay_q_reply_sk.empty() ? nullptr : &pay_q_reply_sk[0], pay_q_reply_sk.size()); pay_q_reply_sk.clear(); pay_t_next = t + pay_t_retry; pay_t_retry = std::min(PAY_RETRY_MAX_S, pay_t_retry * 2); pay_sig_ix++; }
-    else if (!pay_ops.empty()) { PayOp op = pay_ops.front(); pay_ops.pop_front(); op.next = t + op.gap; op.gap = std::min(PAY_SEND_GAP_MAX_S, op.gap * 2); if (op.kind == 3) pay_ops.push_back(op); else if (op.kind == 9) r977p_ev_failed(op, t);   /* v9.8z (round 977; 3b.13b): a record of evidence, only with --pay-evidence */ else if (op.kind >= 7) wk_op_failed(op, t); }   /* v9.8x (round 971): a TREQ and a BUNDLE come again by their own clocks */   // (only a transfer is carried again by itself: the others come again from the next answer)
+    else if (!pay_ops.empty()) { PayOp op = pay_ops.front(); pay_ops.pop_front(); op.next = t + op.gap; op.gap = std::min(PAY_SEND_GAP_MAX_S, op.gap * 2); if (op.kind == 3) pay_ops.push_back(op); else if (op.kind == 9) r977p_ev_failed(op, t); else if (op.kind == 10) r986_tie_failed(op);   /* v9.8zf (round 986): a KEYTIE again a minute later */   /* v9.8z (round 977; 3b.13b): a record of evidence, only with --pay-evidence */ else if (op.kind >= 7) wk_op_failed(op, t); }   /* v9.8x (round 971): a TREQ and a BUNDLE come again by their own clocks */   // (only a transfer is carried again by itself: the others come again from the next answer)
 }
 
 // ---- the question (15.5): at the start, every 6 hours, on demand; one in flight; a new nonce and a new reply key each
@@ -8867,8 +8969,71 @@ static void pay_revokes(double t) {
     if (t - pay_t_rev < PAY_REG_S) return; pay_t_rev = t; const std::string me((const char *) dir_owner.pk, 32);
     for (auto & x : pay_rev_due(dir_revokes, me, pay_rev_done, 4)) pay_op_put(5, x, t);
 }
+// v9.8zf (round 986; directory-spec 3b.2, SUC-I3, SUC-I4): the ledger's word from a PAYA plain, checked by the root's signatures alone
+// (its own nonce taken as the nonce: a proof of what a signed root holds, not an answer to this node); "" and the word, or why not
+static std::string r986_word_check(const std::string & m, std::string & old_out, std::string & new_out, uint32_t & epoch) {
+    old_out.clear(); new_out.clear(); epoch = 0; if (!pay_on) return "no ledger";
+    if (m.size() < 23 || m.compare(0, 5, "DNPA1") != 0) return "does not check";
+    const std::string nonce = m.substr(7, 16); dnecon::PayA a; std::string e = dnecon::paya_check5(m, nonce, pay_rules.net, dnecon::signer_keys(pay_rules), pay_rules.threshold, a);
+    if (!e.empty() && r977p_a9) { dnecon::PayA b; dnecon::PayA9 y; if (dnecon::paya_check9(m, nonce, pay_rules.net, dnecon::set_of(pay_rules), b, y).empty()) { a = b; e.clear(); } }   // a root of format 2
+    if (!e.empty()) return "does not check";
+    if (a.status != 1 || a.s.owner.size() != 32 || a.ownrec.empty()) return "not a recovery";
+    std::string ow, rk; if (!dnecon::ownrec_check(a.ownrec, ow, rk).empty() || ow.size() != 32 || ow == a.s.owner) return "not a recovery";
+    old_out = ow; new_out = a.s.owner; epoch = a.root.epoch; return "";
+}
+static void r986_word_put(const std::string & o, const std::string & n, uint32_t epoch, const std::string & plain) {   // one a replaced key, the newer epoch's; 64 at most
+    auto it = r986_words.find(o); if (it != r986_words.end() && it->second.epoch > epoch) return;
+    if (it == r986_words.end() && r986_words.size() >= 64) { auto old = r986_words.begin(); for (auto j = r986_words.begin(); j != r986_words.end(); ++j) if (j->second.epoch < old->second.epoch) old = j;
+        if (old->second.epoch > epoch) return; r986_words.erase(old); }
+    R986Word & w = r986_words[o]; const bool fresh = w.nw != n; w.nw = n; w.epoch = epoch; w.plain = plain; r986_n_word++;
+    if (!dir_d.empty()) { dir_mkdir(dir_d + "/owner"); dir_write(dir_d + "/owner/succledger-" + dir_hexs(o) + ".paya", dir_hexs(plain) + "\n", false); }
+    if (fresh) { tlog("DIR: the ledger's word on a replaced owner key: its SUCCEED to %s... was registered first, and this computer follows it (directory-spec 3b.2)\n", hex_of((const uint8_t *) n.data(), 4).c_str()); fflush(stdout); }
+}
+static void r986_from_answer(const std::string & m, const dnecon::PayA & a, const std::string & owner) {   // a home's own answer that proves its owner key, born under another
+    if (!dir_owner_ok || a.status != 1 || owner.size() != 32 || a.s.owner != owner || a.ownrec.empty()) return; std::string ow, rk;
+    if (!dnecon::ownrec_check(a.ownrec, ow, rk).empty() || ow.size() != 32 || ow == owner) return;
+    const auto it = r986_words.find(ow); if (it != r986_words.end() && it->second.nw == owner && it->second.epoch >= a.root.epoch) return;
+    r986_word_put(ow, owner, a.root.epoch, m);
+}
+static void r986s_load() {   // at the start, after the signers: every kept proof checked again (SUC-I3); one that does not check is not used (its file stays)
+    if (dir_d.empty() || !pay_on) return; size_t n = 0;
+    for (auto & name : dir_list(dir_d + "/owner", ".paya")) { if (name.compare(0, 11, "succledger-") != 0) continue; if (r986_words.size() >= 64) break;
+        const std::vector<std::string> v = dir_hex_lines(dc_read(dir_d + "/owner/" + name, 1u << 20)); std::string o, nw; uint32_t e = 0;
+        if (v.size() != 1 || !r986_word_check(v[0], o, nw, e).empty()) { r986_n_word_bad++; continue; }
+        auto it = r986_words.find(o); if (it == r986_words.end() || it->second.epoch < e) { R986Word w; w.nw = nw; w.epoch = e; w.plain = v[0]; r986_words[o] = w; n++; } }
+    if (n || r986_n_word_bad) { tlog("DIR: %zu word(s) of the ledger on replaced owner keys held; %llu kept proof(s) that do not check not used (directory-spec 3b.2)\n", n, (unsigned long long) r986_n_word_bad); fflush(stdout); }
+}
+static std::string r986_word_cmd(const std::vector<std::string> & w) {   // `dir owner succeed-ledger FILE` (FILE: the plain in hex)
+    if (!pay_on) return "err succeed-ledger: no ledger\n";
+    const std::vector<std::string> v = dir_hex_lines(dc_read(w[3], 1u << 20)); if (v.size() != 1) return "err succeed-ledger: does not check\n";
+    std::string o, n; uint32_t e = 0; const std::string why = r986_word_check(v[0], o, n, e);
+    if (why == "not a recovery") return "err succeed-ledger: not a recovery\n"; if (!why.empty()) return "err succeed-ledger: does not check\n";
+    r986_word_put(o, n, e, v[0]); return "ok " + hex_of((const uint8_t *) o.data(), 4) + " " + hex_of((const uint8_t *) n.data(), 4) + " " + std::to_string((unsigned long long) e) + "\n";
+}
+static bool r986_lost(const std::string & succeed_stmt) {   // a SUCCEED whose old key has a word naming another new key
+    if (succeed_stmt.size() < 69) return false; const std::string nw = r986_word_of(succeed_stmt.substr(5, 32)); return nw.size() == 32 && nw != succeed_stmt.substr(37, 32);
+}
+static bool r986_home_lost(const std::string & me) { for (auto & x : dir_succeeds) if (x.size() == mtcard::SUCCEED_B && x.compare(37, 32, me) == 0 && (r986_lost(x) || r986b_code(x.substr(5, 32), me) == 2)) return true; return false; }   /* v9.8zg (round 986b; SUC-I5): or this home's own refusal 5 */
+static void r986_lost_say() { static bool said = false; if (said) return; said = true; tlog("PAY: this owner key lost: the ledger registered another SUCCEED of its replaced key; no registration is sent for it (directory-spec 3b.2)\n"); fflush(stdout); }
+// v9.8zg (round 986b; 3b.2, SUC-I5): this home's own BACK or refusal 5 of its SUCCEED, kept as D\owner\succown-OLDHEX
+static void r986b_own_put(const std::string & stmt, bool taken) {
+    if (stmt.size() != mtcard::SUCCEED_B) return; const std::string o = stmt.substr(5, 32), nw = stmt.substr(37, 32); const uint8_t st = taken ? 1 : 2;
+    const auto it = r986b_own.find(o); const bool fresh = it == r986b_own.end() || it->second.nw != nw || it->second.st != st;
+    if (it == r986b_own.end() && r986b_own.size() >= 64) return; R986bOwn & w = r986b_own[o]; w.nw = nw; w.st = st; if (taken) r986b_n_back++; else r986b_n_lost5++;
+    if (fresh && !dir_d.empty()) { dir_mkdir(dir_d + "/owner"); dir_write(dir_d + "/owner/succown-" + dir_hexs(o), r986b_own_text(nw, st), false); }
+    if (!taken) { r986_lost_say(); return; }
+    static bool said = false; if (!said) { said = true; tlog("PAY: the ledger registered this owner key's SUCCEED first (directory-spec 3b.2)\n"); fflush(stdout); }
+}
+static void r986b_own_load() {   // at the start, after the words: a file of another form is not used (it stays)
+    if (dir_d.empty()) return; size_t n = 0, nb = 0;
+    for (auto & name : dir_list(dir_d + "/owner", "")) { if (name.size() != 8 + 64 || name.compare(0, 8, "succown-") != 0 || r986b_own.size() >= 64) continue;
+        std::string o(32, '\0'), nw; uint8_t st = 0; if (!mtid::unhex(name.substr(8), (uint8_t *) &o[0], 32) || !r986b_own_read(dc_read(dir_d + "/owner/" + name, 4096), nw, st)) { nb++; continue; }
+        R986bOwn w; w.nw = nw; w.st = st; r986b_own[o] = w; n++; }
+    if (n || nb) { tlog("DIR: %zu answer(s) of the ledger on this home's own SUCCEEDs held; %zu file(s) of another form not used (directory-spec 3b.2)\n", n, nb); fflush(stdout); }
+}
 static void pay_register(double t) {   // the home alone, after an answer that says "no payee" for its owner key: once an hour
     if (!dir_owner_ok || t - pay_t_reg < PAY_REG_S) return; pay_t_reg = t; const std::string me((const char *) dir_owner.pk, 32);
+    if (r986_home_lost(me)) { r986_lost_say(); return; }   // v9.8zf (round 986; 3b.2, SUC-I4): a word names another key for the key this one replaced: no SUCCEED, no PAYREG
     if (!pay_succ_refused) for (auto & x : dir_succeeds) if (x.size() == dnecon::SUCCEED_B && x.compare(37, 32, me) == 0) { pay_op_put(2, x, t); return; }   // this key replaced another: that SUCCEED and no PAYREG (a PAYREG would begin a second payee)
     if (dir_ownrec_mine.size() != dnecon::OWNREC_B) return;
     if (pay_payee.size() != 32) { pay_payee = pay_rand(32); if (pay_payee.size() != 32) return; if (!dir_d.empty()) { dir_mkdir(dir_d + "/pay"); dir_write(dir_d + "/pay/payee", dir_hexs(pay_payee) + "\n", true); } }
@@ -8893,6 +9058,7 @@ static bool pay_answer_in(const std::string & bytes, double t) {
     else if (a.status == dnecon::PAYA_REMOVED) { st.removed = true; st.revoke = a.revoke; }   // v9.8w (round 969)
     pay_st = st; if (a.has_floor) pay_floor_first = a.floor_first; else if (!st.have) pay_floor_first = 0;
     pay_pens_take(old, st, a); wk_answer(a, st); r977p_answer(a, st); r980_answer();   /* v9.8zb (round 980; 3b.13c): the head of a denied list in pages; nothing without --pay-answers10 */   /* v9.8z (round 977; 3b.13b): the parameters and the denied list of an answer that was taken; nothing without --pay-answers9 */   // v9.8x (round 971; 3b.13): part 13; the ticket keys the META names, the payee for the bundles   // v9.8w (16.5): the ledger's word until a page reaches it
+    r986_from_answer(m, a, owner);   // v9.8zf (round 986; 3b.2): a home's own answer that proves its key born under another: the ledger's word
     if (st.have && dir_owner_ok && pay_payee != st.s.payee) { pay_payee = st.s.payee; if (!dir_d.empty()) { dir_mkdir(dir_d + "/pay"); dir_write(dir_d + "/pay/payee", dir_hexs(pay_payee) + "\n", true); } }   // (the ledger's payee for this owner key stands: a second home with a copied key file adopts it)
     const bool changed = !old.any || old.owner != owner || old.have != st.have || (st.have && (dnecon::state_leaf(old.s) != dnecon::state_leaf(st.s) || dnecon::credits_leaf(old.c, old.f_credits) != dnecon::credits_leaf(st.c, st.f_credits) || old.ownrec_now != st.ownrec_now)) || old.removed != st.removed;   /* v9.8w: the leaf in its own format (a row or a reservation that moved is a change); part 11; a removal */
     if (a.has_hist) {
@@ -8918,7 +9084,7 @@ static bool pay_answer_in(const std::string & bytes, double t) {
 }
 static bool pay_back_in(PayOp & op, const std::string & bytes, double t) {
     if (op.kind == 9) { const PayOp mine = op; if (!r977p_ev_answer(mine, bytes, t)) return false; pay_ops.pop_front(); return true; }   // v9.8z (round 977; 3b.13b): a record of evidence's BACK or refusal
-    if (op.kind >= 7) { const PayOp mine = op; if (!wk_op_answer(mine, bytes, t)) return false; pay_ops.pop_front(); return true; }   // v9.8x (round 971; 3b.13): a TREQ's tickets or refusal, a BUNDLE's BACK
+    if (op.kind >= 7 && op.kind != 10) { const PayOp mine = op; if (!wk_op_answer(mine, bytes, t)) return false; pay_ops.pop_front(); return true; }   // v9.8x (round 971; 3b.13): a TREQ's tickets or refusal, a BUNDLE's BACK
     std::string m; dnecon::Back k; const std::string signer = pay_signer_of(op.intake);
     if (signer.empty() || op.eph_sk.size() != 32 || !dnecon::seal_open(op.eph_sk, bytes, m).empty() || !(r977p_a9 ? dnecon::back_check9(m, pay_rules.net, signer, op.sealed, k) /* v9.8z (round 977; 3b.13b) */ : op.kind >= 5 ? dnecon::back_check5(m, pay_rules.net, signer, op.sealed, k) : dnecon::back_check(m, pay_rules.net, signer, op.sealed, k)).empty()) return false;   /* v9.8v: a REVOKE's refusal is of kind 6, which back_check5 reads */
     const PayOp done = op; pay_ops.pop_front();
@@ -8928,7 +9094,9 @@ static bool pay_back_in(PayOp & op, const std::string & bytes, double t) {
         pay_t_next = std::min(pay_t_next, t + 5); }   // (a question soon: the next root is what shows it)
     else if (done.kind == 5) { if (k.taken && done.stmt.size() == dnecon::REVOKE_B) { pay_rev_done.insert(done.stmt.substr(5, 64)); pay_n_rev++; if (!dir_d.empty()) { dir_mkdir(dir_d + "/pay"); dir_write(dir_d + "/pay/revoked", pay_rev_text(pay_rev_done), false); } } }   // v9.8v (ODV-I13): registered, or held already: never sent again; a refusal: again in an hour
     else if (done.kind == 6) { if (k.taken) pay_n_ownrec++; }   // v9.8w (round 969): the next answer's part 11 shows it; a refusal: again in an hour, if still due
-    else if (done.kind == 2 && !k.taken && k.code == 4) { pay_succ_refused = true; pay_t_reg = -1e18; }   // the ledger's state refuses the SUCCEED: the key it replaced was never a payee's: a PAYREG is right
+    else if (done.kind == 10) r986_tie_back(done, k.taken, k.code);   // v9.8zf (round 986; 3b.13e (C)): a KEYTIE registered or refused: not again this epoch
+    else if (done.kind == 2 && (k.taken || k.code == dnecon::SUCCEED_LOST)) r986b_own_put(done.stmt, k.taken);   /* v9.8zg (round 986b; 3b.2, SUC-I5): registered first, or another of its old key was (refusal 5): no SUCCEED again, no PAYREG */
+    else if (done.kind == 2 && !k.taken && k.code == 4) { if (r986_lost(done.stmt)) { r986_n_lost++; r986_lost_say(); } else { pay_succ_refused = true; pay_t_reg = -1e18; } }   /* v9.8zf (round 986; SUC-I4): a refusal while a word names another key is a loss, not "never a payee's" */   // the ledger's state refuses the SUCCEED: the key it replaced was never a payee's: a PAYREG is right
     tlog("PAY: a statement was %s by the ledger%s (economy-protocol-spec 15.3)\n", k.taken ? "registered" : "refused", k.taken ? "" : (", refusal " + std::to_string(k.code)).c_str()); fflush(stdout);
     return true;
 }
@@ -8945,7 +9113,7 @@ static void pay_tick(double t) {
         if (pay_x.on && pay_x.direct && j.id == pay_x.job) pay_x_done(t, j.ok, j.resp); else pay_fw_done(j); }
     if (t - pay_t_tick < 0.25) return; pay_t_tick = t;
     if (pay_t_next < 0) pay_t_next = t + (pay_start_s() >= 0 ? pay_start_s() : 10.0 + (double) (rand_index() % 20));
-    pay_owner_watch(); pay_floor_keep(); wk_tick(t); r980k_tick(t);   /* v9.8zb (round 980; 3b.13c): nothing without --pay-kinds */   // v9.8x (round 971; 3b.13)
+    pay_owner_watch(); pay_floor_keep(); r986_tick(t); /* v9.8zf (round 986; 3b.13e (C)): before the bundles' look; nothing without --pay-kinds and --pay-work */ wk_tick(t); r980k_tick(t);   /* v9.8zb (round 980; 3b.13c): nothing without --pay-kinds */   // v9.8x (round 971; 3b.13)
     if (pay_x.on) { PayX & x = pay_x; if (x.direct) { if (t - x.t0 > PAY_ALL_S + 6) pay_x_fail(t); } else if (!pay_sess_alive(x.sess) || (x.parts.empty() && t - x.t0 > PAY_FIRST_S) || t - x.t0 > PAY_ALL_S) pay_x_next(t); return; }
     const uint64_t un = pay_now();
     for (auto & x : pay_sends) if (x.state == 0 && un > dnecon::get(x.bytes, 81, 8) + pay_life_s()) {   // its life ran out with no BACK through this node: dead (the next roots still say if a carried copy landed)
@@ -9203,6 +9371,11 @@ static std::string dir_own_control(const std::vector<std::string> & w) {
         std::string k(32, '\0'); if (!mtid::unhex(w[3], (uint8_t *) &k[0], 32)) return "bad: a key is 64 lower-case hex characters\n";
         DirOwnQ & q = dir_ownq[k]; q.state = 0; q.tries = 0; q.t = -1e18; q.delay = -1; return "ok\n";
     }
+#ifdef MT_PAY
+    if (w.size() == 4 && w[1] == "owner" && w[2] == "succeed-ledger") return r986_word_cmd(w);   // v9.8zf (round 986; directory-spec 3b.2): the ledger's word on a replaced owner key
+#else
+    if (w.size() == 4 && w[1] == "owner" && w[2] == "succeed-ledger") return "err succeed-ledger: no ledger\n";
+#endif
     if (w.size() == 4 && w[1] == "owner" && w[2] == "succeed") {   // a device: a SUCCEED of its owner (checked against its OWNREC), kept
         const std::vector<std::string> v = dir_hex_lines(dc_read(w[3], 4096)); std::string n; uint64_t t2 = 0;
         if (v.empty() || dir_my_ownrec.empty() || !mtcard::succeed_check(v[0], dir_my_ownrec, n, t2).empty()) return "bad: not a SUCCEED of this device's owner (checked against its OWNREC)\n";
@@ -9515,10 +9688,23 @@ static bool r977d_selftest(std::string & why) {   // pure: no socket, no file, n
     if (!view::rb4_selftest(w)) { static std::string keep; keep = "RB (5c.19 B4): " + w; why = keep; return false; }
     return true;
 }
+// ======== v9.8zh (round 986c; directory-spec 5c.23 as built): --dir-two-halves, ViewConf's two_halves for every core (off by default)
+static bool r986c_two = false;
+static bool r986c_arg(const std::string & a) { if (a != "--dir-two-halves") return false; r986c_two = true; return true; }
+static bool r986c_selftest(std::string & why) {   // pure: no socket, no file, no wait
+    auto bad = [&](const char * w) { why = w; return false; };
+    { view::ViewConf d; if (d.two_halves) return bad("5c.23: two_halves on by default in mt-view.h"); }
+    if (r986c_two) return bad("--dir-two-halves on with no option given");
+    if (r986c_arg("--dir-two-half") || r986c_arg("--two-halves") || r986c_two) return bad("--dir-two-halves taken under another name");
+    { dir::NodeConf c; if (c.vw.two_halves) return bad("5c.23: a core's NodeConf has two_halves on by default"); }
+    std::string w; if (!view::hn_selftest(w)) { static std::string keep; keep = "HN (5c.23): " + w; why = keep; return false; }
+    return true;
+}
 static void dir_node_make(DirBlk & b, const std::string & key) {   if (r983k_cnt) r983k_dir_fold(b);   /* v9.8zd (round 983; 3b.13e (B)): the old core's sums by neighbour, before it goes */   // v9.5g: a block's core under a key (made again when the block becomes held, or at a new day)
     const std::string & blk20 = b.blk20;
     dir::NodeConf c; c.key = key; c.block = b.label; c.member = false;
     if (r977d_any()) { r977d_conf(c.vw, r977d_rb); static bool said = false; if (!said) { said = true; printf("DIR: a head's sources recovered by directory-spec 5c.19's parts%s%s%s%s (--dir-recover; off by default)\n", r977d_rb[0] ? " 1" : "", r977d_rb[1] ? " 2" : "", r977d_rb[2] ? " 3" : "", r977d_rb[3] ? " 4" : ""); } }   // round 977, lane D
+    if (r986c_two) { c.vw.two_halves = true; static bool said = false; if (!said) { said = true; printf("DIR: the head's view in two halves, the near lists, WATCH and MPONG's busy byte (directory-spec 5c.23; --dir-two-halves; off by default)\n"); } }   // v9.8zh (round 986c)
     c.sp.revoke_swarm = dir_rev_swarm;   // v9.8z (round 977; directory-spec 5b.5): kind 6 only with --dir-revoke-swarm (false: mt-spread.h's old statements alone)
     c.sw.short_one_s = dir_short_one_s();   // v9.8u (5a.27): one ticket holder short: DEAD at 2.5 s (v9.8t and older: 0, off)
     { static const char * ac = getenv("MTL_TEST") ? getenv("MTD_TEST_ANSWER_CAP_S") : nullptr; if (ac) c.sw.answer_cap_s = std::max(0.0, std::min(3.0, atof(ac))); }   // round 438: a test switch (named, 5a.17's real-process measure)
@@ -10380,6 +10566,7 @@ static std::string wk_control(const std::vector<std::string> & w) {   // `dir pa
 // at the start: nothing here stops the node (WK-I2)
 static void wk_load() {
     r980_start();   // v9.8zb (round 980; 3b.13c): its options' needs said (--pay-answers10 turns --pay-answers9 on); nothing without them
+    r986b_start();   // v9.8zg (round 986b; 3b.13c): --pay-pages-carry's needs said
     r977p_start();   // v9.8z (round 977; 3b.13b): its options' needs said; nothing without them
     if (wk_dir.empty() && wk_tk_arg.empty()) return;
     if (wk_dir.empty()) { tlog("PAY: --pay-tickets without --pay-work DIR: earning is off, the node goes on (directory-spec 3b.13)\n"); fflush(stdout); return; }
@@ -10810,6 +10997,7 @@ static void r980_pages_look() {   // WK-I18: nothing is written until every page
     std::vector<std::string> ids; const std::string e = r980_pages_all(pages, h, ids);
     if (!e.empty()) { r980_pg_state = 3; if (!r980_bad_said) { r980_bad_said = true; tlog("PAY: the %u pages of the denied list are there and do not check together (%s): denied.txt is left as it is (directory-spec 3b.13c, WK-I18)\n", (unsigned) h.pages, e.c_str()); fflush(stdout); } return; }
     const std::string before = wk_denied_last; if (!wk_denied_write(ids)) { r980_pg_state = 1; return; }   // the file could not be written: again at the next look
+    r986b_hold(pages);   // v9.8zg (round 986b; WK-I38): the pages that checked together, served with --pay-pages-carry alone
     r980_pg_state = 2; r980_pg_n = ids.size(); r977p_denied_n = (int) ids.size(); if (wk_denied_last != before) pay_ev("denied", ",\"n\":" + std::to_string(ids.size()));
     { dnecon::DeniedList l982; if (!dnecon::denied_all_check10(pages, h, l982).empty()) l982.clear(); r982_list_set(l982, h.epoch); }   /* v9.8zc (round 982; 3b.13d (B)): the same pages' reasons, for the rows */
     r980_own_drop(ids); tlog("PAY: the denied list of %zu tickets was read from its %u pages into denied.txt (directory-spec 3b.13c)\n", ids.size(), (unsigned) h.pages); fflush(stdout);
@@ -10832,6 +11020,7 @@ static void r980_old_move(uint32_t today) {   // WK-I9's rule for denied-pages\E
 }
 static void r980_tick(double t, uint32_t today) {   // from wk_tick (once a second, earning on)
     if (!r980_a10) return;
+    r986b_tick(t);   // v9.8zg (round 986b; 3b.13c): one page asked at a time; nothing without --pay-pages-carry
     if (t - r980_old_t >= WK_LOOK_OLD_S) { r980_old_t = t; r980_old_move(today); }
     if (!r980_head_on || r980_pg_state == 2 || r980_pg_state == 4 || t - r980_pg_t < R980_PAGES_LOOK_S) return; r980_pg_t = t; r980_pages_look();
 }
@@ -10957,9 +11146,324 @@ static void r980k_tick(double t) {   // from pay_tick: the downloader's side wor
     for (auto & r : r980k_rc) for (auto c = r.second.ch.begin(); c != r.second.ch.end();) { if ((uint64_t) c->second.epoch + 1 < today) c = r.second.ch.erase(c); else ++c; }   // (the sum counted stays: WK-I20)
     for (auto r = r980k_rest.begin(); r != r980k_rest.end();) { if (t >= r->second) r = r980k_rest.erase(r); else ++r; }
 }
+// ======== v9.8zf (round 986; directory-spec 3b.13e (C); plan 12 Q46 and Q47, decision 297; BUILT, NOT RUN but the self check) ========
+// Behind --pay-kinds WITH --pay-work (OFF by default; WK-I33): (1) KEYTIE, a statement for the ledger alone naming a key this device
+// holds beside its device key (no card changes): kind 1 its relay key (the node's link key, X25519; its proof a MAC under X25519 with
+// the counts' intake key), kind 2 its key of the day (its proof that key's signature); (2) the ASKER's counts of relay work (kind 2)
+// and directory work (kind 4): a WCOUNT signed by the asker (the device key, or the day key a head's core asks under), worker the
+// relay's key or the answering neighbour's key, the amount the asked bytes received (pushed bytes count nothing: WK-I34), kept as
+// counts\EPOCH\CHANNEL.wc sealed to the intake and carried by the bundles as any kept count. Nothing is sent to the worker.
+static const size_t R986_TIE_B = 210, R986_CH_MAX = 1024;
+static const uint8_t R986_TIE_RELAY = 1, R986_TIE_DAY = 2;
+static std::string r986_tie_body(uint8_t kind, const std::string & dev32, const std::string & tied32, uint32_t epoch, uint64_t made) {   // (pure) bytes 0 to 81
+    std::string b = "DNKT1"; b.push_back((char) kind); b += dev32; b += tied32; dnecon::put(b, epoch, 4); dnecon::put(b, made, 8); return b;
+}
+// kind 1's MAC: BLAKE2b-256 keyed with K over bytes 0 to 113, K = BLAKE2b-256(X25519(a's secret, b's key) | DOM("DNILE-KEYTIE-RELAY1")):
+// the node computes it with the relay key's secret and the intake's key, the ledger with the intake's secret and the relay key
+static std::string r986_tie_mac(const uint8_t a_sk[32], const std::string & b_pk, const dnecon::Net & net, const std::string & first114) {
+    if (b_pk.size() != 32 || first114.size() != 114) return std::string(); uint8_t s[32]; crypto_x25519(s, a_sk, (const uint8_t *) b_pk.data());
+    std::string kin((const char *) s, 32); crypto_wipe(s, 32); kin += dnecon::dom(net, "DNILE-KEYTIE-RELAY1"); std::string k = dnecon::blake(kin); crypto_wipe(&kin[0], kin.size());
+    uint8_t m[32]; crypto_blake2b_keyed(m, 32, (const uint8_t *) k.data(), 32, (const uint8_t *) first114.data(), first114.size()); crypto_wipe(&k[0], k.size()); return std::string((const char *) m, 32);
+}
+static std::string r986_tie_relay(const dnecon::Key & dev, const uint8_t relay_sk[32], const std::string & relay_pk, const std::string & intake, const dnecon::Net & net, uint32_t epoch, uint64_t made) {
+    if (relay_pk.size() != 32 || intake.size() != 32) return std::string();
+    std::string b = r986_tie_body(R986_TIE_RELAY, dev.pub(), relay_pk, epoch, made) + intake; const std::string mac = r986_tie_mac(relay_sk, intake, net, b); if (mac.size() != 32) return std::string(); b += mac;
+    return b + dnecon::sign_raw(dev, dnecon::dom(net, "DNILE-KEYTIE1") + b);
+}
+static std::string r986_tie_day(const dnecon::Key & dev, const dnecon::Key & day, const dnecon::Net & net, uint32_t epoch, uint64_t made) {
+    std::string b = r986_tie_body(R986_TIE_DAY, dev.pub(), day.pub(), epoch, made); b += dnecon::sign_raw(day, dnecon::dom(net, "DNILE-KEYTIE-DAY1") + b);
+    return b + dnecon::sign_raw(dev, dnecon::dom(net, "DNILE-KEYTIE1") + b);
+}
+// (pure) a KEYTIE's checks, in the ledger's order but the epoch's window: "" or why not. intake_sk: the intake's secret, to check kind 1's MAC (nullptr: not checked)
+static std::string r986_tie_check(const std::string & b, const dnecon::Net & net, const uint8_t * intake_sk, uint8_t & kind, std::string & dev, std::string & tied, uint32_t & epoch) {
+    if (b.size() != R986_TIE_B || b.compare(0, 5, "DNKT1") != 0) return "not a KEYTIE"; kind = (uint8_t) b[5]; if (kind != R986_TIE_RELAY && kind != R986_TIE_DAY) return "a kind not known";
+    dev = b.substr(6, 32); tied = b.substr(38, 32); epoch = (uint32_t) dnecon::get(b, 70, 4); if (dev == tied) return "a key tied to itself";
+    if (!dnecon::verify_raw(dev, dnecon::dom(net, "DNILE-KEYTIE1") + b.substr(0, 146), b.substr(146, 64))) return "the device key's signature";
+    if (kind == R986_TIE_DAY) { if (!dnecon::verify_raw(tied, dnecon::dom(net, "DNILE-KEYTIE-DAY1") + b.substr(0, 82), b.substr(82, 64))) return "the day key's signature"; }
+    else if (intake_sk && r986_tie_mac(intake_sk, tied, net, b.substr(0, 114)) != b.substr(114, 32)) return "the relay key's proof";
+    return "";
+}
+// the asker's channels: one a (kind, receiver, worker, epoch)
+struct R986Ch { dnecon::WChannel ch; uint64_t unsigned_b = 0; double t_signed = 0; bool done = false; };
+static std::map<std::string, R986Ch> r986_ch;
+static std::map<std::string, uint64_t> r986_seen;                            // the sums already put: kind 2 by relay key; kind 4 by core (its address, its key) and neighbour
+static std::set<std::string> r986_tie_done, r986_tie_wait;                   // a tie's id (kind | key | epoch): registered or refused (not again that epoch); on its way
+static uint64_t r986_n_signed = 0, r986_n_kept = 0, r986_n_full = 0, r986_n_nokey = 0, r986_n_tie_sent = 0, r986_n_tie_taken = 0, r986_n_tie_refused = 0;
+static uint32_t r986_relayed = 0, r986_day_signed = 0;                       // the last epoch this node relayed in; the last epoch a count was signed by its day key
+static std::string r986_ch_key(uint8_t kind, const std::string & rcv, const std::string & wrk, uint32_t epoch) { std::string k(1, (char) kind); k += rcv; k += wrk; dnecon::put(k, epoch, 4); return k; }
+static uint64_t r986_growth(uint64_t seen, uint64_t now_) { return now_ >= seen ? now_ - seen : now_; }   // (pure) WK-I35: a sum that went down was made again: taken from zero
+static bool r986_due(uint8_t kind, uint64_t unsigned_b, double age) { return unsigned_b > 0 && (unsigned_b >= (16ull << 20) || age >= (kind == 2 ? 60.0 : 600.0)); }   // (pure) the clock
+static std::string r986_line_of(bool on, bool work, uint64_t rc, uint64_t rb, uint64_t dc, uint64_t db, uint64_t sg, uint64_t kp, uint64_t un, uint64_t fu, uint64_t nk, uint64_t ts, uint64_t tt, uint64_t tr) {   // (pure)
+    if (!on) return "err pay kinds: not on\n"; if (!work) return "err pay kinds: no work folder\n";
+    return "KASKED relay-channels=" + pay_u(rc) + " relay-bytes=" + pay_u(rb) + " directory-channels=" + pay_u(dc) + " directory-bytes=" + pay_u(db) + " signed=" + pay_u(sg) + " kept=" + pay_u(kp) + " unsigned=" + pay_u(un)
+         + " full=" + pay_u(fu) + " no-key=" + pay_u(nk) + " ties-sent=" + pay_u(ts) + " ties-taken=" + pay_u(tt) + " ties-refused=" + pay_u(tr) + "\nok\n";
+}
+static std::string r986_line() {
+    uint64_t rc = 0, rb = 0, dc = 0, db = 0, un = 0; for (auto & kv : r986_ch) { const R986Ch & x = kv.second; if (x.ch.c.kind == 2) { rc++; rb += x.ch.c.amount; } else { dc++; db += x.ch.c.amount; } un += x.unsigned_b; }
+    return r986_line_of(r983k_cnt, wk_on, rc, rb, dc, db, r986_n_signed, r986_n_kept, un, r986_n_full, r986_n_nokey, r986_n_tie_sent, r986_n_tie_taken, r986_n_tie_refused);
+}
+static void r986_add(uint8_t kind, const std::string & rcv, const std::string & wrk, uint32_t epoch, uint64_t d, double t) {
+    if (!d || rcv.size() != 32 || wrk.size() != 32 || rcv == wrk) return; const std::string key = r986_ch_key(kind, rcv, wrk, epoch); auto it = r986_ch.find(key);
+    if (it == r986_ch.end()) { if (r986_ch.size() >= R986_CH_MAX) { r986_n_full++; return; } const std::string id = pay_rand(16); if (id.size() != 16) return;
+        R986Ch x; dnecon::WCount & c = x.ch.c; c.kind = kind; c.epoch = epoch; c.channel = id; c.worker = wrk; c.receiver = rcv; c.ticket = std::string(16, '\0'); c.model = std::string(16, '\0'); x.t_signed = t;   // (a new channel waits its first period)
+        it = r986_ch.insert({ key, x }).first; }
+    dnecon::wchannel_serve(it->second.ch, d); it->second.unsigned_b += d;
+}
+static void r986_sign(R986Ch & x, double t, uint64_t un, bool final_) {   // the next count of the channel, kept for the bundles
+    const std::string rcv = x.ch.c.receiver; const bool dev = dir_key_ok && rcv == odv_self(), day = !dev && dir_day_ok && rcv == dir_day_key();
+    if (!dev && !day) { r986_n_nokey++; x.done = true; x.unsigned_b = 0; return; }   // a core of a day key that is no longer this node's: not signed (named)
+    dnecon::Key k = pay_key(dev ? dir_key : dir_day); const std::string b = dnecon::wchannel_sign(x.ch, k, pay_rules.net, un, final_); crypto_wipe(k.sk, 64);
+    if (b.size() != dnecon::WCOUNT_B) { x.done = true; return; }
+    x.unsigned_b = 0; x.t_signed = t; if (final_) x.done = true; r986_n_signed++; if (day) r986_day_signed = x.ch.c.epoch;
+    const std::string intake = wk_intake(); dnecon::WCount c; if (intake.size() != 32 || !dnecon::wcount_read(b, c).empty()) return;
+    std::string sealed; const std::string eph = pay_rand(32); if (eph.size() != 32 || !dnecon::seal(intake, dnecon::centry_plain(b, std::string(), 0), eph, sealed).empty()) return;
+    const std::string d = wk_dir + "/counts/" + pay_u(c.epoch); dir_mkdir(wk_dir + "/counts"); dir_mkdir(d);
+    if (dir_write(d + "/" + dir_hexs(c.channel) + ".wc", r980k_kc_make(c, sealed), false)) r986_n_kept++;   // written again over itself by each newer count of the channel
+}
+static std::string r986_tie_id(const std::string & tie) { return tie.size() == R986_TIE_B ? tie.substr(5, 1) + tie.substr(38, 32) + tie.substr(70, 4) : std::string(); }
+static void r986_tie_put(const std::string & tie, const std::string & to, double t) {
+    const std::string id = r986_tie_id(tie); if (id.empty() || r986_tie_done.count(id) || r986_tie_wait.count(id) || pay_ops.size() >= 16) return;
+    PayOp o; o.kind = 10; o.stmt = tie; o.to = to; o.next = t; pay_ops.push_back(o); r986_tie_wait.insert(id); r986_n_tie_sent++;
+}
+static void r986_tie_failed(const PayOp & op) { r986_tie_wait.erase(r986_tie_id(op.stmt)); }
+static void r986_tie_back(const PayOp & op, bool taken, int code) {
+    (void) code; const std::string id = r986_tie_id(op.stmt); r986_tie_wait.erase(id); if (r986_tie_done.size() >= 4096) r986_tie_done.clear(); r986_tie_done.insert(id);
+    if (taken) r986_n_tie_taken++; else r986_n_tie_refused++;
+}
+static void r986_ties(double t, uint32_t today, uint64_t un) {   // once a minute: the relay key's tie in an epoch it relayed in, the day key's in an epoch it signed with it
+    static double t_look = -1e18; if (t - t_look < 60.0) return; t_look = t;
+    const std::string intake = wk_intake(); if (intake.size() != 32 || !dir_key_ok) return;
+    if (v7 && r986_relayed == today) { const std::string rk((const char *) my_pk, 32); std::string id(1, (char) R986_TIE_RELAY); id += rk; dnecon::put(id, today, 4);
+        if (!r986_tie_done.count(id) && !r986_tie_wait.count(id)) { dnecon::Key dk = pay_key(dir_key); const std::string tie = r986_tie_relay(dk, my_sk, rk, intake, pay_rules.net, today, un); crypto_wipe(dk.sk, 64); if (!tie.empty()) r986_tie_put(tie, intake, t); } }
+    if (dir_day_ok && r986_day_signed == today && dir_day_key().size() == 32) { dnecon::Key dk = pay_key(dir_key), yk = pay_key(dir_day); const std::string tie = r986_tie_day(dk, yk, pay_rules.net, today, un); crypto_wipe(dk.sk, 64); crypto_wipe(yk.sk, 64); if (!tie.empty()) r986_tie_put(tie, std::string(), t); }
+}
+static void r986_tick(double t) {   // from pay_tick, before the bundles' look; nothing without --pay-kinds and --pay-work (WK-I33)
+    if (!r983k_cnt || !wk_on || !dir_key_ok) return; static double t_last = -1e18; if (t - t_last < 1.0) return; t_last = t;
+    { static bool said = false; if (!said) { said = true; tlog("PAY: --pay-kinds with --pay-work: this computer signs and keeps its own counts as the asker of relay work and directory work (the asked bytes alone) and ties its relay key and its day key for the ledger (directory-spec 3b.13e (C))\n"); fflush(stdout); } }
+    const uint64_t un = pay_now(); const uint32_t today = (uint32_t) (un / 86400); const std::string self = odv_self(), mine((const char *) my_pk, 32);
+    if (!rm_act.empty()) r986_relayed = today;
+    {   // kind 2: what came from each relay, by its key
+        std::map<std::string, uint64_t> tot; for (auto & rl : relays) if (rl.pk.size() == 32 && rl.pk != mine) tot[rl.pk] += rl.k_in;
+        for (auto & kv : tot) { uint64_t & s = r986_seen[std::string(1, '\x02') + kv.first]; const uint64_t d = r986_growth(s, kv.second); s = kv.second; r986_add(2, self, kv.first, today, d, t); } }
+    {   // kind 4: the asked bytes each core received from each neighbour (round 983's ans-in)
+        std::set<std::string> live; for (auto & kv : dir_blks) { DirBlk & b = kv.second; if (!b.n || !b.n->kcount()) continue; const std::string own = b.n->conf().key; const uintptr_t id = (uintptr_t) b.n.get();
+            const std::string ck = std::string(1, '\x04') + std::string((const char *) &id, sizeof id) + own;
+            for (auto & ns : b.n->ksums()) { const std::string sk = ck + ns.first; live.insert(sk); auto si = r986_seen.find(sk); const uint64_t was = si == r986_seen.end() ? 0 : si->second; const uint64_t d = r986_growth(was, ns.second.ans_in); r986_seen[sk] = ns.second.ans_in;
+                if (ns.first.size() == 32 && ns.first != own && ns.first != self && !odv_own_key(ns.first)) r986_add(4, own, ns.first, today, d, t); } }   // (another computer of this owner's: not counted, as WK-I21)
+        for (auto it = r986_seen.begin(); it != r986_seen.end();) { if (it->first[0] == '\x04' && !live.count(it->first)) it = r986_seen.erase(it); else ++it; } }
+    for (auto it = r986_ch.begin(); it != r986_ch.end();) { R986Ch & x = it->second;
+        if (x.ch.c.epoch < today) { if (!x.done && (x.unsigned_b || x.ch.c.seq)) r986_sign(x, t, un, true); it = r986_ch.erase(it); continue; }   // the day ended: the final count, then forgotten
+        if (r986_due(x.ch.c.kind, x.unsigned_b, t - x.t_signed)) r986_sign(x, t, un, false); ++it; }
+    r986_ties(t, today, un);
+}
+// the self check's pay part of M986, on values made in memory alone
+static bool r986_pay_selftest(std::string & why) {
+    auto bad = [&](const char * w) { why = w; return false; };
+    if (!r986_ch.empty() || !r986_tie_wait.empty() || !r986_tie_done.empty() || r986_n_signed || r986_n_tie_sent || !r986_words.empty()) return bad("WK-I33: a count, a tie or a word held by default");
+    if (r986_line() != "err pay kinds: not on\n") return bad("WK-I33: the asker's line with the option off");
+    if (r986_line_of(true, false, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0) != "err pay kinds: no work folder\n" || r986_line_of(true, true, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12) != "KASKED relay-channels=1 relay-bytes=2 directory-channels=3 directory-bytes=4 signed=5 kept=6 unsigned=7 full=8 no-key=9 ties-sent=10 ties-taken=11 ties-refused=12\nok\n") return bad("the asker's line");
+    if (r986_growth(10, 25) != 15 || r986_growth(25, 7) != 7 || r986_growth(0, 0) != 0) return bad("WK-I35: the growth rule");
+    if (r986_due(2, 0, 1e9) || !r986_due(2, 1, 60) || r986_due(2, 1, 59.9) || !r986_due(4, 1, 600) || r986_due(4, 1, 599) || !r986_due(4, 16ull << 20, 0)) return bad("the clock's rule (60 s, 600 s, 16 MiB)");
+    { std::string o0, n0; uint32_t e0 = 0; if (!pay_on && r986_word_check("DNPA1", o0, n0, e0) != "no ledger") return bad("SUC-I3: a word taken with no ledger"); }
+    dnecon::Net net; net.cluster = std::string(32, 'c'); net.pool = std::string(32, 'p'); net.dist = std::string(32, 'd');
+    mtid::DevKey a, y; mtid::load_key(nullptr, a); mtid::load_key(nullptr, y); dnecon::Key dk = pay_key(a), yk = pay_key(y); crypto_wipe(a.sk, 64); crypto_wipe(y.sk, 64);
+    uint8_t rsk[32], isk[32], rpk[32], ipk[32]; if (!os_random(rsk, 32) || !os_random(isk, 32)) return bad("no random bytes"); crypto_x25519_public_key(rpk, rsk); crypto_x25519_public_key(ipk, isk);
+    const std::string RP((const char *) rpk, 32), IP((const char *) ipk, 32); uint8_t kind = 0; std::string dv, td, w; uint32_t ep = 0;
+    const std::string t1 = r986_tie_relay(dk, rsk, RP, IP, net, 20000, 1728000000ull);
+    if (t1.size() != R986_TIE_B || t1.compare(0, 5, "DNKT1") != 0 || t1[5] != 1 || t1.substr(6, 32) != dk.pub() || t1.substr(38, 32) != RP || dnecon::get(t1, 70, 4) != 20000 || dnecon::get(t1, 74, 8) != 1728000000ull || t1.substr(82, 32) != IP) w = "a relay key's KEYTIE out of its table's places";
+    else if (!r986_tie_check(t1, net, isk, kind, dv, td, ep).empty() || kind != 1 || dv != dk.pub() || td != RP || ep != 20000) w = "a relay key's KEYTIE refused, its MAC checked with the intake's secret";
+    else if (r986_tie_mac(isk, RP, net, t1.substr(0, 114)) != r986_tie_mac(rsk, IP, net, t1.substr(0, 114))) w = "the MAC's two sides differ";
+    else { std::string f = t1.substr(0, 114) + std::string(32, '\0'); f += dnecon::sign_raw(dk, dnecon::dom(net, "DNILE-KEYTIE1") + f);
+        if (r986_tie_check(f, net, isk, kind, dv, td, ep) != "the relay key's proof") w = "a relay key's KEYTIE with a false MAC under a right signature taken";
+        else if (!r986_tie_check(f, net, nullptr, kind, dv, td, ep).empty()) w = "without the intake's secret the device's signature alone is not taken"; }
+    if (w.empty()) { const std::string t2 = r986_tie_day(dk, yk, net, 20001, 1728000001ull);
+        if (t2.size() != R986_TIE_B || t2[5] != 2 || t2.substr(38, 32) != yk.pub() || !r986_tie_check(t2, net, nullptr, kind, dv, td, ep).empty() || kind != 2 || ep != 20001) w = "a day key's KEYTIE";
+        else { for (size_t at : { (size_t) 0, (size_t) 5, (size_t) 40, (size_t) 72, (size_t) 90, (size_t) 150, (size_t) 209 }) { std::string c = t2; c[at] ^= 1; if (r986_tie_check(c, net, nullptr, kind, dv, td, ep).empty()) { w = "a day key's KEYTIE changed by one bit taken"; break; } } }
+        if (w.empty() && r986_tie_check(r986_tie_day(dk, dk, net, 1, 2), net, nullptr, kind, dv, td, ep) != "a key tied to itself") w = "a key tied to itself taken";
+        if (w.empty() && r986_tie_id(t2) != std::string(1, '\x02') + yk.pub() + t2.substr(70, 4)) w = "a tie's id"; }
+    if (w.empty()) for (uint8_t kd : { (uint8_t) 2, (uint8_t) 4 }) {   // a count of each kind, signed by its asker (kind 4 by a day key), read back
+        dnecon::WChannel ch; dnecon::WCount & c = ch.c; c.kind = kd; c.epoch = 20000; c.channel = std::string(16, 'h'); c.worker = kd == 2 ? RP : dk.pub(); c.ticket = std::string(16, '\0'); c.model = std::string(16, '\0');
+        dnecon::wchannel_serve(ch, 1000); dnecon::wchannel_serve(ch, 24); const std::string b = dnecon::wchannel_sign(ch, kd == 2 ? dk : yk, net, 1728000000ull, kd == 4); dnecon::WCount r;
+        if (b.size() != dnecon::WCOUNT_B || !dnecon::wcount_read(b, r).empty() || r.kind != kd || r.amount != 1024 || r.seq != 1 || r.receiver != (kd == 2 ? dk.pub() : yk.pub()) || r.worker != c.worker || !dnecon::wcount_sig_ok(b, net) || (kd == 4) != ((r.flags & 1) != 0)) { w = "a count of kind 2 or 4 signed by its asker and read back"; break; } }
+    crypto_wipe(rsk, 32); crypto_wipe(isk, 32); crypto_wipe(dk.sk, 64); crypto_wipe(yk.sk, 64);
+    if (!w.empty()) { why = w; return false; }
+    why = "3b.13e (C), WK-I33 to WK-I36: nothing held by default, the line off; KEYTIE of both kinds at its table's places, the relay key's MAC equal from both sides and checked with the intake's secret, a false MAC, a bit changed, a key tied to itself refused; a count of kinds 2 and 4 signed by its asker, the day key for kind 4; the growth and the clock"; return true;
+}
+// ================================================================================================================================
+// v9.8zg (round 986b; directory-spec 3b.13c "The carrier of the pages", WK-I37 to WK-I40; plan 12 step 3, open item G.30 (e)/(h)):
+// --pay-pages-carry (no argument; OFF by default; needs --pay-answers10 and --pay-work): the pages of a denied list written whole are
+// served, each with its proof under the head's root, to a member that asks on a session by card (PAY_DPGQ 0x7A, answered by PAY_DPGA
+// 0x7B in parts of at most 1,024 bytes); a node waiting for pages asks its sessions one page at a time and writes a page only after it
+// checked ALONE against the head it holds. Nothing here decides a number of the economy or removes a file.
+enum : uint8_t { PAY_DPGQ = 0x7A, PAY_DPGA = 0x7B };
+static const size_t R986B_Q_B = 56, R986B_A_HDR = 15, R986B_PART = 1024, R986B_PARTS_MAX = 19, R986B_MAP_MAX = 256;
+static const double R986B_WAIT_S = 10.0, R986B_ASK_GAP_S = 1.0, R986B_SKIP_S = 600.0, R986B_ONE_GAP_S = 2.0, R986B_ANY_GAP_S = 1.0;
+static const uint32_t R986B_HOUR_MAX = 1000;
+
+// ---- the pure pieces
+static bool r986b_same_head(const dnecon::DeniedHead & a, const dnecon::DeniedHead & b) { return a.epoch == b.epoch && a.total == b.total && a.pages == b.pages && a.root == b.root; }
+static std::string r986b_q_make(const std::string & rid8, const dnecon::DeniedHead & h, uint32_t page) {   // (pure) PAY_DPGQ's body, 56 bytes; "" when it cannot be
+    if (rid8.size() != 8 || h.root.size() != 32) return std::string();
+    std::string b = rid8; dnecon::put(b, h.epoch, 4); dnecon::put(b, h.total, 4); dnecon::put(b, h.pages, 4); b += h.root; dnecon::put(b, page, 4); return b;
+}
+static bool r986b_q_read(const std::string & b, std::string & rid8, dnecon::DeniedHead & h, uint32_t & page) {   // (pure)
+    if (b.size() != R986B_Q_B) return false; rid8 = b.substr(0, 8); h = dnecon::DeniedHead(); h.epoch = (uint32_t) dnecon::get(b, 8, 4); h.total = (uint32_t) dnecon::get(b, 12, 4);
+    h.pages = (uint32_t) dnecon::get(b, 16, 4); h.root = b.substr(20, 32); page = (uint32_t) dnecon::get(b, 52, 4); return h.pages >= 1 && page < h.pages;
+}
+// PAY_DPGA's body: rid (8) | page (u32) | status (u8: 0 a part follows, 1 not held, 2 busy) | part (u8) | parts (u8) | bytes
+static std::string r986b_a_make(const std::string & rid8, uint32_t page, uint8_t st, uint8_t part, uint8_t parts, const std::string & bytes) {   // (pure)
+    std::string b = rid8; dnecon::put(b, page, 4); b.push_back((char) st); b.push_back((char) part); b.push_back((char) parts); return b + bytes;
+}
+static bool r986b_a_read(const std::string & b, std::string & rid8, uint32_t & page, uint8_t & st, uint8_t & part, uint8_t & parts, std::string & bytes) {   // (pure)
+    if (b.size() < R986B_A_HDR || b.size() > R986B_A_HDR + R986B_PART) return false;
+    rid8 = b.substr(0, 8); page = (uint32_t) dnecon::get(b, 8, 4); st = (uint8_t) b[12]; part = (uint8_t) b[13]; parts = (uint8_t) b[14]; bytes = b.substr(R986B_A_HDR);
+    if (st == 1 || st == 2) return part == 0 && parts == 0 && bytes.empty();
+    return st == 0 && parts >= 1 && parts <= R986B_PARTS_MAX && part < parts && !bytes.empty() && (part + 1 == parts || bytes.size() == R986B_PART);
+}
+// (pure) a page and its proof as the parts' bytes: the page's length (u16) | the page | the proof, cut in parts of 1,024
+static std::vector<std::string> r986b_split(const std::string & page, const std::string & proof) {
+    std::vector<std::string> v; if (page.empty() || page.size() > R980_PAGE_MAX_B || proof.empty() || proof.size() > R980_PROOF_MAX_B) return v;
+    std::string all; dnecon::put(all, page.size(), 2); all += page; all += proof;
+    for (size_t i = 0; i < all.size(); i += R986B_PART) v.push_back(all.substr(i, R986B_PART));
+    if (v.size() > R986B_PARTS_MAX) v.clear(); return v;
+}
+static bool r986b_join(const std::map<uint8_t, std::string> & got, uint8_t parts, std::string & page, std::string & proof) {   // (pure)
+    page.clear(); proof.clear(); if (!parts || got.size() != parts) return false; std::string all;
+    for (uint8_t i = 0; i < parts; i++) { const auto it = got.find(i); if (it == got.end()) return false; all += it->second; }
+    if (all.size() < 2) return false; const size_t n = (size_t) dnecon::get(all, 0, 2);
+    if (n == 0 || n > R980_PAGE_MAX_B || all.size() < 2 + n + 1 || all.size() - 2 - n > R980_PROOF_MAX_B) return false;
+    page = all.substr(2, n); proof = all.substr(2 + n); return true;
+}
+// (pure) the server's pace (WK-I40): 0 serve, 2 busy
+static uint8_t r986b_pace(double t, double t_any, double t_who, uint32_t hour_n) { return t - t_any < R986B_ANY_GAP_S || t - t_who < R986B_ONE_GAP_S || hour_n >= R986B_HOUR_MAX ? 2 : 0; }
+// (pure) the first page with no file; have.size() when every one has
+static uint32_t r986b_first_missing(const std::vector<bool> & have) { for (size_t i = 0; i < have.size(); i++) if (!have[i]) return (uint32_t) i; return (uint32_t) have.size(); }
+
+// ---- the state
+static bool r986b_on = false;   // --pay-pages-carry
+static std::vector<std::string> r986b_pages; static dnecon::DeniedHead r986b_pages_h;   // the pages denied.txt was written from, as they checked together (WK-I38)
+struct R986bAsk { bool on = false; std::string who, rid; uint32_t page = 0; uint8_t parts = 0; std::map<uint8_t, std::string> got; dnecon::DeniedHead h; double t0 = 0; };
+static R986bAsk r986b_ask; static std::map<std::string, double> r986b_skip, r986b_t_who; static double r986b_t_ask = -1e18, r986b_t_any = -1e18, r986b_hour_t = -1e18; static uint32_t r986b_hour_n = 0;
+static uint64_t r986b_n_asked = 0, r986b_n_got = 0, r986b_n_bad = 0, r986b_n_none = 0, r986b_n_busy = 0, r986b_n_late = 0, r986b_n_stray = 0, r986b_n_served = 0, r986b_n_refused = 0, r986b_n_busied = 0;
+static std::string r986b_who(const Session & s) { return s.dk && s.dc_dev.size() == 32 ? s.dc_dev : dc_link_of(s); }
+static void r986b_hold(const std::vector<std::string> & pages) { if (!r986b_on) return; r986b_pages = pages; r986b_pages_h = r980_head; }   // from r980_pages_look, the list written
+static bool r986b_held(const dnecon::DeniedHead & h) { return r980_head_on && r980_pg_state == 2 && r986b_pages.size() == r980_head.pages && r986b_same_head(r986b_pages_h, r980_head) && r986b_same_head(h, r980_head); }
+static void r986b_aside(const std::string & who, double t) { if (r986b_skip.size() >= R986B_MAP_MAX) r986b_skip.clear(); r986b_skip[who] = t; }
+
+// ---- the server
+static void r986b_q_in(Session & s, const std::string & body, double t) {
+    std::string rid; dnecon::DeniedHead h; uint32_t pg = 0; if (!r986b_q_read(body, rid, h, pg)) { r986b_n_stray++; return; }
+    if (!r986b_held(h)) { dir_own_send(s, PAY_DPGA, r986b_a_make(rid, pg, 1, 0, 0, std::string())); r986b_n_refused++; return; }
+    if (t - r986b_hour_t >= 3600.0) { r986b_hour_t = t; r986b_hour_n = 0; }
+    const std::string who = r986b_who(s); const auto w = r986b_t_who.find(who);
+    if (r986b_pace(t, r986b_t_any, w == r986b_t_who.end() ? -1e18 : w->second, r986b_hour_n)) { dir_own_send(s, PAY_DPGA, r986b_a_make(rid, pg, 2, 0, 0, std::string())); r986b_n_busied++; return; }
+    std::string proof; dnecon::tree_root(r986b_pages, pg, &proof); const std::vector<std::string> parts = r986b_split(r986b_pages[pg], proof);
+    if (parts.empty()) { dir_own_send(s, PAY_DPGA, r986b_a_make(rid, pg, 1, 0, 0, std::string())); r986b_n_refused++; return; }
+    for (size_t i = 0; i < parts.size(); i++) dir_own_send(s, PAY_DPGA, r986b_a_make(rid, pg, 0, (uint8_t) i, (uint8_t) parts.size(), parts[i]));
+    r986b_t_any = t; if (r986b_t_who.size() >= R986B_MAP_MAX) r986b_t_who.clear(); r986b_t_who[who] = t; r986b_hour_n++; r986b_n_served++;
+}
+// ---- the asker
+static void r986b_a_in(Session & s, const std::string & body, double t) {
+    std::string rid, bytes; uint32_t pg = 0; uint8_t st = 0, part = 0, parts = 0; R986bAsk & a = r986b_ask;
+    if (!r986b_a_read(body, rid, pg, st, part, parts, bytes) || !a.on || rid != a.rid || pg != a.page || r986b_who(s) != a.who) { r986b_n_stray++; return; }
+    auto end = [&](uint64_t & n) { n++; r986b_aside(a.who, t); a = R986bAsk(); };
+    if (st == 1) { end(r986b_n_none); return; } if (st == 2) { end(r986b_n_busy); return; }
+    if ((a.parts && parts != a.parts) || a.got.count(part)) { end(r986b_n_bad); return; }
+    a.parts = parts; a.got[part] = bytes; if (a.got.size() < a.parts) return;
+    std::string page, proof; uint32_t ix = 0; dnecon::DeniedList l;
+    if (!r980_head_on || !r986b_same_head(a.h, r980_head) || !r986b_join(a.got, a.parts, page, proof) || !dnecon::denied_page_check10(page, proof, r980_head, ix, l).empty() || ix != a.page) { end(r986b_n_bad); return; }   // WK-I37
+    const std::string dir = wk_dir + "/denied-pages/" + pay_u(r980_head.epoch); dir_mkdir(wk_dir + "/denied-pages"); dir_mkdir(dir);
+    const std::string fp = dir + "/" + r980_page_file(ix), fr = dir + "/" + r980_proof_file(ix); std::error_code e1, e2;
+    if (!std::filesystem::exists(fr, e1)) dir_write(fr, proof, false);
+    const bool ok = std::filesystem::exists(fp, e2) || dir_write(fp, page, false); a = R986bAsk();
+    if (ok) { r986b_n_got++; r980_pg_t = -1e18; }   // the look at the next second
+}
+static void r986b_dgram_in(Session & s, const std::string & b) { if (b.size() < 9 || s.keys_only) return; const double t = now(); if ((uint8_t) b[0] == PAY_DPGQ) r986b_q_in(s, b.substr(9), t); else r986b_a_in(s, b.substr(9), t); }
+static void r986b_tick(double t) {   // from r980_tick (once a second, earning on): one page asked at a time
+    if (!r986b_on) return;
+    if (!r980_head_on || r980_pg_state != 1) { r986b_ask = R986bAsk(); return; }
+    if (r986b_ask.on && !r986b_same_head(r986b_ask.h, r980_head)) r986b_ask = R986bAsk();
+    if (r986b_ask.on) { if (t - r986b_ask.t0 < R986B_WAIT_S) return; r986b_n_late++; r986b_aside(r986b_ask.who, t); r986b_ask = R986bAsk(); }
+    if (t - r986b_t_ask < R986B_ASK_GAP_S) return; r986b_t_ask = t;
+    const std::string dir = wk_dir + "/denied-pages/" + pay_u(r980_head.epoch); std::vector<bool> have;
+    for (uint32_t i = 0; i < r980_head.pages; i++) { std::error_code ec; have.push_back(std::filesystem::exists(dir + "/" + r980_page_file(i), ec)); }
+    const uint32_t miss = r986b_first_missing(have); if (miss >= r980_head.pages) return;
+    Session * pick = nullptr; std::string pw;
+    for (auto & sp : sessions) { Session * s = sp.get(); if (!s->up || s->keys_only || s->dc_closing || !dc_dgram_ok(*s, 1)) continue; const std::string w = r986b_who(*s); if (w.empty()) continue;
+        const auto k = r986b_skip.find(w); if (k != r986b_skip.end() && t - k->second < R986B_SKIP_S) continue; pick = s; pw = w; break; }
+    if (!pick) return; const std::string rid = pay_rand(8); const std::string q = r986b_q_make(rid, r980_head, miss); if (q.empty()) return;
+    R986bAsk a; a.on = true; a.who = pw; a.rid = rid; a.page = miss; a.h = r980_head; a.t0 = t; r986b_ask = a;
+    dir_own_send(*pick, PAY_DPGQ, q); r986b_n_asked++;
+}
+static void r986b_start() {   // from wk_load after r980_start: nothing here stops the node (WK-I2)
+    if (r986b_on && (!r980_a10 || wk_dir.empty())) { tlog("PAY: --pay-pages-carry needs --pay-answers10 and --pay-work: off, the node goes on (directory-spec 3b.13c, WK-I2)\n"); fflush(stdout); r986b_on = false; }
+    if (r986b_on) { tlog("PAY: --pay-pages-carry: the denied list's pages are asked of this computer's sessions and served to them, each page checked alone against the head before it is written (directory-spec 3b.13c)\n"); fflush(stdout); }
+}
+static std::string r986b_line_of(bool on, uint64_t asked, uint64_t got, uint64_t bad, uint64_t none, uint64_t busy, uint64_t late, uint64_t stray, uint64_t served, uint64_t refused, uint64_t busied) {   // (pure)
+    if (!on) return "err pay denied carry: not on\n";
+    return "CARRY asked=" + pay_u(asked) + " got=" + pay_u(got) + " bad=" + pay_u(bad) + " none=" + pay_u(none) + " busy=" + pay_u(busy) + " late=" + pay_u(late) + " stray=" + pay_u(stray)
+        + " served=" + pay_u(served) + " refused=" + pay_u(refused) + " busied=" + pay_u(busied) + "\nok\n";
+}
+static std::string r986b_line() { return r986b_line_of(r986b_on, r986b_n_asked, r986b_n_got, r986b_n_bad, r986b_n_none, r986b_n_busy, r986b_n_late, r986b_n_stray, r986b_n_served, r986b_n_refused, r986b_n_busied); }
+
+// ---- the self check's pay part of M986b: on values made in memory alone (no socket, no file, no session, no wait)
+static bool r986b_pay_selftest(std::string & why) {
+    auto bad = [&](const char * w) { why = w; return false; };
+    if (r986b_on || !r986b_own.empty() || r986b_n_back || r986b_n_lost5) return bad("WK-I39 / SUC-I6: the option on, or an own word held, by default");
+    if (r986b_line() != "err pay denied carry: not on\n") return bad("`dir pay denied carry` says more than not on with the option off");
+    if (dnecon::SUCCEED_LOST != 5 || dnecon::SUCCEED_B != mtcard::SUCCEED_B) return bad("the ledger header's refusal 5 or SUCCEED's size");
+    // 3b.2 with L12: the codes, and the header's rule on SUCCEEDs made here
+    {   const std::string A(32, '\x0a'), B(32, '\x0b'), C(32, '\x0c');
+        if (r986b_code_of("", "", 0, A) != 0 || r986b_code_of(A, "", 0, A) != 1 || r986b_code_of(A, "", 0, B) != 2 || r986b_code_of("", A, 1, A) != 1 || r986b_code_of("", A, 1, B) != 2
+            || r986b_code_of("", A, 2, A) != 2 || r986b_code_of("", A, 2, B) != 0 || r986b_code_of(C, A, 1, A) != 2 || r986b_code_of(C, A, 2, C) != 1) return bad("SUC-I5: the codes from a word and from this home's own answer");
+        mtid::DevKey ow, rk; mtid::load_key(nullptr, ow); mtid::load_key(nullptr, rk);
+        const std::string O((const char *) ow.pk, 32), N1(32, '\x11'), N2(32, '\x22'), N3(32, '\x33'); const uint64_t un = 1760000000ull;
+        const std::string rec = mtcard::ownrec_make(ow, rk.pk, un - 1000);
+        const std::vector<std::string> held = { mtcard::succeed_make(rk, O, N1, un + 50), mtcard::succeed_make(rk, O, N3, un + 10), mtcard::succeed_make(rk, O, N2, un + 10) };
+        crypto_wipe(ow.sk, 64); crypto_wipe(rk.sk, 64);
+        if (r986_pick(r986_cands(held, O, { rec }), std::string()) != N2 || dnecon::succeed_follow12(held, { 0, 0, 0 }) != 2) return bad("SUC-I6: with no code the header's rule is not the own rule (the earliest, equal times the smaller key)");
+        auto codes = [&](const std::string & word, const std::string & own, uint8_t st) { std::vector<uint8_t> c; for (auto & x : held) c.push_back(r986b_code_of(word, own, st, x.substr(37, 32))); return c; };
+        if (dnecon::succeed_follow12(held, codes("", N1, 1)) != 0) return bad("decision 292: this home's BACK for the later SUCCEED does not win over the earlier time");
+        if (dnecon::succeed_follow12(held, codes("", N2, 2)) != 1) return bad("decision 292: a refusal 5 of the earliest does not pass the pick to the next");
+        if (dnecon::succeed_follow12(held, codes(N3, N1, 1)) != 1) return bad("SUC-I1: a word does not win over this home's own answer");
+        if (dnecon::succeed_follow12(held, codes(std::string(32, '\x44'), "", 0)) != -1) return bad("SUC-I1: a word naming a key none holds lets one in");
+        if (dnecon::succeed_follow12(held, { 2, 2, 2 }) != -1) return bad("every one lost, and one is followed"); }
+    // 3b.13c, the carrier: 2,049 ids in three pages, each carried in parts and checked alone
+    {   const uint32_t E = 20500; dnecon::DeniedList l; for (uint32_t i = 0; i < 2049; i++) { std::string id(12, '\x02'); id.push_back((char) (i >> 24)); id.push_back((char) (i >> 16)); id.push_back((char) (i >> 8)); id.push_back((char) i); l.push_back({ id, (uint8_t) (i % 3 ? dnecon::DENY_DEBT : dnecon::DENY_HEAD) }); }
+        const std::vector<std::string> pg = dnecon::denied_pages10(E, l); dnecon::DeniedHead h; h.epoch = E; h.total = 2049; h.pages = 3; h.root = dnecon::tree_root(pg);
+        if (pg.size() != 3 || pg[0].size() != R980_PAGE_MAX_B) return bad("the pages made here");
+        for (uint32_t i = 0; i < 3; i++) { std::string proof; dnecon::tree_root(pg, i, &proof); const std::vector<std::string> parts = r986b_split(pg[i], proof);
+            if (parts.empty() || parts.size() > R986B_PARTS_MAX) return bad("WK-I37: a page and its proof in more parts than 19");
+            std::map<uint8_t, std::string> got; const std::string rid(8, 'r');
+            for (size_t j = 0; j < parts.size(); j++) { std::string r2, by; uint32_t p2 = 0; uint8_t st = 9, pt = 0, ps = 0;
+                if (!r986b_a_read(r986b_a_make(rid, i, 0, (uint8_t) j, (uint8_t) parts.size(), parts[j]), r2, p2, st, pt, ps, by) || r2 != rid || p2 != i || st || pt != j || ps != parts.size() || by != parts[j]) return bad("PAY_DPGA's form, made and read");
+                got[(uint8_t) j] = by; }
+            std::string page, pf; uint32_t ix = 99; dnecon::DeniedList one;
+            if (!r986b_join(got, (uint8_t) parts.size(), page, pf) || page != pg[i] || pf != proof || !dnecon::denied_page_check10(page, pf, h, ix, one).empty() || ix != i) return bad("WK-I37: a page carried in parts does not check alone");
+            std::map<uint8_t, std::string> less = got; less.erase((uint8_t) (parts.size() - 1)); if (r986b_join(less, (uint8_t) parts.size(), page, pf)) return bad("a page with a part missing is joined");
+            if (i == 0) { std::string other; dnecon::tree_root(pg, 1, &other); std::string ch = pg[0]; ch[40] ^= 1;
+                if (dnecon::denied_page_check10(pg[0], other, h, ix, one).empty() || dnecon::denied_page_check10(ch, proof, h, ix, one).empty()) return bad("WK-I37: a page with another's proof, or a changed byte, is taken");
+                dnecon::DeniedHead h2 = h; h2.epoch = E + 1; if (dnecon::denied_page_check10(pg[0], proof, h2, ix, one).empty()) return bad("WK-I37: a page against another head is taken"); } }
+        std::string rid, by; dnecon::DeniedHead hq; uint32_t p = 0; uint8_t st = 0, pt = 0, ps = 0; const std::string q = r986b_q_make("abcdefgh", h, 2);
+        if (q.size() != R986B_Q_B || !r986b_q_read(q, rid, hq, p) || rid != "abcdefgh" || !r986b_same_head(hq, h) || p != 2) return bad("PAY_DPGQ's form, made and read");
+        if (r986b_q_read(q.substr(1), rid, hq, p) || r986b_q_read(r986b_q_make("abcdefgh", h, 3), rid, hq, p) || r986b_q_read(q + "x", rid, hq, p)) return bad("PAY_DPGQ: a cut one, one longer or a page past the end taken");
+        if (!r986b_a_read(r986b_a_make(rid, 1, 1, 0, 0, ""), rid, p, st, pt, ps, by) || st != 1 || !r986b_a_read(r986b_a_make(rid, 1, 2, 0, 0, ""), rid, p, st, pt, ps, by) || st != 2) return bad("PAY_DPGA: not held and busy");
+        if (r986b_a_read(r986b_a_make(rid, 1, 1, 0, 0, "x"), rid, p, st, pt, ps, by) || r986b_a_read(r986b_a_make(rid, 1, 3, 0, 0, ""), rid, p, st, pt, ps, by) || r986b_a_read(r986b_a_make(rid, 1, 0, 0, 2, "short"), rid, p, st, pt, ps, by)
+            || r986b_a_read(r986b_a_make(rid, 1, 0, 2, 2, "x"), rid, p, st, pt, ps, by) || r986b_a_read(r986b_a_make(rid, 1, 0, 0, 20, std::string(1024, 'x')), rid, p, st, pt, ps, by) || r986b_a_read(r986b_a_make(rid, 1, 0, 0, 1, std::string(1025, 'x')), rid, p, st, pt, ps, by)
+            || !r986b_a_read(r986b_a_make(rid, 1, 0, 1, 2, "short"), rid, p, st, pt, ps, by)) return bad("PAY_DPGA: a form out of its rules taken, or a short last part refused");
+        if (r986b_split(std::string(R980_PAGE_MAX_B + 1, 'x'), "p").size() || r986b_split("x", std::string(R980_PROOF_MAX_B + 1, 'p')).size() || r986b_split("x", "").size()) return bad("a page or a proof above its bound is cut in parts");
+        if (R986B_A_HDR + R986B_PART + 9 > 1200) return bad("a part does not fit the directory's datagram"); }
+    // WK-I40: the pace; the first page with no file
+    if (r986b_pace(100, 99.5, -1e18, 0) != 2 || r986b_pace(100, 98, 99, 0) != 2 || r986b_pace(100, 98, 97, 999) != 0 || r986b_pace(100, 98, 97, 1000) != 2 || r986b_pace(100, -1e18, -1e18, 0) != 0) return bad("WK-I40: the server's pace");
+    if (r986b_first_missing({ true, false, true }) != 1 || r986b_first_missing({ true, true }) != 2 || r986b_first_missing({}) != 0) return bad("the first page with no file");
+    if (r986b_line_of(true, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10) != "CARRY asked=1 got=2 bad=3 none=4 busy=5 late=6 stray=7 served=8 refused=9 busied=10\nok\n") return bad("the CARRY line's words");
+    return true;
+}
 static bool r980_control(const std::vector<std::string> & w, std::string & out) {
     if (w.size() < 3) return false;
+    if (w[2] == "denied" && w.size() == 4 && w[3] == "carry") { out = r986b_line(); return true; }   // v9.8zg (round 986b; 3b.13c): the carrier's counts
     if (w[2] == "denied" && w.size() == 3) { out = r980_denied_line_of(r980_a10, r980_head_on, r980_head, r980_pg_have, r980_pg_bad, r980_pg_state); return true; }
+    if (w[2] == "kinds" && w.size() == 4 && w[3] == "asked") { out = r986_line(); return true; }   // v9.8zf (round 986; 3b.13e (C)): the asker's counts and the ties
     if (w[2] == "kinds" && w.size() == 4 && (w[3] == "relay" || w[3] == "directory")) { out = r983k_line(w[3]); return true; }   // v9.8zd (round 983; 3b.13e): sums alone
     if (w[2] == "kinds" && w.size() == 3) { out = r980k_kinds_line_of(r980k_on, r980k_n_signed, r980k_n_sent, r980k_n_answered, r980k_n_refused, r980k_n_retired, r980k_ch.size(), r980k_n_in, r980k_n_kept, r980k_n_dropped, r980k_rc.size()); return true; }
     if (w[2] == "seeded") { out = r980k_seeded(w, now()); return true; }
@@ -11166,11 +11670,27 @@ static bool r980_arg(const std::string & a) {
 #endif
     return true;
 }
+// v9.8zg (round 986b; directory-spec 3b.13c): --pay-pages-carry, no argument, OFF by default (as r980_arg)
+static bool r986b_arg(const std::string & a) {
+    if (a != "--pay-pages-carry") return false;
+#ifdef MT_PAY
+    r986b_on = true;
+#else
+    printf("PAY: %s: the path to the ledger is not in this build: off, the node goes on (directory-spec 3b.13c, WK-I2)\n", a.c_str());
+#endif
+    return true;
+}
+#ifndef MT_PAY
+static bool r986b_pay_selftest(std::string & why) { why = "its pay part (the ledger header's rule, the carrier of the pages) is not in this build"; return true; }   // v9.8zg (round 986b)
+#endif
 #ifndef MT_PAY
 static bool r980_selftest(std::string & why) { why = "not in this build (MT_NO_PAY, or no ledger header beside the tree); the options' defaults are off"; return !r980k_on; }
 #endif
 #ifndef MT_PAY
 static bool r982_pay_selftest(std::string & why) { why = "its pay part (3b.13d) is not in this build (MT_NO_PAY, or no ledger header beside the tree)"; return true; }   // v9.8zc (round 982)
+#endif
+#ifndef MT_PAY
+static bool r986_pay_selftest(std::string & why) { why = "its pay part (the ledger's words, KEYTIE, the asker's counts) is not in this build"; return true; }   // v9.8zf (round 986)
 #endif
 static std::set<std::string> odv_keys_own, odv_keys_tell;   // as of the last look (every 0.5 s)
 static bool odv_sets() {   // true when either set changed
@@ -12621,6 +13141,7 @@ static bool dir_dgram_in(Session & s, const char * p, size_t n) {   // user 1 (D
 #ifdef MT_PAY
     if ((uint8_t) p[0] == 0x75 || (uint8_t) p[0] == 0x76) { wk_dgram_in(s, std::string(p, n)); return true; }   // v9.8x (round 971; directory-spec 3b.13): PAY_TSQ and PAY_TSA, a paired computer's request for tickets and its home's signature
     if (r980k_on && ((uint8_t) p[0] == PAY_KCOUNT || (uint8_t) p[0] == PAY_KCOUNTA)) { r980k_dgram_in(s, std::string(p, n)); return true; }   // v9.8zb (round 980; 3b.13c): a count of seeding and its answer; without --pay-kinds the types are unknown, as v9.8za
+    if (r986b_on && ((uint8_t) p[0] == PAY_DPGQ || (uint8_t) p[0] == PAY_DPGA)) { r986b_dgram_in(s, std::string(p, n)); return true; }   // v9.8zg (round 986b; 3b.13c, WK-I39): a page asked or carried; without --pay-pages-carry the types are unknown, as v9.8zf
     if ((uint8_t) p[0] == PAY_FWDL && r977p_fl) { r977p_dgram_in(s, std::string(p, n)); return true; }   // v9.8z (round 977; 3b.13b): a large input's part; without --pay-fwd-large the type is unknown, as v9.8y
     if ((uint8_t) p[0] == PAY_FWD || (uint8_t) p[0] == PAY_FWDA) { pay_dgram_in(s, std::string(p, n)); return true; }   // v9.8s (economy-protocol-spec 15.2): a sealed input for an intake, and its answer's parts
 #endif
@@ -13581,6 +14102,7 @@ static std::string dir_core_status() {
     for (auto & kv : dir_blks) { const DirBlk & x = kv.second;
         snprintf(b, sizeof b, "DIRSWARM %s.. %u-%u held=%d wanted=%d view=%zu ", hex_of((const uint8_t *) x.blk20.data(), 4).c_str(), (unsigned) mtcard::get(x.blk20, 16, 2), (unsigned) mtcard::get(x.blk20, 18, 2), x.held ? 1 : 0, x.wanted ? 1 : 0, x.n->view().size()); o += b;
         o += x.n->stat() + " unheard_late=" + std::to_string((unsigned long long) x.n->observer().n_uh_late) + "\n"; }   // v9.8k (round 874; directory-spec 5c.15 (1b)): the late answers taken; the line a string (v9.5b-v9.8j: one snprintf into 900 bytes, a longer line cut with its newline)
+    if (r986c_two) for (auto & kv : dir_blks) if (kv.second.n) o += "DIRTWO " + hex_of((const uint8_t *) kv.second.blk20.data(), 4) + ".. " + kv.second.n->nh_text() + "\n";   // v9.8zh (round 986c; 5c.23): only with --dir-two-halves
     snprintf(b, sizeof b, "DIRNET dgram_in=%llu dgram_out=%llu queued=%llu unknown=%llu raw_in=%llu raw_out=%llu q_dropped=%llu meets=%llu meet_dropped=%llu meet_waiting=%zu n_est=%.0f n_lookups=%llu density_off=%llu\n",
              (unsigned long long) dir_n_dg_in, (unsigned long long) dir_n_dg_out, (unsigned long long) dir_n_dg_q, (unsigned long long) dir_n_dg_unknown, (unsigned long long) dir_n_raw_in, (unsigned long long) dir_n_raw_out,
              (unsigned long long) dir_n_q_drop, (unsigned long long) dir_n_meets, (unsigned long long) dir_n_meet_drop, dir_meet_q.size(), dir_n_est, (unsigned long long) dir_n_nest, (unsigned long long) dir_n_dens_off); o += b;
@@ -13818,6 +14340,55 @@ static std::string r983_holders4(const std::vector<std::string> & w) {   // `dir
     return o + "ok " + std::to_string(n) + (n ? " found" : L.none ? " none" : " looking") + "\n";
 }
 // the selftest's line M983 (pure: no socket, no file, no wait): the options' defaults; the look's table and line; the two countings
+// v9.8zf (round 986): the self check's line M986, on values made in memory alone (no socket, no file, no wait). Its pay part is
+// r986_pay_selftest (MT_PAY; a build without the path says so)
+static bool r986_pay_selftest(std::string & why);
+static bool r986_selftest(std::string & why) {
+    auto bad = [&](const char * w) { why = w; return false; };
+    // 5a, DIR-I157: the suspend notice's rule
+    if (sus_off) return bad("--no-suspend-notice is on by default");
+    struct SusRow { int os; bool dir, arg, off, gd; int want; };
+    const SusRow T[] = { { 1, true, false, false, true, 1 }, { 1, true, false, false, false, 0 }, { 1, true, true, false, false, 2 }, { 1, true, true, false, true, 1 },
+                         { 1, true, false, true, true, 0 }, { 1, true, true, true, false, 0 }, { 1, false, true, false, true, 0 },
+                         { 0, true, false, false, false, 1 }, { 0, true, false, true, false, 0 }, { 0, false, false, false, false, 0 },
+                         { 2, true, false, false, true, 0 }, { 2, true, true, false, false, 1 }, { 2, true, true, true, false, 0 } };
+    for (auto & r : T) if (sus_want_rule(r.os, r.dir, r.arg, r.off, r.gd) != r.want) return bad("DIR-I157: the suspend notice's rule (by system, the directory, the two options, gdbus found)");
+    {   std::string out; auto ex = [](const std::string & f) { return f == "/usr/bin/gdbus" || f == "/bin/gdbus" || f == "/opt/it's/gdbus" || f == "rel/gdbus" || f == "/gdbus"; };
+        if (!sus_path_find("/usr/local/bin:/usr/bin:/bin", "gdbus", ex, out) || out != "/usr/bin/gdbus") return bad("DIR-I157: not the first folder of PATH that holds gdbus");
+        if (!sus_path_find("/usr/local/bin:/bin/", "gdbus", ex, out) || out != "/bin/gdbus") return bad("DIR-I157: a folder that ends in a slash");
+        if (sus_path_find(":rel:/opt/it's:/usr/local/bin", "gdbus", ex, out) || !out.empty()) return bad("DIR-I157: an empty, a relative or a quoted folder searched");
+        if (sus_path_find("", "gdbus", ex, out) || !sus_path_find("/", "gdbus", ex, out) || out != "/gdbus") return bad("DIR-I157: an empty PATH, or the root folder"); }
+    // 3b.2, SUC-I1 and SUC-I2: the rule, on SUCCEEDs made here
+    if (!r986_words.empty() || r986_n_yield || r986_n_lost) return bad("SUC-I2: a word of the ledger held by default");
+    {   mtid::DevKey ow, rk, other; mtid::load_key(nullptr, ow); mtid::load_key(nullptr, rk); mtid::load_key(nullptr, other);
+        const std::string O((const char *) ow.pk, 32), N1(32, '\x11'), N2(32, '\x22'), N3(32, '\x33'); const uint64_t un = 1760000000ull;
+        const std::string rec = mtcard::ownrec_make(ow, rk.pk, un - 1000);
+        const std::vector<std::string> succ = { mtcard::succeed_make(rk, O, N1, un + 50), mtcard::succeed_make(rk, O, N2, un + 10), mtcard::succeed_make(other, O, N3, un) };
+        crypto_wipe(ow.sk, 64); crypto_wipe(rk.sk, 64); crypto_wipe(other.sk, 64);
+        const auto c = r986_cands(succ, O, { rec }); if (c.size() != 2) return bad("3b.2: the held SUCCEEDs of an old owner that check (one by another key counted, or one that checks left out)");
+        if (r986_pick(c, std::string()) != N2) return bad("SUC-I2: without a word, not the earliest time");
+        if (r986_pick(c, N1) != N1) return bad("SUC-I1: the ledger's word not followed");
+        if (!r986_pick(c, N3).empty()) return bad("SUC-I1: a word naming a key no held SUCCEED names let one in");
+        const std::vector<std::pair<std::string, uint64_t>> eq = { { N2, 5 }, { N1, 5 } }; if (r986_pick(eq, std::string()) != N1) return bad("SUC-I2: equal times, not the smaller new key");
+        if (!r986_cands(succ, N1, { rec }).empty() || !r986_cands(succ, O, {}).empty() || !r986_cands(succ, std::string("short"), { rec }).empty()) return bad("3b.2: a SUCCEED counted for another old key, with no OWNREC, or for a key out of form");
+        if (r986_yield(N1, N2)) return bad("3b.2: yielding with no word held"); }
+    std::string pw; if (!r986_pay_selftest(pw)) { why = pw; return false; }
+    why = pw; return true;
+}
+// v9.8zg (round 986b): the self check's line M986b, on values made in memory alone (no socket, no file, no wait). Its pay part is
+// r986b_pay_selftest (MT_PAY; a build without the path says so)
+static bool r986b_pay_selftest(std::string & why);
+static bool r986b_selftest(std::string & why) {
+    auto bad = [&](const char * w) { why = w; return false; };
+    if (!r986b_own.empty()) return bad("SUC-I6: an own word of the ledger held by default");
+    {   const std::string A(32, '\x0a'), B(32, '\x0b');
+        if (r986b_code_of("", "", 0, A) != 0 || r986b_code_of(B, "", 0, A) != 2 || r986b_code_of("", B, 1, A) != 2 || r986b_code_of("", A, 2, A) != 2) return bad("SUC-I5: the codes (no ledger header needed)");
+        std::string nw; uint8_t st = 0;
+        if (!r986b_own_read(r986b_own_text(A, 1), nw, st) || nw != A || st != 1 || !r986b_own_read(r986b_own_text(B, 2), nw, st) || nw != B || st != 2) return bad("succown's text, made and read");
+        if (r986b_own_read(r986b_own_text(A, 3), nw, st) || r986b_own_read("zz\n1\n", nw, st) || r986b_own_read(r986b_own_text(A, 1) + "x\n", nw, st) || r986b_own_read("", nw, st)) return bad("succown: a text of another form read"); }
+    std::string pw; if (!r986b_pay_selftest(pw)) { why = pw; return false; }
+    why = pw; return true;
+}
 static bool r983_selftest(std::string & why) {
     auto bad = [&](const char * w) { why = w; return false; };
     if (r983_look_on || r983k_cnt || r980k_on) return bad("DIR-I155, WK-I28: an option of this round is on by default");
@@ -15247,7 +15818,7 @@ static void own_frame1(Session & s, uint8_t ty, const std::string & body) {   //
         const std::string ow = offer_owner(body); if (ow.empty()) { os_n_bad++; return; }
         os_n_in++; os_offer = body; os_owner = ow; os_t_first = t;
         const std::string cur = dir_my_owner();
-        if (!cur.empty() && cur != ow && !dir_succeeded(cur, ow)) { tlog("PAKE: the offered owner is not this device's (paired to another owner, no SUCCEED of it): nothing asked (OWS-I7)\n"); fflush(stdout); finish("failed", "another owner"); return; }
+        if (!cur.empty() && cur != ow && !dir_succeeded(cur, ow) && !r986_yield(cur, ow)) {   /* v9.8zf (round 986; 3b.2): yielding to the ledger's word */ tlog("PAKE: the offered owner is not this device's (paired to another owner, no SUCCEED of it): nothing asked (OWS-I7)\n"); fflush(stdout); finish("failed", "another owner"); return; }
         os_ask = mtcard::ownask_make(dir_key, ow); ost = OS_ASK; dir_own_send(s, OWN_ASK, os_ask); os_n_out++; os_t_last = t; return;
     }
     if (ost != OS_ASK) { os_n_bad++; return; }
@@ -17918,8 +18489,8 @@ int main(int argc, char ** argv) {
         else if (a == "--pay-work" || a == "--pay-tickets") { next(); printf("PAY: %s: the path to the ledger is not in this build: earning is off, the node goes on (directory-spec 3b.13, WK-I2)\n", a.c_str()); }   // v9.8x (round 971)
 #endif
         else if (a == "--friends") fr_file = next();   // v9.6m (directory-spec 10.11): the engine's friends file (MT_BLOCK_FRIENDS's), read by mt-block's rule
-        else if (r980_arg(a)) { }   // v9.8zb (round 980): --pay-answers10, --pay-kinds, each off by default
-        else if (r977p_arg(a, next) || r977v_arg(a, next) || r977l_arg(a, next) || r977s_arg(a, next) || r977d_arg(a, next)) { }   // v9.8z (round 977): the five lanes' options, each off by default (the list: the head comment's v9.8z entry)
+        else if (r980_arg(a) || r986b_arg(a)) { }   // v9.8zb (round 980): --pay-answers10, --pay-kinds, each off by default
+        else if (r977p_arg(a, next) || r977v_arg(a, next) || r977l_arg(a, next) || r977s_arg(a, next) || r977d_arg(a, next) || r986c_arg(a)) { }   /* v9.8zh (round 986c): --dir-two-halves */   // v9.8z (round 977): the five lanes' options, each off by default (the list: the head comment's v9.8z entry)
         else if (a == "--beacon") bcn_file = next();   // v9.7k (link-spec 17.2): the release's beacon.json
         else if (a == "--bcn-test-chain") { const std::string s1 = next(), s2 = next(), s3 = next(), s4 = next(); return bk::test_chain(s1, s2, s3, s4); }   // v9.7k: a test tool (MTL_TEST); v9.7n: KEY_HEX FROM COUNT FILE (8n.1)
         else if (a == "--offer") dir_offer_file = next(); else if (a == "--advice") advice_dir = next();   // v9.5l (directory-spec 12b): the offer file (share_mb, read only); the one-shot adviser
@@ -17939,7 +18510,7 @@ int main(int argc, char ** argv) {
             printf("invite written to %s: it goes once, with this device's public key, to the device that joins\n", f.c_str()); return 0;
         }
         else if (a == "--secret-file") secret_file = next(); else if (a == "--dht-boot") dht_s = next(); else if (a == "--seek") seeks.push_back(next());
-        else if (a == "--relay-serve") relay_serve = true; else if (a == "--suspend-notice") sus_arg = true; else if (a == "--dir-quiet") dir_quiet = true; else if (a == "--dir-look") r983_look_on = true;   /* v9.8zd (round 983; directory-spec 10.17.5): off by default */   /* v9.8w (directory-spec 13.8) */   /* v9.8v (directory-spec 5a): Linux reads the system's suspend notice */ else if (a == "--relay") relay_args.push_back(next());   // v5
+        else if (a == "--relay-serve") relay_serve = true; else if (a == "--suspend-notice") sus_arg = true; else if (a == "--no-suspend-notice") sus_off = true;   /* v9.8zf (round 986; 5a, DIR-I157) */ else if (a == "--dir-quiet") dir_quiet = true; else if (a == "--dir-look") r983_look_on = true;   /* v9.8zd (round 983; directory-spec 10.17.5): off by default */   /* v9.8w (directory-spec 13.8) */   /* v9.8v (directory-spec 5a): Linux reads the system's suspend notice */ else if (a == "--relay") relay_args.push_back(next());   // v5
         else if (a == "--meter-ceiling-mb") {   // v9.3l (link-path-spec 20): the month's bytes, both ways, in MB; off by default (plan 05's offer owns the number)
             const std::string v = next(); char * end = nullptr; const long long mb = strtoll(v.c_str(), &end, 10);
             if (v == "off") meter_ceiling_mb = -1; else if (v.empty() || *end != '\0' || mb <= 0) { fprintf(stderr, "--meter-ceiling-mb N|off (N: megabytes a month, both ways)\n"); return 2; } else meter_ceiling_mb = mb;
@@ -18103,6 +18674,14 @@ int main(int argc, char ** argv) {
             { const std::string w984 = dncrypto::sha256_selftest(); const bool rs984 = dncrypto::os_random_selftest();   // v9.8ze (round 984): pure (no socket, no file, no wait)
               st_line("selftest: round 984's pieces M984 %s%s\n", w984.empty() && rs984 ? "ok (link-security-spec CR-I2: SHA-256 is tools/crypto/dn-sha256.h's, the one copy: FIPS 180-4's examples, every length from 0 to 300 bytes whole and in pieces against a digest folded outside this code, both call forms alike; CR-I3: the system's random source is tools/crypto/dn-random.h's, the one copy: a draw of 32 bytes and one of 600 answer true and fill their buffers and nothing past them, two draws differ; no option, line or byte of v9.8zd changed)" : "WRONG at ",
                       w984.empty() && rs984 ? "" : !w984.empty() ? w984.c_str() : "the random source's form"); }
+            { std::string w986c; const bool ok986c = r986c_selftest(w986c);   // v9.8zh (round 986c): pure (no socket, no file, no wait)
+              st_line("selftest: round 986c's pieces M986c %s%s\n", ok986c ? "ok (5c.23 as built, off by default: the option's default and its one name; HN: (A) with two_halves off the head's record is RB (J)'s RBJ_V49A, on another; (B) a member's near list (DIR-I147), the third NEARQ in a second n 0, malformed NEARQs dropped; (C) the walk's 4 NEARQs to 4 networks of the 8 nearest at 120 s, a stranger's and a second NEARA dropped, a busy answerer replaced, a liar's 16 keys of one network: 2 at most in the view, B at most half and measured (DIR-I146, DIR-I161); (D) three strikes; (E) WATCH at the head and the source (DIR-I148); (F) MPONG busy as nonce | 1, nonce | 0 an answer, nothing new sent with it off (DIR-I158, DIR-I159); (G) the kept view (DIR-I160))" : "WRONG at ", ok986c ? "" : w986c.c_str()); }
+            { std::string w986b; const bool ok986b = r986b_selftest(w986b);   // v9.8zg (round 986b): pure (no socket, no file, no wait)
+              const std::string l986b = ok986b ? "ok (3b.2 with the ledger's L12, SUC-I5 and SUC-I6: the codes from a word and from this home's own BACK or refusal 5, the word first; succown's text; the header's succeed_follow12 against the own rule with no code, a BACK of the later SUCCEED winning, a refusal 5 passing the pick on, none when all lost; 3b.13c, WK-I37 to WK-I40: 2,049 ids in three pages, each with its proof cut in parts, joined and checked alone, a part missing, another's proof, a changed byte and another head refused; PAY_DPGQ and PAY_DPGA made and read, their forms out of rule refused; the server's pace; the first page with no file; the CARRY line; the option off by default" + (w986b.empty() ? std::string() : "; " + w986b) + ")" : "WRONG at " + w986b;
+              st_line("selftest: round 986b's pieces M986b %s\n", l986b.c_str()); }
+            { std::string w986; const bool ok986 = r986_selftest(w986);   // v9.8zf (round 986): pure (no socket, no file, no wait)
+              const std::string l986 = ok986 ? "ok (5a, DIR-I157: the suspend notice's rule by system, the directory, the two options and gdbus found, Linux on where gdbus is and silent where it is not; PATH's first folder that holds gdbus, an empty, relative or quoted folder never searched; 3b.2, SUC-I1 and SUC-I2: the held SUCCEEDs of an old owner that check, the ledger's word followed, a word naming a key no held SUCCEED names lets none in, without a word the earliest time and equal times the smaller key; no word held by default" + (w986.empty() ? std::string() : "; " + w986) + ")" : "WRONG at " + w986;
+              st_line("selftest: round 986's pieces M986 %s\n", l986.c_str()); }
             { std::string w983; const bool ok983 = r983_selftest(w983);   // v9.8zd (round 983): pure (no socket, no file, no wait)
               st_line("selftest: round 983's pieces M983 %s%s\n", !ok983 ? "WRONG at " : "ok (directory-spec 10.17.5, DIR-I153 to DIR-I156: --dir-look off by default and its line then refused, the looks' table: two looks, four cores, 600 s after the last asking, an ended look frees only its own cores; a look's file named with the model, its row, the block's cards told from another's; 3b.13e, WK-I28 to WK-I31: --pay-kinds' two sums off by default, a relayed pair's bytes by the sender's id and folded by its two ids, the rows, directory answers told from pushes at the answerer and at the asker, a counting core sends what its twin sends)", ok983 ? "" : w983.c_str()); }
             { std::string w982; const bool ok982 = r982_selftest(w982);   // v9.8zc (round 982): pure (no socket, no file, no wait)
@@ -18440,7 +19019,7 @@ int main(int argc, char ** argv) {
         dir_w_load(); dir_proven_load(); dir_proof2_read(); dir_trust_read();   // v9.5g (3a.2, 3a.3)
         { const std::string e = dir_own_load(); if (!e.empty()) { fprintf(stderr, "%s\n", e.c_str()); return 1; } }   // v9.5j (3b): the pairing, the owner's key, its REVOKEs
 #ifdef MT_PAY
-        { const std::string e = pay_load(); if (!e.empty()) { fprintf(stderr, "%s\n", e.c_str()); return 1; } wk_load(); }   // v9.8s (economy-protocol-spec 15): the signers file, what was held of the owner's payee
+        { const std::string e = pay_load(); if (!e.empty()) { fprintf(stderr, "%s\n", e.c_str()); return 1; } wk_load(); r986s_load(); r986b_own_load(); }   /* v9.8zf (round 986; SUC-I3): the kept words checked again */   // v9.8s (economy-protocol-spec 15): the signers file, what was held of the owner's payee
 #endif
         dir_day_load((uint32_t) (dir_unix_s() / 86400)); if (dir_day_ok && dc_kind_min < 2 && dc_dmin_obs <= 20) { mtcard::proof_make(dir_day.pk, dc_dmin_obs, dir_day_nonce); dir_day_proof_ok = true; dir_day_card = dir_day_card_build(); if (!dir_day_card.empty()) { dir_day_t_card = now(); dir_write(dir_d + "/day.card", dir_day_card, false); } }   // (kind 1, the lab: the day card at once)
         tlog("DIR: the directory in %s%s%s; the sequence goes on from %llu%s\n", dir_d.c_str(), dir_own_d.empty() ? "" : (", hand-over cards from " + dir_own_d).c_str(), dir_cards_d.empty() ? "" : (", the view to " + dir_cards_d).c_str(),
@@ -18569,11 +19148,14 @@ int main(int argc, char ** argv) {
       if (e && getenv("MTL_TEST")) { test_drop_set(e); tlog("TESTDROP %s (MTL_DROP_FROM_PORTS)\n", e); fflush(stdout); }
       else if (e) { tlog("TESTDROP: MTL_DROP_FROM_PORTS without MTL_TEST: ignored (link-spec 16)\n"); fflush(stdout); } }
     {   // v9.8v (round 965; directory-spec 5a, DIR-I115): the system's suspend notice, for a node with the directory
+        int sus_os = 2; bool sus_gd = false;   // v9.8zf (round 986; 5a, DIR-I157): Linux by default where gdbus is found; --no-suspend-notice: off on every system
 #ifdef _WIN32
-        const bool want = dir_on;
-#else
-        const bool want = dir_on && sus_arg;
+        sus_os = 0;
+#elif defined(__linux__)
+        sus_os = 1; sus_gd = dir_on && !sus_off && sus_gdbus_find();
 #endif
+        const int sus_rule = sus_want_rule(sus_os, dir_on, sus_arg, sus_off, sus_gd); const bool want = sus_rule == 1;
+        if (sus_rule == 2) { tlog("DIR: the system's suspend notice cannot be had on this system: no gdbus on PATH (directory-spec 5a)\n"); fflush(stdout); }   // (only when --suspend-notice asked for it: else nothing is said)
         if (want) { const bool ok = sus_register(); tlog("DIR: the system's suspend notice %s (directory-spec 5a)\n", ok ? "is watched: every held core says its LEAVE before a sleep" : "cannot be had on this system: a sleep is a crash, then a wake"); fflush(stdout); }
     }
     for (auto & ra : relay_args) { sockaddr_in a{}; if (!parse_hostport(ra, a)) { fprintf(stderr, "--relay %s: bad address\n", ra.c_str()); return 2; } relay_add(a, true); }

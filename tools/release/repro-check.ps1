@@ -2,7 +2,8 @@
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\release\repro-check.ps1 [-Commit HEAD]
 # Two folders under %TEMP% (outside the source tree), each the commit's sources only (git archive: nothing uncommitted, nothing
 # ignored); in each, mt-node (tools\mt-link\build-msvc.ps1 -Repro), mt-card (tools\release\build-repro.ps1) and agg-sim
-# (tools\obs\build-agg-sim.ps1 -Repro); the SHA-256 of each pair compared, the .exe only (4e's trap: never a PDB); each
+# (tools\obs\build-agg-sim.ps1 -Repro; with -Release, round 986: mt-node's two builds take -Release, the gate of its test switches);
+# the SHA-256 of each pair compared, the .exe only (4e's trap: never a PDB); each
 # mt-node's --selftest read. Prints "REPRO <program> SAME <sha256>" or "REPRO <program> DIFFERS a.. b..", then
 # "ALL SAME" when all three are; exit 0 then, 1 otherwise. The folders are left where they are (their path printed).
 # The lab's stand-in for two builders: two folders on one PC, the same Visual Studio: named NOT independent (the second
@@ -222,7 +223,8 @@ $sum = @{}
 foreach ($side in 'a', 'b') {
   $d = Join-Path $root $side; New-Item -ItemType Directory -Force $d | Out-Null
   & "$env:SystemRoot\System32\tar.exe" -xf $tar -C $d; if ($LASTEXITCODE -ne 0) { "STOP: tar failed in $d"; exit 1 }
-  & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $d 'tools\mt-link\build-msvc.ps1') -Name repro -Repro | Select-Object -Last 2
+  $nodeRel = @(); if ($Release) { $nodeRel = @('-Release') }   # round 986 (decision 295; link-spec 14a): the release's mt-node gates its test switches
+  & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $d 'tools\mt-link\build-msvc.ps1') -Name repro -Repro @nodeRel | Select-Object -Last 3
   & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $d 'tools\release\build-repro.ps1') -What mt-card -Name repro | Select-Object -Last 1
   & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $d 'tools\obs\build-agg-sim.ps1') -Name agg-sim-repro -Repro | Select-Object -Last 1   # (its -Name is the whole file name; round 314)
   $exes = @{ 'mt-node' = (Join-Path $d 'tools\mt-link\out\mt-node-repro.exe'); 'mt-card' = (Join-Path $d 'tools\release\out\mt-card-repro.exe'); 'agg-sim' = (Join-Path $d 'tools\obs\out\agg-sim-repro.exe') }

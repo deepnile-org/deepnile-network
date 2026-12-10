@@ -207,9 +207,11 @@ public:
         hk.card_issued = [this](const std::string & k) { auto v = view_.find(k); return v == view_.end() ? -1e18 : v->second.issued; };   // v9.6c (5a.14, DIR-I63): a card in the store (not one kept apart)
         hk.heads = []() { return std::vector<std::string>(); };   // (03.8: the events go to the observers by event_out)
         hk.event_to = [this](double, const std::string & k, const std::string & b) {   // v9.7q (5a.21 (2)): an EVENTS body as UPDATE to the observers whose TOPs hold key k (a subject's proof to its heads)
-            for (auto & o : sv_.observers_of(k)) send(o, hdr(view::F_UPDATE, c_.block) + b); };
+            std::vector<std::string> obs = sv_.observers_of(k); if (c_.vw.two_halves) for (auto & w : sv_.watchers_of(k)) if (std::find(obs.begin(), obs.end(), w) == obs.end()) obs.push_back(w);   // (round 986c, 5c.23 (5): the observers watching it)
+            for (auto & o : obs) send(o, hdr(view::F_UPDATE, c_.block) + b); };
         hk.event_out = [this](double t, const std::string & e, const std::string & except) {   // 03.8 (5c): UPDATE to the observers whose TOPs hold its subject
-            if (e.size() < 33) return; const std::string subj = ku(e.substr(1, 32)); const std::vector<std::string> obs = sv_.observers_of(subj);
+            if (e.size() < 33) return; const std::string subj = ku(e.substr(1, 32)); std::vector<std::string> obs = sv_.observers_of(subj);
+            if (c_.vw.two_halves) for (auto & w : sv_.watchers_of(subj)) if (std::find(obs.begin(), obs.end(), w) == obs.end()) obs.push_back(w);   // (round 986c, 5c.23 (5), DIR-I148: its events to the observers watching it; never its cards)
             for (auto & o : obs) if (o != except) send(o, hdr(view::F_UPDATE, c_.block) + std::string(1, '\1') + e);
             if ((uint8_t) e[0] == swarm::E_LEAVE && subj == c_.key && except.empty()) { bye_measured(t, e, obs); bye_heard(t, e, obs); } };   // (v9.8c, 5a.25 (3): and to every key that reached us or is passive, over a session up)   // v9.5s (5a.5): our own goodbye also straight to the keys that measured us
         hk.inc_raised = [this](uint32_t n) { inc_raised(n); };
@@ -254,7 +256,17 @@ public:
         vh.counts = [this](uint16_t & m, uint16_t & r) { size_t a = have_own_ ? 1 : 0, b = have_own_ && own_.room ? 1 : 0; for (auto & kv : view_) { a++; if (kv.second.room) b++; } m = (uint16_t) std::min<size_t>(a, 65535); r = (uint16_t) std::min<size_t>(b, 65535);
             if (c_.h.counts_lie >= 0) m = r = (uint16_t) std::min(c_.h.counts_lie, 65535); };   // (03.9's liar: AV3, AV3b)
         vh.alive_of = [this](const std::string & k) { return c_.member && sw_.started() ? sw_.alive_of(k) : std::string(); };   // round 722 (5c.14, DIR-I97)
+        vh.ku = [this](const std::string & w) { return ku(w); };   // round 986c (5c.23 (5)): WATCH's keys
         sv_.setup(c_.vw, vh, &rng_);
+        if (c_.vw.two_halves) {   // round 986c (directory-spec 5c.23 (2)): a member core's near list (off: never set up, never ticked)
+            view::Near::Hooks nh; nh.out = vh.out;
+            nh.held = [this](const std::string & k) { auto it = view_.find(k); return it != view_.end() && it->second.issued + it->second.life >= t_last_; };
+            nh.id_of = [this](const std::string & k) { auto it = view_.find(k); return it == view_.end() ? std::string() : sp_.id_of(k, it->second.seq); };
+            nh.net_of = [this](const std::string & k) { return net_of(k); }; nh.young = [this](const std::string & k) { return young_of(k); };
+            nh.gone = [this](const std::string & k) { const int st = sw_.state_of(k); return st == swarm::M_SUSPECT || st == swarm::M_DEAD || st == swarm::M_LEFT; };
+            nh.ku = [this](const std::string & w) { return ku(w); };
+            nh.fetch = [this](const std::string & from, const std::string & id) { sp_.fetch(t_last_, from, id, spread::K_CARD); };
+            nr_.setup(c_.vw, nh, c_.key, &rng_); }
         view::Observer::Hooks oh;   // 03.8: the head's side
         oh.out = vh.out;
         oh.entries = [this]() { std::vector<std::string> v; for (auto & e : entries_) v.push_back(e.key); for (auto & k : contacts_) if (std::find(v.begin(), v.end(), k) == v.end()) v.push_back(k); return v; };
@@ -506,7 +518,7 @@ public:
         sp_.tick(t);   // 03.7: the IHAVE batches, the GRAFT timers, the anti-entropy
         if (c_.dialback) { db_.tick(t); const bool r = db_.reachable(t);   // 03.10 (13): the verdict; a change re-issues the card (field 14: DIR-I25) and moves the announce rule
             if (r != db_was_) { db_was_ = r; if (have_own_ && c_.member && own_.wire.empty()) publish(t); } }   // (the emulator's; its 10 s between issues kept: m5)
-        if (c_.member) { sv_.tick(t); own_view_tick(t); } else ob_.tick(t);   // 03.8: the TOPs and heartbeats it serves; the head's draw, sources, hiding count and measures; v9.5z (5c.9): a held and wanted block's head view from its own store
+        if (c_.member) { sv_.tick(t); own_view_tick(t); if (c_.vw.two_halves) near_tick(t); } else ob_.tick(t);   // (round 986c, 5c.23 (2): its near list)   // 03.8: the TOPs and heartbeats it serves; the head's draw, sources, hiding count and measures; v9.5z (5c.9): a held and wanted block's head view from its own store
         pend_tick(t); meet_tick(t); search_tick(t); member_join_tick(t);
     }
     void on_message(const DirIn & m) {
@@ -521,6 +533,10 @@ public:
             if (b.compare(1, 8, sid(c_.block)) != 0) { n_drop_++; return; }
             if (!sw_.started()) sw_.start(m.t);
             t_last_ = m.t; if (c_.member) reached_note(m.t, m.from_key, ty); sw_.frame(m.t, m.from_key, ty, b.substr(HDR)); member_join_tick(m.t); return;   // (v9.8c, 5a.25 (1): who reached us)   // (v9.5o: the frame's time before the gate reads a card's freshness)
+        }
+        if (c_.vw.two_halves && view::is_nh_frame(ty)) {   // round 986c (directory-spec 5c.23): NEARQ, NEARA, WATCH, of its own block's swarm only
+            if (b.compare(1, 8, sid(c_.block)) != 0) { n_drop_++; return; }
+            t_last_ = m.t; nh_in(m.t, m.from_key, ty, b.substr(HDR)); return;
         }
         if (view::is_frame(ty)) {   // 03.8 (directory-spec 5c): a head's view, of its own block's swarm only
             if (b.compare(1, 8, sid(c_.block)) != 0) { n_drop_++; return; }
@@ -580,6 +596,34 @@ private:
     std::map<std::string, double> asked_; std::set<uint16_t> wants_; std::vector<DirOut> out_; std::vector<DirEvent> evs_;
     Card own_; bool have_own_ = false, joined_ = false; uint64_t seq_ = 0; double t_issued_ = 0, t_jf_ = -1e9, pub_due_ = -1;
     spread::Spread sp_; int cur_round_ = 0; bool cur_sync_ = false; uint64_t n_rate_drop_ = 0, n_local_ = 0, twice_n_ = 0;   // 03.7
+    // ---- round 986c (directory-spec 5c.23): the member's near list, its measuring contacts, the dispatch of the new frames (two_halves only)
+    view::Near nr_; view::MpBusy mpc_; double t_nsample_ = -1e18; uint64_t n_mp_busy_ = 0, n_nh_off_ = 0;
+    void near_tick(double t) {
+        if (!have_own_) return; nr_.start(t);
+        if (t >= t_nsample_) { t_nsample_ = t + 10.0;   // its sample: the union over the three hour-salts of the TOP its store gives its own key (5c.9's P)
+            std::vector<view::Cand> cs = cands(); cs.erase(std::remove_if(cs.begin(), cs.end(), [&](const view::Cand & x) { return x.key == c_.key; }), cs.end());
+            const uint32_t hr = (uint32_t) (unix_s(t) / 3600.0); std::set<std::string> P;
+            for (int s = 0; s < 3; s++) for (auto & k : view::top_of(view::top_target(kw(c_.key), hr, s), cs, c_.vw.top_n, c_.vw.top_net, c_.vw.top_young)) P.insert(k);
+            nr_.sample(std::vector<std::string>(P.begin(), P.end())); }
+        nr_.tick(t);
+    }
+    void nh_in(double t, const std::string & from, uint8_t ty, const std::string & b) {
+        if (ty == view::F_NEARQ) { if (c_.member && have_own_) nr_.nearq(t, from, b); else n_nh_off_++; return; }
+        if (ty == view::F_NEARA) { if (c_.member) nr_.neara(t, from, b); else ob_.frame(t, from, ty, b); return; }
+        if (ty == view::F_WATCH) { if (c_.member) sv_.watch(t, from, b); else n_nh_off_++; return; }
+    }
+public:
+    std::string nh_text() const {   // round 986c: the two halves' counts of this core (a read; mt-node's `dir status` with --dir-two-halves)
+        char s[512];
+        if (c_.member) snprintf(s, sizeof s, "member near=%u nearq_in=%llu neara_out=%llu busy_out=%llu nearq_out=%llu named=%llu meas=%llu drop=%llu mp_busy=%llu watch_in=%llu watch_drop=%llu",
+            (unsigned) nr_.list(t_last_).size(), (unsigned long long) nr_.n_q_in, (unsigned long long) nr_.n_a_out, (unsigned long long) nr_.n_busy_out, (unsigned long long) nr_.n_q_out, (unsigned long long) nr_.n_named, (unsigned long long) nr_.n_meas, (unsigned long long) nr_.n_drop, (unsigned long long) n_mp_busy_, (unsigned long long) sv_.n_watch_in, (unsigned long long) sv_.n_watch_drop);
+        else snprintf(s, sizeof s, "head walks=%llu nearq=%llu neara=%llu busy=%llu drop=%llu named=%llu over=%llu strikes=%llu b=%u kept=%u kept_out=%llu watch=%llu mp_busy_in=%llu",
+            (unsigned long long) ob_.n_walks, (unsigned long long) ob_.n_nh_q, (unsigned long long) ob_.n_nh_a, (unsigned long long) ob_.n_nh_busy, (unsigned long long) ob_.n_nh_drop, (unsigned long long) ob_.n_nh_named, (unsigned long long) ob_.n_nh_over, (unsigned long long) ob_.n_nh_strikes, (unsigned) ob_.b_keys(view_cap_).size(), (unsigned) ob_.kept_keys().size(), (unsigned long long) ob_.n_kept_out, (unsigned long long) ob_.n_watch_sent, (unsigned long long) ob_.n_busy_in);
+        return s;
+    }
+    view::Near & near_list() { return nr_; }
+    std::string frame_hdr(uint8_t ty) const { return hdr(ty, c_.block); }   // round 986c: a frame's header of this core's swarm (dir-emu's HN4 injects NEARQs)
+private:
     view::Serve sv_; view::Observer ob_; int view_cap_ = 32; std::map<std::string, std::string> k32_; std::map<std::string, double> sample_last_; std::map<std::string, std::pair<double, int>> mping_n_;   // 03.8
     std::string k32(const std::string & k) { auto it = k32_.find(k); if (it != k32_.end()) return it->second; if (k32_.size() > 65536) k32_.clear(); return k32_[k] = dirmeet::key32(k); }
     // v9.5z (directory-spec 5c.9, DIR-I60): a held and wanted block's head view from this member core's own store. Each second its
@@ -621,7 +665,9 @@ private:
         }
         case view::F_MPING: {
             if (b.size() != 8) return; auto & q = mping_n_[from]; if (t - q.first >= 1.0) { q.first = t; q.second = 0; } if (++q.second > 4) return;   // 4 a key a second
-            if (mping_n_.size() > 4096) mping_n_.clear(); if (c_.member) measured(t, from); send(from, hdr(view::F_MPONG, c_.block) + b); return;   // (v9.5s, 5a.5: who measured us)
+            if (mping_n_.size() > 4096) mping_n_.clear(); if (c_.member) measured(t, from);
+            if (c_.vw.two_halves && c_.member && mpc_.busy(t, from, c_.vw.mp_contacts, c_.vw.mp_contact_s)) { n_mp_busy_++; send(from, hdr(view::F_MPONG, c_.block) + b + std::string(1, '\1')); return; }   // round 986c (5c.23 (6), DIR-I159): busy as nonce | 1; busy 0 stays 8 bytes
+            send(from, hdr(view::F_MPONG, c_.block) + b); return;   // (v9.5s, 5a.5: who measured us)
         }
         case view::F_UPDATE: if (!c_.member && b.size() >= 1) { if (!sw_.started()) sw_.start(t); sw_.frame(t, from, swarm::F_EVENTS, b); } return;   // the events of its TOPs' keys: the head's member table (a DEAD or LEAVE takes a card out)
         case view::F_TOP: {
@@ -631,6 +677,7 @@ private:
         }
         case view::F_SAMPLE_REPLY: case view::F_MPONG:
             if (!c_.member && !joined_ && ty == view::F_SAMPLE_REPLY) { joined_ = true; ev(t, EV_JOINED, from, "a SAMPLE"); }   // (WH1: a card's door from an entry)
+            if (c_.vw.two_halves && c_.member && ty == view::F_MPONG && nr_.pong(t, from, b)) return;   // round 986c (5c.23 (2)): its near list's own measure
             if (!c_.member || (ty == view::F_MPONG && ob_.own())) ob_.frame(t, from, ty, b); return;   // (v9.5z, 5c.9: a held and wanted core's measures)
         default: return;
         }

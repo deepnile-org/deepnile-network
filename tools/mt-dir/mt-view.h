@@ -58,9 +58,33 @@ struct ViewConf {
     // fresh is asked again twice (at miss_s and probe_gap_s later) and emptied probe_gap_s after the second OBSERVE; with it on, a
     // replacement takes a spare only from a draw that ended within spare_s, and never a key B3 passes over
     bool rb4 = false; double probe_gap_s = 3, spare_s = 60;
+    // round 986c (directory-spec 5c.23 as built; 5c.11's rules (1)-(7); decision 226; plan 12), OFF by default: the head's view in
+    // two halves (A: P and the kept view; B: the walk's measured named keys), the member's near list and NEARA, WATCH, MPONG's busy
+    // byte. Off: nothing of it runs (DIR-I158: RB (J)'s record RBJ_V49A)
+    bool two_halves = false;
+    int near_n = 16, near_net = 2, near_young = 1, near_ask = 4, near_pool = 8, near_meas_cap = 16, nearq_a_s = 2, named_max = 64;
+    double near_first_s = 60, near_every_s = 600, near_age_s = 1800, near_wait_s = 10;   // a member's list: first exchange, every 10 min, keys measured within 30 min, a named card's 10 s
+    int walk_ask = 4, walk_pool = 8, walk_rounds = 2, walk_meas_max = 16, strike_n = 3;
+    double walk_first_s = 120, walk_every_s = 1800, walk_wait_s = 2, walk_round_s = 30, ask_again_s = 1800, strike_s = 3600, named_s = 3600;
+    double kept_s = 43200; int kept_lost = 2;                                           // rule (4): 12 hours, two lost re-measures
+    int watch_max = 48, watch_frame = 24; double watch_gap_s = 60, watch_part_s = 5;    // rule (5), DIR-I148
+    int mp_contacts = 24; double mp_contact_s = 15;                                     // rule (7), DIR-I159
 };
 enum : uint8_t { F_OBSERVE = 0x30, F_TOP = 0x31, F_UPDATE = 0x32, F_UNOBSERVE = 0x33, F_SAMPLE = 0x34, F_SAMPLE_REPLY = 0x35, F_MPING = 0x38, F_MPONG = 0x39 };
 inline bool is_frame(uint8_t t) { return (t >= F_OBSERVE && t <= F_SAMPLE_REPLY) || t == F_MPING || t == F_MPONG; }
+enum : uint8_t { F_NEARA = 0x3B, F_WATCH = 0x3C, F_NEARQ = 0x3D };   // round 986c (5c.23): taken only with two_halves on (off: an unknown frame, as before)
+inline bool is_nh_frame(uint8_t t) { return t == F_NEARA || t == F_WATCH || t == F_NEARQ; }
+// round 986c (5c.23 (6), DIR-I159): a member's measuring contacts, the keys whose MPING came in the last `win` s; a new key beyond
+// `cap` of them is answered busy (pure but for its table)
+struct MpBusy {
+    std::map<std::string, double> last;
+    bool busy(double t, const std::string & k, int cap, double win) {
+        for (auto it = last.begin(); it != last.end();) { if (t - it->second >= win) it = last.erase(it); else ++it; }
+        auto it = last.find(k); if (it != last.end()) { it->second = t; return false; }
+        if ((int) last.size() >= cap) return true;
+        last[k] = t; return false;
+    }
+};
 static const uint8_t SALT_REFUSED = 0xFF;
 static const size_t ID_B = 40;
 
@@ -96,7 +120,26 @@ public:
         std::function<bool(const std::string &)> obs_ok;              // the host's cap (24 a device)
         std::function<void(uint16_t &, uint16_t &)> counts;           // its members (ALIVE) and those with room
         std::function<std::string(const std::string &)> alive_of;     // round 722 (5c.14): the ALIVE kept of a key held ALIVE at incarnation >= 1 ("" none)
+        std::function<std::string(const std::string &)> ku;           // round 986c (5c.23): a wire key -> the key (WATCH's keys; unset: the wire key)
     };
+    uint64_t n_watch_in = 0, n_watch_drop = 0;   // round 986c (5c.23 (5)): WATCH frames taken, and dropped (a stranger's, too soon, malformed, past 48)
+    // round 986c (directory-spec 5c.23 (5), DIR-I148): a WATCH from an observer: part 0 replaces its watched set (once in watch_gap_s),
+    // part 1 adds within watch_part_s of it, watch_max keys at most; anything else dropped and counted
+    void watch(double t, const std::string & from, const std::string & b) {
+        auto it = obs_.find(from); if (it == obs_.end() || b.size() < 2) { n_watch_drop++; return; }
+        const uint8_t part = (uint8_t) b[0], n = (uint8_t) b[1];
+        if (part > 1 || n > c_.watch_frame || b.size() != 2 + 32 * (size_t) n) { n_watch_drop++; return; }
+        Obs & o = it->second;
+        if (part == 0) { if (t - o.t_w0 < c_.watch_gap_s) { n_watch_drop++; return; } o.watched.clear(); o.t_w0 = t; }
+        else if (t - o.t_w0 > c_.watch_part_s) { n_watch_drop++; return; }
+        n_watch_in++;
+        for (size_t i = 0; i < n; i++) { const std::string w = b.substr(2 + 32 * i, 32); const std::string k = h_.ku ? h_.ku(w) : w;
+            if ((int) o.watched.size() >= c_.watch_max && !o.watched.count(k)) { n_watch_drop++; break; } o.watched.insert(k); }
+    }
+    std::vector<std::string> watchers_of(const std::string & key) const {   // round 986c: the observers watching that key (its events go to them; never its cards)
+        std::vector<std::string> v; for (auto & kv : obs_) if (kv.second.watched.count(key)) v.push_back(kv.first); return v;
+    }
+    size_t watched_n(const std::string & obs) const { auto it = obs_.find(obs); return it == obs_.end() ? 0 : it->second.watched.size(); }
     uint64_t n_alive_top = 0, n_alive_again = 0;   // round 722 (5c.14): ALIVEs sent with a TOP that newly lists their key, and their second copies
     uint64_t n_tops = 0, n_beats = 0, n_refused = 0, n_dropped = 0, n_tops_obs = 0;   // (round 535: n_tops_obs, the TOPs sent at an OBSERVE at once; a count only)
     void setup(const ViewConf & c, const Hooks & h, dirmeet::Drbg * rng) { c_ = c; h_ = h; rng_ = rng; }
@@ -145,7 +188,8 @@ public:
 private:
     struct Obs { uint8_t salts = 0; int want = 16; std::string net; std::map<int, std::vector<std::string>> keys; std::map<int, double> t_sent; std::set<int> dirty;
                  std::map<std::string, int> alive_sent;   // round 722 (5c.14): a listed key's ALIVE copies sent (1 or 2); a key that leaves its lists leaves it
-                 double t_hb = 0, t_seen = 0, due = -1; uint32_t hour = 0; std::string target[3], k32[3]; };
+                 double t_hb = 0, t_seen = 0, due = -1; uint32_t hour = 0; std::string target[3], k32[3];
+                 std::set<std::string> watched; double t_w0 = -1e18; };   // (round 986c, 5c.23 (5): its watched keys, its last part 0)
     ViewConf c_; Hooks h_; dirmeet::Drbg * rng_ = nullptr; std::map<std::string, Obs> obs_;
     uint32_t hour_now() const { return (uint32_t) (h_.unix_now() / 3600.0); }
     void set_hour(const std::string & k, Obs & o, uint32_t hr) { o.hour = hr; o.due = -1; for (int s = 0; s < 3; s++) o.target[s] = top_target(h_.kw(k), hr, s); }
@@ -198,6 +242,91 @@ inline std::string sample_reply(const std::vector<std::string> & targets, const 
     }
     return m;
 }
+
+// ---------------------------------------------------------------- round 986c: the member's near list (directory-spec 5c.23 (2), rule (6), DIR-I147)
+// A member core keeps the keys of its swarm nearest it by its own measured trip: its sample (the TOP its own store gives its own
+// key, the host's each 10 s) and the keys its exchange's NEARAs name (each 10 minutes, NEARQ to 4 of its 8 nearest), measured by
+// its own MPINGs (16 new a 10 minutes). It answers a NEARQ from its list as it stands, 2 answers a second over every asker
+class Near {
+public:
+    struct Hooks {
+        std::function<void(const std::string &, uint8_t, const std::string &)> out;
+        std::function<bool(const std::string &)> held;                 // a fresh card of that key in its store
+        std::function<std::string(const std::string &)> id_of;         // the held card's id (key | sequence), "" none
+        std::function<std::string(const std::string &)> net_of;
+        std::function<bool(const std::string &)> young, gone;          // gone: held SUSPECT, DEAD or LEFT (unset: none)
+        std::function<std::string(const std::string &)> ku;
+        std::function<void(const std::string &, const std::string &)> fetch;   // GRAFT that id from that key (5b)
+    };
+    uint64_t n_q_in = 0, n_a_out = 0, n_busy_out = 0, n_drop = 0, n_q_out = 0, n_a_in = 0, n_named = 0, n_meas = 0;
+    std::vector<std::string> lie;   // a NAMED TEST SWITCH (5c.23's HN2; dir-emu's near liar): when set, every NEARA names these keys (their ids by id_of) and nothing else
+    void setup(const ViewConf & c, const Hooks & h, const std::string & me, dirmeet::Drbg * rng) { c_ = c; h_ = h; me_ = me; rng_ = rng; }
+    void start(double t) { if (t0_ < 0) { t0_ = t; t_ex_ = t + c_.near_first_s; } }
+    void sample(const std::vector<std::string> & P) { sample_ = P; }
+    std::vector<std::string> list(double t) const {   // DIR-I147: measured by itself within near_age_s, its card fresh, nearest first, 2 a network, 1 young a network, near_n
+        struct E { double r; std::string k; }; std::vector<E> v;
+        for (auto & kv : m_) { const M & m = kv.second; if (kv.first == me_ || m.rtt < 0 || m.rtt >= 1e8 || t - m.t_done > c_.near_age_s) continue;
+            if (!h_.held(kv.first) || (h_.gone && h_.gone(kv.first))) continue; v.push_back({ m.rtt, kv.first }); }
+        std::sort(v.begin(), v.end(), [](const E & a, const E & b) { if (a.r != b.r) return a.r < b.r; return a.k < b.k; });
+        std::vector<std::string> out; std::map<std::string, int> per, yper;
+        for (auto & e : v) { if ((int) out.size() >= c_.near_n) break; const std::string net = h_.net_of(e.k); const bool y = h_.young && h_.young(e.k);
+            if (!net.empty()) { if (per[net] >= c_.near_net) continue; if (y && yper[net] >= c_.near_young) continue; per[net]++; if (y) yper[net]++; } out.push_back(e.k); }
+        return out;
+    }
+    void nearq(double t, const std::string & from, const std::string & b) {   // a NEARQ: answered from the list as it stands
+        if (b.size() != 1 || (uint8_t) b[0] == 0 || (uint8_t) b[0] > 16) { n_drop++; return; }
+        n_q_in++; while (!ans_.empty() && t - ans_.front() >= 1.0) ans_.pop_front();
+        std::string m;
+        if ((int) ans_.size() >= c_.nearq_a_s) { m.push_back('\0'); n_busy_out++; }   // busy: NEARA n 0
+        else { ans_.push_back(t); const size_t want = (uint8_t) b[0]; std::vector<std::string> ids;
+            for (auto & k : lie.empty() ? list(t) : lie) { if (ids.size() >= want) break; if (k == from) continue; const std::string id = h_.id_of(k); if (id.size() == ID_B) ids.push_back(id); }
+            m.push_back((char) ids.size()); for (auto & id : ids) m += id; }
+        h_.out(from, F_NEARA, m); n_a_out++;
+    }
+    void neara(double t, const std::string & from, const std::string & b) {   // its exchange's answer: only from a key it asked in the last 10 s, once
+        auto a = asked_.find(from); const size_t n = b.empty() ? 0 : (uint8_t) b[0];
+        if (a == asked_.end() || t - a->second > c_.near_wait_s || b.empty() || n > 16 || b.size() != 1 + ID_B * n) { n_drop++; return; }
+        asked_.erase(a); n_a_in++;
+        for (size_t i = 0; i < n; i++) { const std::string id = b.substr(1 + ID_B * i, ID_B); const std::string k = h_.ku(id.substr(0, 32));
+            if (k == me_ || m_.count(k) || named_.count(k) || (int) named_.size() >= c_.named_max) continue;
+            named_[k] = t; n_named++; if (!h_.held(k) && h_.fetch) h_.fetch(from, id); }
+    }
+    bool pong(double t, const std::string & from, const std::string & b) {   // true: an answer to one of its own measures (taken)
+        auto it = m_.find(from); if (it == m_.end() || !it->second.running || b.size() != 8 || b != it->second.nonce) return false;
+        M & m = it->second; if (m.sent > 1) m.got.push_back(t - m.t_sent);
+        if ((int) m.got.size() >= c_.pings - 1) { end(t, m); return true; }
+        ping(t, from, m); return true;
+    }
+    void tick(double t) {
+        if (t0_ < 0) return;
+        for (auto it = m_.begin(); it != m_.end();) { if (h_.gone && h_.gone(it->first)) it = m_.erase(it); else ++it; }   // DEAD or LEFT: out at once
+        for (auto it = named_.begin(); it != named_.end();) { if (!h_.held(it->first) && t - it->second > c_.near_wait_s) it = named_.erase(it); else ++it; }   // its card never came
+        for (auto it = asked_.begin(); it != asked_.end();) { if (t - it->second > c_.near_wait_s) it = asked_.erase(it); else ++it; }
+        for (auto & kv : m_) { M & m = kv.second; if (!m.running || t - m.t_sent < c_.ping_wait_s) continue; if (m.sent >= c_.pings + 2) { if (m.got.empty()) { m.got.push_back(1e9); } end(t, m); continue; } ping(t, kv.first, m); }
+        while (!new_.empty() && t - new_.front() >= c_.near_every_s) new_.pop_front();
+        std::vector<std::string> c = sample_; for (auto & kv : named_) if (h_.held(kv.first)) c.push_back(kv.first);
+        int sec = 0; for (auto & x : new_) if (t - x < 1.0) sec++;
+        for (auto & k : c) { if ((int) new_.size() >= c_.near_meas_cap || sec >= c_.meas_new_a_s) break; if (k == me_ || (h_.gone && h_.gone(k))) continue;
+            M & m = m_[k]; if (m.running || t - m.t_done < c_.near_age_s) continue;
+            m.running = true; m.sent = 0; m.got.clear(); new_.push_back(t); sec++; named_.erase(k); ping(t, k, m); }
+        if (t >= t_ex_) { t_ex_ = t + c_.near_every_s; exchange(t); }
+    }
+    double rtt(const std::string & k) const { auto it = m_.find(k); return it == m_.end() ? -1.0 : it->second.rtt; }
+private:
+    struct M { double rtt = -1, t_done = -1e18, t_sent = 0; int sent = 0; bool running = false; std::string nonce; std::vector<double> got; };
+    ViewConf c_; Hooks h_; std::string me_; dirmeet::Drbg * rng_ = nullptr; double t0_ = -1, t_ex_ = 0;
+    std::map<std::string, M> m_; std::map<std::string, double> named_, asked_; std::deque<double> new_, ans_; std::vector<std::string> sample_;
+    void ping(double t, const std::string & k, M & m) { m.nonce = rng_->bytes(8); m.t_sent = t; m.sent++; h_.out(k, F_MPING, m.nonce); }
+    void end(double t, M & m) { std::vector<double> g = m.got; std::sort(g.begin(), g.end()); m.rtt = g[g.size() / 2]; m.t_done = t; m.running = false; n_meas++; }
+    void exchange(double t) {   // NEARQ to near_ask of its near_pool nearest, one a network first, drawn at random
+        std::vector<std::string> pool = list(t); if ((int) pool.size() > c_.near_pool) pool.resize((size_t) c_.near_pool);
+        for (size_t i = pool.size(); i > 1; i--) std::swap(pool[i - 1], pool[(size_t) rng_->below(i)]);
+        std::vector<std::string> to; std::set<std::string> nets;
+        for (auto & k : pool) { if ((int) to.size() >= c_.near_ask) break; if (nets.insert(h_.net_of(k)).second) to.push_back(k); }
+        for (auto & k : pool) { if ((int) to.size() >= c_.near_ask) break; if (std::find(to.begin(), to.end(), k) == to.end()) to.push_back(k); }
+        for (auto & k : to) { h_.out(k, F_NEARQ, std::string(1, (char) 16)); asked_[k] = t; n_q_out++; }
+    }
+};
 
 // ---------------------------------------------------------------- the head's side
 inline bool kept_rank_selftest(std::string & why);   // round 907 (5c.18): the selftest RK, below (a friend of the Observer)
@@ -279,7 +408,8 @@ public:
     bool on() const { return on_; }
     void start(double t) { if (on_) return; on_ = true; t_turn_ = t + c_.redraw_s; t_retry_ = t; }
     void stop() { for (auto & s : src_) if (!s.key.empty()) h_.out(s.key, F_UNOBSERVE, std::string()); for (auto & s : src_) s = Src(); old_.clear(); on_ = false; draw_ = Draw(); ver_++; answered_ = false; last_ = Draw(); prev_ = Draw(); repick_at_ = -1; own_ = false; own_p_.clear();
-        for (auto & K : kept_) K.clear(); unans_.clear(); heard_at_.clear(); t_hrun0_ = t_hlast_ = t_b2_ = t_ctl_ = -1e18; spare_t_.clear(); }   // (round 922: 5c.19's state; round 977: B4's)
+        for (auto & K : kept_) K.clear(); unans_.clear(); heard_at_.clear(); t_hrun0_ = t_hlast_ = t_b2_ = t_ctl_ = -1e18; spare_t_.clear();   // (round 922: 5c.19's state; round 977: B4's)
+        named_.clear(); kview_.clear(); rq_.clear(); ra_.clear(); replaced_.clear(); pool_rest_.clear(); wsent_.clear(); wround_ = 0; t_walk_ = t_first_meas_ = -1; hour2_ = 0; }   // (round 986c, 5c.23: the walk's state; the strikes and the asked times stay)
     // v9.5z (directory-spec 5c.9, DIR-I60): a held and wanted block's head view, from its member core. The host gives, each second,
     // the ranked set (the union over the three salts of the TOP its own store gives its own target: what an honest source holding
     // that store lists for this key; its own card left out) and its store's counts (the claim). Nothing is drawn, no source
@@ -310,7 +440,9 @@ public:
         return ranked_now();
     }
     std::vector<std::string> view(int n = -1) const {   // the 32 best of P by its own measured trip (unmeasured last; 03.3: then its own weight, then XOR to its own key), 2 a network, 1 young a network
-        if (n < 0) n = c_.view_n; std::vector<std::string> P = ranked(); const std::string me32 = h_.k32(me_);
+        if (n < 0) n = c_.view_n;
+        if (c_.two_halves && !own_) return view_split(n, nullptr);   // round 986c (5c.23 (1)): A and B; off: the code below, v9.8zg's
+        std::vector<std::string> P = ranked(); const std::string me32 = h_.k32(me_);
         struct E { double r, w; std::string x, k; };
         std::vector<E> v;
         std::vector<double> sts; if (h_.step) for (auto & k : P) sts.push_back(h_.step(k));   // round 438 (10.14): the block's step times, the median for a key with none
@@ -328,6 +460,7 @@ public:
     bool answered() const { if (answered_ || own_) return true; for (auto & s : src_) if (!s.key.empty() && s.cm >= 0) return true; return false; }   // 03.9: a source has answered (the block is measured; v9.5r, 12.10: once, since the start: its sources all gone, it stays measured)
     void frame(double t, const std::string & from, uint8_t type, const std::string & b) {
         t_now_ = t; if (own_ && type != F_MPONG) return;   // v9.5z (5c.9): its own mode takes its measures' answers only
+        if (type == F_NEARA) { if (c_.two_halves) neara_in(t, from, b); return; }   // round 986c (5c.23 (3)): the walk's answers
         if (type == F_SAMPLE_REPLY) { sample_in(t, from, b); return; }
         if (type == F_MPONG) { pong(t, from, b); return; }
         if (type != F_TOP || b.size() < 22) return;
@@ -369,7 +502,134 @@ public:
             for (int k = 0; k < 3; k++) { const int i = (turn_ + k) % 3; if (!src_[i].key.empty() && !src_[i].kept) { turn_ = i + 1; n_turns++; src_[i].turn = true; start_draw(t, i); break; } } }
         if (t >= t_hide_) { t_hide_ = t + c_.hide_every_s; hiding(t); gives(t); }   // (v9.5x, 5c.8: gives)
         measures(t);
+        if (c_.two_halves) nh_tick(t);   // round 986c (5c.23): the kept view, the named keys, the walk, WATCH
         if (t >= t_prune_) { t_prune_ = t + c_.prune_s; prune(t); }
+    }
+    // ---- round 986c (directory-spec 5c.23 as built): counts and reads (nothing of the head changes by a read)
+    uint64_t n_walks = 0, n_nh_q = 0, n_nh_a = 0, n_nh_busy = 0, n_nh_drop = 0, n_nh_named = 0, n_nh_over = 0, n_nh_strikes = 0, n_watch_sent = 0, n_kept = 0, n_kept_out = 0, n_busy_in = 0;
+    std::vector<std::string> b_keys(int n = -1) const { std::vector<std::string> b; if (!c_.two_halves || own_) return b; (void) view_split(n < 0 ? c_.view_n : n, &b); return b; }   // the view's keys from B
+    std::vector<std::string> kept_keys() const { std::vector<std::string> v; for (auto & kv : kview_) v.push_back(kv.first); return v; }
+    std::vector<std::string> named_keys() const { std::vector<std::string> v; for (auto & kv : named_) v.push_back(kv.first); return v; }
+    bool struck(double t, const std::string & k) const { auto it = strikes_.find(k); if (it == strikes_.end()) return false; int n = 0; for (double x : it->second) if (t - x < c_.strike_s) n++; return n >= c_.strike_n; }
+    int walk_round() const { return wround_; }
+    double walk_next() const { return t_walk_; }
+private:
+    // ---- round 986c (directory-spec 5c.23 (3)-(5)): the walk, the named keys, the kept view, WATCH (only with two_halves)
+    struct Named { std::string by; double t = 0, t_last = 0; int round = 0; bool measured = false; };
+    struct KeptV { double t = 0, t_done = -1e18; int lost = 0; };
+    std::map<std::string, Named> named_; std::map<std::string, KeptV> kview_; std::map<std::string, double> asked_at_, rq_; std::set<std::string> ra_, replaced_;
+    std::map<std::string, std::deque<double>> strikes_; std::vector<std::string> pool_rest_;
+    std::map<std::string, std::pair<double, std::vector<std::string>>> wsent_;
+    int wround_ = 0, rnamed_ = 0; double t_round_ = -1, t_walk_ = -1, t_first_meas_ = -1; uint32_t hour2_ = 0;
+    bool gone2(const std::string & k) const { return h_.held_gone && h_.held_gone(k); }
+    void strike(double t, const std::string & k) { if (k.empty()) return; auto & d = strikes_[k]; d.push_back(t); while (!d.empty() && t - d.front() >= c_.strike_s) d.pop_front(); n_nh_strikes++; }
+    // rule (1): A (P and the kept keys) and B (the named keys measured, not in A); DIR-I30's caps over both; a = n/2 of A, b = n - a of B,
+    // then A's next until n (never a hole); `bout` gets the B keys taken
+    std::vector<std::string> view_split(int n, std::vector<std::string> * bout) const {
+        const std::vector<std::string> P = ranked(); std::set<std::string> As(P.begin(), P.end());
+        for (auto & kv : kview_) if (h_.held(kv.first, 0) && !gone2(kv.first) && !unheard_.count(kv.first)) As.insert(kv.first);
+        std::vector<std::string> Bk;
+        for (auto & kv : named_) { const std::string & k = kv.first; if (As.count(k) || k == me_ || !h_.held(k, 0) || gone2(k) || unheard_.count(k)) continue;
+            auto m = meas_.find(k); if (m == meas_.end() || m->second.rtt < 0 || m->second.rtt >= 1e8) continue; Bk.push_back(k); }
+        const std::vector<std::string> Ak(As.begin(), As.end()); const std::string me32 = h_.k32(me_);
+        std::vector<double> sts; if (h_.step) { for (auto & k : Ak) sts.push_back(h_.step(k)); for (auto & k : Bk) sts.push_back(h_.step(k)); }
+        const double med = step_median(sts);
+        struct E { double r, w; std::string x, k; };
+        auto mk = [&](const std::vector<std::string> & K) { std::vector<E> v;
+            for (auto & k : K) { auto m = meas_.find(k); const double r = order_key(m != meas_.end() && m->second.rtt >= 0 ? m->second.rtt : -1.0, h_.step ? h_.step(k) : -1.0, med);
+                std::string x = h_.k32(k); for (size_t i = 0; i < x.size() && i < me32.size(); i++) x[i] = (char) (x[i] ^ me32[i]); v.push_back({ r, h_.weight ? h_.weight(k) : 1.0, x, k }); }
+            std::sort(v.begin(), v.end(), [](const E & a, const E & b) { if (a.r != b.r) return a.r < b.r; if (a.w != b.w) return a.w > b.w; if (a.x != b.x) return a.x < b.x; return a.k < b.k; });
+            return v; };
+        const std::vector<E> A = mk(Ak), B = mk(Bk);
+        std::map<std::string, int> per, yper; std::set<std::string> took; std::vector<E> out;
+        auto take = [&](const std::vector<E> & L, int limit) { int got = 0;
+            for (auto & e : L) { if (got >= limit || (int) out.size() >= n) break; if (took.count(e.k)) continue; const std::string net = h_.net_of(e.k); const bool y = h_.young(e.k);
+                if (!net.empty()) { if (per[net] >= c_.view_net) continue; if (y && yper[net] >= c_.view_young) continue; per[net]++; if (y) yper[net]++; }
+                took.insert(e.k); out.push_back(e); got++; }
+            return got; };
+        const int a = n / 2, b = n - a;
+        take(A, a); const size_t a1 = out.size(); take(B, b); if (bout) for (size_t i = a1; i < out.size(); i++) bout->push_back(out[i].k);
+        take(A, n);
+        std::sort(out.begin(), out.end(), [](const E & x, const E & y) { if (x.r != y.r) return x.r < y.r; if (x.w != y.w) return x.w > y.w; if (x.x != y.x) return x.x < y.x; return x.k < y.k; });
+        std::vector<std::string> v; for (auto & e : out) v.push_back(e.k); return v;
+    }
+    std::vector<std::string> nh_extra() const {   // the keys measured beside P's: the kept and the named whose card is held, not in P
+        const std::vector<std::string> P = ranked_all_k(); const std::set<std::string> in(P.begin(), P.end()); std::vector<std::string> v;
+        for (auto & kv : kview_) if (!in.count(kv.first) && h_.held(kv.first, 0)) v.push_back(kv.first);
+        for (auto & kv : named_) if (!in.count(kv.first) && !kview_.count(kv.first) && kv.first != me_ && h_.held(kv.first, 0)) v.push_back(kv.first);
+        return v;
+    }
+    void nh_tick(double t) {
+        if (own_) return;   // (5c.9's own mode: no walk, no kept view, no WATCH; named)
+        if (t_first_meas_ < 0) for (auto & kv : meas_) if (!kv.second.running && kv.second.rtt >= 0 && kv.second.rtt < 1e8) { t_first_meas_ = t; t_walk_ = t + c_.walk_first_s; break; }
+        const uint32_t hr = (uint32_t) (h_.unix_now() / 3600.0);   // rule (4): at the hour's first tick, the view then kept
+        if (hour2_ != 0 && hr != hour2_) for (auto & k : view()) if (!kview_.count(k)) { KeptV kv; kv.t = t; kv.t_done = measured_at(k); kview_[k] = kv; n_kept++; }
+        hour2_ = hr;
+        for (auto it = kview_.begin(); it != kview_.end();) { const std::string & k = it->first; KeptV & kv = it->second; bool out = gone2(k) || !h_.held(k, 0) || t - kv.t >= c_.kept_s;   // DIR-I160
+            auto m = meas_.find(k);
+            if (!out && m != meas_.end() && !m->second.running && m->second.t_done > kv.t_done) { kv.t_done = m->second.t_done; if (m->second.rtt >= 1e8) { if (++kv.lost >= c_.kept_lost) out = true; } else kv.lost = 0; }
+            if (out) { n_kept_out++; it = kview_.erase(it); } else ++it; }
+        std::set<std::string> inview; { const auto v = view(); inview.insert(v.begin(), v.end()); }
+        for (auto it = named_.begin(); it != named_.end();) { const std::string & k = it->first; Named & nm = it->second; bool out = false, st = false;
+            if (gone2(k)) { out = st = true; }
+            else if (!h_.held(k, 0)) { if (t - nm.t > c_.near_wait_s) out = st = true; }
+            else { auto m = meas_.find(k); if (m != meas_.end() && !m->second.running && m->second.t_done >= nm.t) { if (!nm.measured && m->second.rtt >= 1e8) out = st = true; else nm.measured = true; } }
+            if (!out && t - nm.t_last >= c_.named_s && !inview.count(k)) out = true;
+            if (st) strike(t, nm.by);
+            if (out) it = named_.erase(it); else ++it; }
+        while ((int) named_.size() > c_.named_max) { auto o = named_.begin(); for (auto it = named_.begin(); it != named_.end(); ++it) if (it->second.t_last < o->second.t_last) o = it; named_.erase(o); }
+        if (wround_ == 0 && t_walk_ >= 0 && t >= t_walk_) { n_walks++; t_walk_ = t + c_.walk_every_s; walk_round(t, 1); }
+        if (wround_ > 0) {
+            for (auto & q : std::map<std::string, double>(rq_)) if (!ra_.count(q.first) && !replaced_.count(q.first) && t - q.second >= c_.walk_wait_s) { replaced_.insert(q.first); ask_next(t); }
+            bool done = t - t_round_ >= c_.walk_wait_s;
+            for (auto & q : rq_) if (!ra_.count(q.first) && t - q.second < c_.walk_wait_s) done = false;
+            for (auto & kv : named_) if (kv.second.round == wround_ && !kv.second.measured) done = false;
+            if (done || t - t_round_ >= c_.walk_round_s) { if (wround_ < c_.walk_rounds) walk_round(t, wround_ + 1); else wround_ = 0; }
+        }
+        watch_tick(t);
+    }
+    void walk_round(double t, int r) {   // rule (2): NEARQ to walk_ask of the walk_pool nearest of the view by its own trip, one a network first, drawn at random
+        wround_ = r; t_round_ = t; rq_.clear(); ra_.clear(); replaced_.clear(); rnamed_ = 0; pool_rest_.clear();
+        std::vector<std::pair<double, std::string>> c;
+        for (auto & k : view()) { if (k == me_ || struck(t, k)) continue; auto a = asked_at_.find(k); if (a != asked_at_.end() && t - a->second < c_.ask_again_s) continue;
+            const double r2 = rtt(k); if (r2 < 0 || r2 >= 1e8) continue; c.push_back({ r2, k }); }
+        std::sort(c.begin(), c.end()); if ((int) c.size() > c_.walk_pool) c.resize((size_t) c_.walk_pool);
+        std::vector<std::string> pool; for (auto & x : c) pool.push_back(x.second);
+        for (size_t i = pool.size(); i > 1; i--) std::swap(pool[i - 1], pool[(size_t) rng_->below(i)]);
+        std::vector<std::string> to; std::set<std::string> nets;
+        for (auto & k : pool) { if ((int) to.size() >= c_.walk_ask) break; if (nets.insert(h_.net_of(k)).second) to.push_back(k); }
+        for (auto & k : pool) { if ((int) to.size() >= c_.walk_ask) break; if (std::find(to.begin(), to.end(), k) == to.end()) to.push_back(k); }
+        for (auto & k : pool) if (std::find(to.begin(), to.end(), k) == to.end()) pool_rest_.push_back(k);
+        for (auto & k : to) ask_walk(t, k);
+    }
+    void ask_walk(double t, const std::string & k) { h_.out(k, F_NEARQ, std::string(1, (char) 16)); rq_[k] = t; asked_at_[k] = t; n_nh_q++; }
+    void ask_next(double t) { while (!pool_rest_.empty()) { const std::string k = pool_rest_.front(); pool_rest_.erase(pool_rest_.begin()); if (rq_.count(k) || struck(t, k)) continue; ask_walk(t, k); return; } }
+    void neara_in(double t, const std::string & from, const std::string & b) {   // DIR-I161: from a key asked in this round, once
+        const size_t n = b.empty() ? 0 : (uint8_t) b[0];
+        if (wround_ == 0 || !rq_.count(from) || ra_.count(from) || b.empty() || n > 16 || b.size() != 1 + ID_B * n) { n_nh_drop++; return; }
+        ra_.insert(from); n_nh_a++;
+        if (n == 0) { n_nh_busy++; if (!replaced_.count(from)) { replaced_.insert(from); ask_next(t); } return; }   // busy or no list: the next of the 8
+        for (size_t i = 0; i < n; i++) { const std::string id = b.substr(1 + ID_B * i, ID_B); const std::string k = h_.ku(id.substr(0, 32));
+            if (k == me_) continue;
+            if (gone2(k)) { strike(t, from); continue; }
+            auto it = named_.find(k);
+            if (it != named_.end()) { it->second.t_last = t; if (!h_.held(k, dirmeet::get_le((const uint8_t *) id.data() + 32, 8))) h_.fetch(from, id); continue; }
+            if (rnamed_ >= c_.walk_meas_max) { n_nh_over++; continue; }
+            Named nm; nm.by = from; nm.t = nm.t_last = t; nm.round = wround_; named_[k] = nm; rnamed_++; n_nh_named++;
+            if (!h_.held(k, dirmeet::get_le((const uint8_t *) id.data() + 32, 8))) h_.fetch(from, id); }
+    }
+    void watch_tick(double t) {   // rule (5): B's keys and the kept keys (48 at most) to 2 sources of two networks, at a change, once a minute a source
+        std::vector<std::string> W = b_keys(); for (auto & kv : kview_) { if ((int) W.size() >= c_.watch_max) break; if (std::find(W.begin(), W.end(), kv.first) == W.end()) W.push_back(kv.first); }
+        if ((int) W.size() > c_.watch_max) W.resize((size_t) c_.watch_max);
+        std::vector<std::string> to; std::string net0;
+        for (auto & s : src_) if (!s.key.empty() && s.cm >= 0 && to.empty()) { to.push_back(s.key); net0 = h_.net_of(s.key); }
+        for (auto & s : src_) if (!s.key.empty() && s.cm >= 0 && to.size() == 1 && s.key != to[0] && h_.net_of(s.key) != net0) to.push_back(s.key);
+        for (auto & s : src_) if (!s.key.empty() && s.cm >= 0 && to.size() == 1 && s.key != to[0]) to.push_back(s.key);
+        for (auto it = wsent_.begin(); it != wsent_.end();) { if (std::find(to.begin(), to.end(), it->first) == to.end()) it = wsent_.erase(it); else ++it; }
+        for (auto & k : to) { auto & ws = wsent_[k]; if (ws.second == W || (ws.first > 0 && t - ws.first < c_.watch_gap_s + c_.watch_part_s)) continue;   // (65 s: a source's 60 s never drops a late first frame)
+            for (size_t i = 0, part = 0; i < W.size() || part == 0; i += (size_t) c_.watch_frame, part++) { const size_t m = std::min(W.size() - std::min(W.size(), i), (size_t) c_.watch_frame);
+                std::string f(1, (char) (part == 0 ? 0 : 1)); f.push_back((char) m); for (size_t j = i; j < i + m; j++) f += h_.kw(W[j]); h_.out(k, F_WATCH, f); if (W.empty()) break; }
+            ws.first = t; ws.second = W; n_watch_sent++; }
     }
 private:
     bool kept_ok() const { return rk_ver_ == ver_ && rk_t_ >= 0 && t_now_ >= rk_t_ && t_now_ - rk_t_ < 1.0; }   // round 907 (5c.18 rule 3): the lists' version its own, its age in [0, 1) s
@@ -695,9 +955,19 @@ private:
             m = Meas(); m.running = true; m.t_start = t; meas_new_.push_back(t); running++; ping(t, k, m);
             if (second) uh_control(t, k, running);   // round 817 (5c.15 rule 3): another key measured with it
         }
+        if (c_.two_halves && !own_) for (auto & k : nh_extra()) {   // round 986c (5c.23): the kept and the named keys, under the same caps
+            if (running >= c_.meas_at_once || (int) meas_new_.size() >= c_.meas_new_a_s) break;
+            Meas & m = meas_[k]; if (m.running || t - m.t_done < again_s(k)) continue;
+            m = Meas(); m.running = true; m.t_start = t; meas_new_.push_back(t); running++; ping(t, k, m);
+        }
     }
     void ping(double t, const std::string & k, Meas & m) { m.nonce = rng_->bytes(8); m.t_sent = t; m.sent++; if (m.nonces.size() < 8) m.nonces.push_back(m.nonce); h_.out(k, F_MPING, m.nonce); }
     void pong(double t, const std::string & from, const std::string & b) {
+        if (c_.two_halves && b.size() == 9) {   // round 986c (5c.23 (6), DIR-I159): nonce | busy; busy 1 ends the measure, the key last until its next re-measure
+            if ((uint8_t) b[8] == 0) { pong(t, from, b.substr(0, 8)); return; }
+            auto bt = meas_.find(from); if (bt == meas_.end() || !bt->second.running || b.compare(0, 8, bt->second.nonce) != 0) return;
+            Meas & m = bt->second; m.running = false; m.t_done = t; m.rtt = -1; m.heard = true; t_pong_ = t; n_busy_in++; if (c_.unheard) uh_heard(t, from, "a busy answer");
+            return; }
         auto it = meas_.find(from); if (it == meas_.end()) return; Meas & m = it->second;
         if (!m.running || b != m.nonce) {   // round 827 (5c.15 (1b)): an answer to an earlier MPING of the key's last measure (a slow answer, or a burst once a session still opening came up): heard, no trip taken
             if (c_.unheard && c_.uh_late && std::find(m.nonces.begin(), m.nonces.end(), b) != m.nonces.end()) { if (m.running) m.heard = true; t_pong_ = t; n_uh_late++; uh_heard(t, from, "a late answer"); }
@@ -718,6 +988,7 @@ private:
         for (auto & K : kept_) for (auto & L : K) for (auto & id : L.second.ids) keep.insert(h_.ku(id.substr(0, 32)));   // (round 922, 5c.19 B1 rule 5: the slots' kept lists)
         for (auto & sp : spares_) for (auto & k : sp.second) keep.insert(k);
         for (auto & k : h_.known()) keep.insert(k);
+        if (c_.two_halves) { for (auto & kv : named_) keep.insert(kv.first); for (auto & kv : kview_) keep.insert(kv.first); }   // round 986c (5c.23): the named and the kept keys' cards
         for (auto & k : h_.store()) if (!keep.count(k)) h_.drop(t, k);
         for (auto it = meas_.begin(); it != meas_.end();) { if (!keep.count(it->first) && !it->second.running) { uh_forget(it->first); it = meas_.erase(it); } else ++it; }   // (round 817, 5c.15 rule 6)
     }
@@ -1521,6 +1792,141 @@ inline bool rb4_selftest(std::string & why) {
             X.tick(68.0);
             if (X.H.n_b4 != 1 || X.H.n_b4_old != 1 || !X.H.sources()[0].empty() || X.sent(F_SAMPLE) <= s0) return bad("(N) B4: a spare from a draw that ended 61 s before was taken, or no draw of the slot's own was sent");
         }
+    }
+    return true;
+}
+
+// ---- round 986c: the selftest HN (directory-spec 5c.23 as built; mt-node's M986c, dir-emu's --dir-selftest line HN). (A) off: RB (J)'s
+// record is RBJ_V49A, on another; (B) a member's Near: its NEARA only from keys it measured within 30 minutes, 16 at most, 2 a network,
+// 1 young a network; the third NEARQ in a second n 0; malformed NEARQs dropped unanswered; (C) a head's walk: 4 NEARQs to 4 networks
+// of its 8 nearest 120 s after its first measure; a stranger's NEARA and a second NEARA of one answerer dropped; a busy answerer
+// replaced; a liar naming 16 keys of one network: at most 2 of it in the view, B at most half, honest named keys in B; (D) three DEAD
+// keys named: three strikes; (E) WATCH: the head's to two sources of two networks; a source's: a stranger's dropped, 48 kept and the
+// 49th refused, a second part 0 within 60 s dropped, watchers_of; (F) MPONG busy: the 25th contact busy, a known one not; a head reads
+// nonce | 1 as busy (unmeasured), nonce | 0 as an answer; off, no new frame sent; (G) the kept view: kept at the hour, a silent key out
+// after two lost re-measures, all out at kept_s
+struct HnHead {
+    double now = 0, U0 = 0; std::set<std::string> held, gone, silent, busy, zero; std::map<std::string, double> delay;
+    std::vector<std::pair<std::string, uint8_t>> out; std::vector<std::string> out_b;
+    struct Due { double t; std::string from; std::string body; }; std::vector<Due> due;
+    ViewConf c; Observer H; dirmeet::Drbg rng; std::map<std::string, std::string> net;
+    static std::string kw(const std::string & k) { std::string w = k; w.resize(32, '\0'); return w; }
+    static std::string ku(const std::string & w) { std::string k = w; while (!k.empty() && k.back() == '\0') k.pop_back(); return k; }
+    std::string nt(const std::string & k) const { auto it = net.find(k); return it == net.end() ? "n-" + k : it->second; }
+    void start(const ViewConf & cc, double u0) {
+        c = cc; U0 = u0; rng.seed("hn-selftest"); Observer::Hooks h;
+        h.out = [this](const std::string & to, uint8_t ty, const std::string & b) { out.push_back({ to, ty }); out_b.push_back(b);
+            if (ty == F_MPING && !silent.count(to)) { auto d = delay.find(to); due.push_back({ now + (d == delay.end() ? 0.05 : d->second), to, b + (busy.count(to) ? std::string(1, '\1') : zero.count(to) ? std::string(1, '\0') : std::string()) }); } };
+        h.entries = []() { return std::vector<std::string>(); }; h.known = []() { return std::vector<std::string>(); };
+        h.held = [this](const std::string & k, uint64_t) { return held.count(k) > 0; };
+        h.net_of = [this](const std::string & k) { return nt(k); }; h.young = [](const std::string &) { return false; };
+        h.issued = [this](const std::string &) { return now - 100.0; };
+        h.fetch = [this](const std::string &, const std::string & id) { held.insert(ku(id.substr(0, 32))); };   // (a named card comes at once)
+        h.store = [this]() { return std::vector<std::string>(held.begin(), held.end()); }; h.drop = [](double, const std::string &) {};
+        h.kw = kw; h.ku = ku; h.k32 = [](const std::string & k) { return dirmeet::b2b(k); };
+        h.unix_now = [this]() { return U0 + now; }; h.note = [](double, const std::string &) {};
+        h.held_gone = [this](const std::string & k) { return gone.count(k) > 0; };
+        for (const char * k : { "p1", "p2", "p3", "p4", "p5", "p6", "p7", "p8" }) { held.insert(k); delay[k] = 0.05 + 0.01 * (k[1] - '0'); }
+        net["p1"] = net["p2"] = "nX";
+        H.setup(c, h, "head", &rng); H.set_sources(now, { "sa", "sb", "sc" });
+    }
+    void top(const std::string & from, int salt, const std::vector<std::string> & keys) {
+        std::string m(1, (char) salt); dirmeet::put_le(m, 8, 2); dirmeet::put_le(m, 4, 2); m += std::string(16, '\0'); m.push_back((char) keys.size());
+        for (auto & k : keys) { m += kw(k); dirmeet::put_le(m, 1, 8); } H.frame(now, from, F_TOP, m); }
+    void neara(const std::string & from, const std::vector<std::string> & keys) {
+        std::string m(1, (char) keys.size()); for (auto & k : keys) { m += kw(k); dirmeet::put_le(m, 1, 8); } H.frame(now, from, F_NEARA, m); }
+    int sent(uint8_t ty, const std::string & to = std::string()) const { int n = 0; for (auto & o : out) if (o.second == ty && (to.empty() || o.first == to)) n++; return n; }
+    void run_to(double t_end) {
+        while (now < t_end - 1e-9) { now += 0.05;
+            for (size_t i = 0; i < due.size(); i++) if (due[i].t > -1 && due[i].t <= now + 1e-9) { Due d = due[i]; due[i].t = -2; H.frame(now, d.from, F_MPONG, d.body); }
+            const long st = (long) (now * 20.0 + 0.5);
+            if (st == 10) { top("sa", 0, { "p1", "p2", "p3" }); top("sa", 1, { "p4", "p5" }); top("sb", 1, { "p4", "p5" }); top("sb", 2, { "p6", "p7", "p8" }); top("sc", 2, { "p6", "p7", "p8" }); top("sc", 0, { "p1", "p2", "p3" }); }
+            if (st > 10 && st % 200 == 0) for (const char * s : { "sa", "sb", "sc" }) { const int i = s[1] == 'a' ? 0 : s[1] == 'b' ? 1 : 2; top(s, i, {}); top(s, (i + 1) % 3, {}); }
+            if (st % 10 == 0) H.tick(now); }
+    }
+};
+inline bool hn_selftest(std::string & why) {
+    auto bad = [&](const std::string & w) { why = w; return false; };
+    // (A)
+    if (std::string(rbj_run(ViewConf())) != RBJ_V49A) return bad("(A) with two_halves off the head's record is not v49a's (RBJ_V49A): the off path moved");
+    { ViewConf on; on.two_halves = true; if (std::string(rbj_run(on)) == RBJ_V49A) return bad("(A) with two_halves on the record is v49a's: the test could not fail"); }
+    // (B) and (F)'s member half
+    {   double t = 1000; std::vector<std::pair<std::string, std::string>> sent; std::map<std::string, std::string> nets; std::set<std::string> young;
+        Near::Hooks h; dirmeet::Drbg rng; rng.seed("hn-near");
+        h.out = [&](const std::string & to, uint8_t ty, const std::string & b) { if (ty == F_MPING) sent.push_back({ to, b }); else sent.push_back({ to, std::string(1, (char) ty) + b }); };
+        h.held = [](const std::string &) { return true; }; h.id_of = [](const std::string & k) { std::string w = k; w.resize(32, '\0'); dirmeet::put_le(w, 1, 8); return w; };
+        h.net_of = [&](const std::string & k) { auto it = nets.find(k); return it == nets.end() ? "n-" + k : it->second; };
+        h.young = [&](const std::string & k) { return young.count(k) > 0; }; h.ku = [](const std::string & w) { std::string k = w; while (!k.empty() && k.back() == '\0') k.pop_back(); return k; };
+        ViewConf c; c.two_halves = true; Near N; N.setup(c, h, "me", &rng); N.start(t);
+        std::vector<std::string> S; for (int i = 0; i < 20; i++) S.push_back("m" + std::to_string(10 + i));
+        nets["m10"] = nets["m11"] = nets["m12"] = "nA"; nets["m13"] = nets["m14"] = "nB"; young.insert("m13"); young.insert("m14");
+        N.sample(S);
+        for (int step = 0; step < 400; step++) { t += 0.05; const std::vector<std::pair<std::string, std::string>> q = sent; sent.clear();
+            for (auto & x : q) if (x.second.size() == 8) N.pong(t, x.first, x.second);   // answered 0.05 s later (a near peer)
+            if (step % 10 == 0) N.tick(t); }
+        const std::vector<std::string> L = N.list(t); int na = 0, ny = 0; for (auto & k : L) { if (k == "m10" || k == "m11" || k == "m12") na++; if (young.count(k)) ny++; }
+        if (L.empty() || L.size() > 16 || na > 2 || ny > 1) return bad("(B) a member's list broke DIR-I147 (16 at most, 2 a network, 1 young key a network) or is empty: " + std::to_string(L.size()) + " " + std::to_string(na) + " " + std::to_string(ny));
+        if (!N.list(t + 1801).empty()) return bad("(B) a key measured more than 30 minutes before still listed");
+        sent.clear(); N.nearq(t, "h1", std::string(1, (char) 16)); N.nearq(t + 0.1, "h2", std::string(1, (char) 16)); N.nearq(t + 0.2, "h3", std::string(1, (char) 16));
+        if (sent.size() != 3 || (uint8_t) sent[0].second[1] == 0 || (uint8_t) sent[2].second[1] != 0 || sent[0].second.size() != 2 + ID_B * (uint8_t) sent[0].second[1]) return bad("(B) the third NEARQ in a second not answered n 0 (HN4), or the first not from the list");
+        const uint64_t d0 = N.n_drop; sent.clear(); N.nearq(t + 5, "h4", std::string()); N.nearq(t + 5, "h4", std::string(1, '\0')); N.nearq(t + 5, "h4", std::string(1, (char) 17)); N.nearq(t + 5, "h4", std::string(2, (char) 4));
+        if (!sent.empty() || N.n_drop != d0 + 4) return bad("(B) a malformed NEARQ answered or not counted");
+        N.neara(t + 5, "h9", std::string(1, '\0')); if (N.n_drop != d0 + 5) return bad("(B) a NEARA from a key it never asked taken");
+        MpBusy mb; for (int i = 0; i < 24; i++) if (mb.busy(0.1 * i, "c" + std::to_string(i), 24, 15)) return bad("(F) one of the first 24 measuring contacts answered busy");
+        if (!mb.busy(3.0, "c24", 24, 15)) return bad("(F) the 25th measuring contact not answered busy");
+        if (mb.busy(3.1, "c5", 24, 15)) return bad("(F) a contact already held answered busy");
+        if (mb.busy(20.0, "c25", 24, 15)) return bad("(F) a new contact busy after the others' 15 s");
+    }
+    // (C) to (G): a head in memory; the hour turns at its 300th second
+    ViewConf c; c.two_halves = true; c.hide_min = 1 << 20; c.redraw_s = 1e9; c.meas_again_s = 20; c.kept_s = 200;
+    HnHead X; X.busy.insert("p8"); X.zero.insert("p7"); X.start(c, 1794960000.0 + 3300.0);
+    X.run_to(119); if (X.sent(F_NEARQ) != 0) return bad("(C) a NEARQ before 120 s after the first measure");
+    while (X.sent(F_NEARQ) == 0 && X.now < 130) X.run_to(X.now + 0.05);   // (the first round: answered at once, before any answerer is 2 s late)
+    std::vector<std::string> q; for (auto & o : X.out) if (o.second == F_NEARQ) q.push_back(o.first);
+    { std::set<std::string> nets; for (auto & k : q) nets.insert(X.nt(k)); if (q.size() != 4 || nets.size() != 4) return bad("(C) the walk did not ask 4 answerers of 4 networks: " + std::to_string(q.size())); }
+    if (X.H.rtt("p8") != -1 || X.H.n_busy_in < 1) return bad("(F) a head took nonce | 1 as an answer, not busy");
+    if (!(X.H.rtt("p7") > 0 && X.H.rtt("p7") < 1)) return bad("(F) a head did not take nonce | 0 as an answer");
+    std::vector<std::string> liars; for (int i = 0; i < 16; i++) { const std::string k = "c" + std::to_string(i); liars.push_back(k); X.net[k] = "nL"; X.delay[k] = 0.01; }
+    for (const char * k : { "b0", "b1", "b2" }) X.delay[k] = 0.02;
+    for (const char * k : { "d0", "d1", "d2" }) X.gone.insert(k);
+    const uint64_t dr = X.H.n_nh_drop;
+    X.neara("zz", { "b0" }); if (X.H.n_nh_drop != dr + 1) return bad("(C) a NEARA from a key not asked taken (DIR-I161)");
+    X.neara(q[1], { "b0", "b1", "b2" }); X.neara(q[1], { "b2" }); X.neara(q[0], liars); X.neara(q[2], { "d0", "d1", "d2" });
+    if (X.H.n_nh_drop != dr + 2) return bad("(C) a second NEARA of one answerer taken");
+    const int nq = X.sent(F_NEARQ); X.H.frame(X.now, q[3], F_NEARA, std::string(1, '\0'));
+    if (X.sent(F_NEARQ) != nq + 1) return bad("(C) a busy answerer not replaced by the next of the 8");
+    if (!X.H.struck(X.now, q[2])) return bad("(D) three DEAD keys named gave no three strikes");
+    X.run_to(160);
+    { const std::vector<std::string> v = X.H.view(), b = X.H.b_keys(); int nl = 0; for (auto & k : v) if (X.nt(k) == "nL") nl++;
+      if (nl > 2) return bad("(C) a liar's network holds " + std::to_string(nl) + " keys of the view (DIR-I30 over A and B)");
+      if ((int) b.size() > c.view_n / 2 || std::find(b.begin(), b.end(), std::string("b0")) == b.end()) return bad("(C) B over half the view, or an honest named key measured and not in B (DIR-I146)");
+      for (auto & k : b) if (X.H.rtt(k) < 0 || X.H.rtt(k) >= 1e8) return bad("(C) a key in B the head never measured"); }
+    { int w = 0; std::set<std::string> nets; for (size_t i = 0; i < X.out.size(); i++) if (X.out[i].second == F_WATCH) { w++; nets.insert(X.nt(X.out[i].first)); if ((uint8_t) X.out_b[i][0] != 0 || (uint8_t) X.out_b[i][1] == 0) return bad("(E) the head's WATCH is not a part 0 of its B keys"); }
+      if (w != 2 || nets.size() != 2) return bad("(E) the head's WATCH not sent to 2 sources of two networks: " + std::to_string(w)); }
+    X.run_to(301); const std::vector<std::string> kept = X.H.kept_keys();
+    if (kept.size() < 8 || std::find(kept.begin(), kept.end(), std::string("p1")) == kept.end()) return bad("(G) the view not kept at the hour");
+    X.silent.insert("p1"); X.run_to(420);
+    { const auto k2 = X.H.kept_keys(); if (std::find(k2.begin(), k2.end(), std::string("p1")) != k2.end() || k2.empty()) return bad("(G) a kept key silent for two re-measures still kept, or every kept key gone early"); }
+    X.run_to(520); if (!X.H.kept_keys().empty()) return bad("(G) a kept key past kept_s still kept");
+    // (E) a source's side, (F) off
+    {   Serve::Hooks h; std::vector<std::string> o; h.out = [&](const std::string & to, uint8_t, const std::string &) { o.push_back(to); };
+        h.cands = [](const std::string &) { return std::vector<Cand>(); }; h.id_of = [](const std::string &) { return std::string(); };
+        h.kw = HnHead::kw; h.ku = HnHead::ku; h.unix_now = []() { return 1794960600.0; }; h.net_of = [](const std::string & k) { return "n-" + k; };
+        h.obs_ok = [](const std::string &) { return true; };
+        ViewConf cs; cs.two_halves = true; Serve S; dirmeet::Drbg r; r.seed("hn-serve"); S.setup(cs, h, &r);
+        S.observe(1.0, "h1", 16, 3);
+        auto wf = [](int part, int from, int n) { std::string m(1, (char) part); m.push_back((char) n); for (int i = 0; i < n; i++) m += HnHead::kw("w" + std::to_string(from + i)); return m; };
+        S.watch(1.5, "h9", wf(0, 0, 3)); if (S.n_watch_drop != 1 || S.watched_n("h9") != 0) return bad("(E) a stranger's WATCH taken");
+        S.watch(2.0, "h1", wf(0, 0, 24)); S.watch(3.0, "h1", wf(1, 24, 24)); if (S.watched_n("h1") != 48) return bad("(E) two parts of 24 not taken");
+        S.watch(4.0, "h1", wf(1, 48, 1)); if (S.watched_n("h1") != 48) return bad("(E) a 49th watched key taken");
+        S.watch(30.0, "h1", wf(0, 60, 2)); if (S.watched_n("h1") != 48) return bad("(E) a second part 0 within 60 s taken");
+        S.watch(70.0, "h1", wf(2, 0, 1)); S.watch(70.0, "h1", wf(0, 0, 25)); if (S.watched_n("h1") != 48) return bad("(E) a malformed WATCH taken");
+        const auto w = S.watchers_of("w30"); if (w.size() != 1 || w[0] != "h1" || !S.watchers_of("w60").empty()) return bad("(E) watchers_of wrong");
+        S.watch(70.0, "h1", wf(0, 60, 2)); if (S.watched_n("h1") != 2) return bad("(E) a part 0 after 60 s did not replace the set");
+    }
+    {   ViewConf off; off.hide_min = 1 << 20; off.redraw_s = 1e9; HnHead Y; Y.busy.insert("p8"); Y.start(off, 1794960000.0 + 600.0); Y.run_to(200);
+        if (Y.sent(F_NEARQ) || Y.sent(F_WATCH) || Y.sent(F_NEARA)) return bad("(F) a head with two_halves off sent a new frame (DIR-I158)");
+        if (Y.H.n_busy_in != 0) return bad("(F) a head with two_halves off read a 9-byte MPONG");
     }
     return true;
 }

@@ -49,7 +49,8 @@ Round 969, part 3 (9 Dec 2026; 9a.15's pieces 7 and 9, each off by default): `--
 from the other sources after 500 ms; a source that gave nothing in a minute asked for a card it lists, replaced after three
 asks unanswered; SIM-C23, SC25), `--sample-tag` (5c.4 (2), 5c.5, 5c.6: a SAMPLE's answer carries its draw's targets and is
 read only against that draw, a late one too; a late disagreement finishes the draw again; DIR-I47, SC26). Pieces 8
-(`--half-open P`) and 10 (`--view 5c11`) were left whole in round 969: neither option exists.
+(`--half-open P`) and 10 (`--view 5c11`) were left whole in round 969: neither option existed then (piece 8 came in
+round 977, piece 10 in round 986c: below).
 Round 974, part 1 (9 Dec 2026; open item 34 (h): the faults round 969 found here, the first four): SIM-C18 counted in a run
 with `--regraft` (9a.15's piece 1: a GRAFT to one announcer more than twice for one card; SC27); the selfchecks' list below
 brought to the file's; MEAS_AGAIN_S's 9 minutes named by their decision (12.1); with `--sample-tag` an entry silent at its
@@ -69,13 +70,25 @@ last two ended draws'; SC30), `--update-any` (5a.5, 5c: a head takes an UPDATE's
 source or a replaced one; SC31).
 Round 974, part 4 (9 Dec 2026): a ninth fault, of the selfcheck itself: SC26 kept its second result in t0, the selfcheck's
 start time, so the selfcheck's last line (its count and its seconds) ended in a TypeError; that result is t26 now.
+Round 986c (10 Dec 2026; directory-spec 9a.15's piece 10, 5c.23; decision 226; open item 33 (e)): topk's
+`--view 5c11` (off by default: `--view today` is the run before 986c, draw for draw, with no key of its own). A block's
+view is A, the head's best 16 of P (today's TOP by XOR, three salts) and the kept view (5c.11 (4): the last 11 hours'
+P, a key kept while online since), and B, at most 16 from a NEAR walk over the members' own near lists (16 long, 3 T-Man
+exchanges over the member's own TOP; 2 rounds; 4 answerers drawn at random among the head's 8 nearest, of 4 networks);
+both ordered by the head's step time + 2 x its measured trip (rule (3)); DIR-I30's caps (2 a network, 1 young key a
+network) over A and B together; A takes what B leaves; B never more than A (DIR-I146). The chooser takes its K of the
+view by the same key. `--near-liar N`: N colluding networks of 4 keys each, in the head's city with a 1-2 ms access
+delay, answer every NEARQ with each other and serve nothing. Under 'view 5c11 (round 986c)': the ratios (within 5%,
+15%, p95), DIR-I6 restated (33 (b)), B's share and the liars' share of it (bound 2 N), the hot spots; model checks
+SIM-C7 and SIM-C16 over A and B, SIM-C25 (DIR-I146); SC32. WATCH is not modelled (a static snapshot); the other
+shortcuts are named at the code. Written and compiled only: no run.
 What is not modelled is named in directory-spec 9a.5. The memory bound (the guide's rule: the drive): `mem_estimate`
 runs before anything is allocated; a size over --mem-max-gb (2 GB) is refused, and nothing over 8 GB ever starts; the
 process's own memory is read every 65,536 events and the run stops (exit 3) over the bound.
   python swarmsim.py --mode swarm --members 600 --minutes 60 --seed 1 --case SS1 --json out.json
   python swarmsim.py --mode domains --seed 1 --case SS6 --json out.json
   python swarmsim.py --mode topk --members 100000 --chains 1000 --seed 1 --case SS7 --json out.json
-  python swarmsim.py --selfcheck          (the model's own checks SC1-SC31: seconds, a few hundred members at most;
+  python swarmsim.py --selfcheck          (the model's own checks SC1-SC32: seconds, a few hundred members at most;
                                           round 974: the text said SC1-SC15 while the file held SC1-SC26)
 """
 import argparse, bisect, heapq, json, math, os, random, sys, time
@@ -309,6 +322,9 @@ def mem_estimate(A):
         meas = M * K * 2e3                      # the pending measures and results
         return int(1.5 * (base + nodes + heads + sess + events + meas))
     n = A.members
+    if A.mode == 'topk' and A.view == '5c11':   # round 986c: the near lists' and samples' caches (~2.5 kB a member at
+        # most: 4 lists of 16 and a sample of 48 a block held), the hot-spot counts, the kept views' measures a head
+        return int(1.5 * (base + n * 900 + n * 2500 + A.chains * 6e3))
     return int(1.5 * (base + n * 900 + (A.chains if A.mode == 'topk' else A.heads) * 2e3))
 
 
@@ -4369,16 +4385,210 @@ def run_topk(A):
     KCH = A.chooser_k                              # round 552: the chooser's candidates a block (chain-spec 8's K)
     MR = random.Random(A.seed * 7919 + 5520)        # round 552: --top mixed's sources and their measures, a stream apart
     over_net = 0                                    # SIM-C16: a view holding more than 2 of one NET
+    # round 986c (directory-spec 9a.15's piece 10, 5c.23): --view 5c11, 5c.11's rules (1)-(4) and (6) (round 362's
+    # scratch model, experiments/r362-topk4.py, ported to the NET of 552 and the chooser's K). Off by default: with
+    # --view today nothing below runs; with it the draws above stay today's (its own come from streams apart), so the
+    # result's today figures are the same heads' and the 5c11 figures sit beside them.
+    # Named (what the model leaves out): WATCH and its UPDATEs (a static snapshot, nothing leaves); the near lists as
+    # T-Man after 3 exchanges over static members, a member's exchange asking its 4 nearest (rule (6) draws 4 of its 8);
+    # the head's step times exact (W.cms; the block layer's error and coverage not modelled), a liar's the median;
+    # the kept view's candidates measured once, now; the walk's cards always checkable, no strikes (the 3 bad lists in
+    # an hour), no busy answer (the NEARQ cap 2/s and MPING's 24 contacts counted, never enforced); 5c.23's 16 named
+    # measures a round counted, not enforced (round 362 measured every named key); the walk one at a block, not every
+    # 30 minutes; the liars enter every honest list where its own trip ranks them (as if their answers to the members'
+    # exchanges had spread them fully); they are not in P (their identity share of A not drawn) and serve nothing (a
+    # chain is chosen from the view's honest rest); the members' own exchange asks not counted in the NEARQ rate.
+    FIVE = A.view == '5c11'
+    if FIVE:
+        C1_ = 0x9E3779B97F4A7C15
+        HALF5, NEAR_L, NEAR_X, NEAR_ASK = VIEW_N // 2, 16, 3, 4   # 5c.11 (1), (6): halves of 16; lists 16; 3 exchanges
+        WALK_ASK, WALK_POOL, WALK_ROUNDS = 4, 8, 2                 # (2): 4 answerers of the 8 nearest, 2 rounds
+        KEPT_H, WALK_S, NEARQ_CAP, MPING_CAP, NAMED_CAP = 12, 1800.0, 2.0, 24, 16   # (4) 12 h; 5c.23's caps
+        LIAR_KEYS, LIAR_ACC_MS = 4, (1.0, 2.0)                     # --near-liar: keys a network; a rented host's delay
+        VR = random.Random(A.seed * 1000003 + 986)                 # the walk's draws and the new measures, a stream apart
+        LR = random.Random(A.seed * 1000003 + 9863)                # the liars' keys and access delays
+        cmsmed = sorted(W.cms)[n // 2]                             # (3): a key with no step time measured: the median
+        AGE = [-ON_H * math.log(max(1e-12, ((mix64(W.key[i] ^ 0x5EED5EED) & 0xFFFFFFFF) + 0.5) / 4294967296.0))
+               for i in range(n)]                                  # a member's on-period so far (h): memoryless, fixed
+        NC = {}                                                    # the members' samples and near lists (static)
+        F5 = {'heads': 0, 'heads_region': {}, 'ask': {}, 'inview': {}, 'meas': {}, 'rk': [], 'rw': [], 'ro': [],
+              'ra': [], 'c7': 0, 'c16': 0, 'c25': 0, 'bsh': [], 'bsz': [], 'lsh': [], 'lmax': 0, 'named': [],
+              'measured': [], 'stopped_early': None}
+        liars = []
+        if A.near_liar > 0:   # N colluding networks, LIAR_KEYS keys each, old keys; placed at each head's city below
+            nbn, nba = max(W.net) + 1, max(W.asn) + 1
+            for j in range(A.near_liar * LIAR_KEYS):
+                liars.append(len(W.key))
+                for arr_, v_ in ((W.city, 0), (W.region, 0), (W.acc, 1.0), (W.ms, 0.0), (W.up, 1.0), (W.first, 0),
+                                 (W.last, UNITS - 1), (W.young, 0), (W.online, 0), (W.load, 0), (W.wire, 0.0),
+                                 (W.cms, cmsmed)):
+                    arr_.append(v_)
+                W.key.append(LR.getrandbits(63))
+                W.net.append(nbn + j // LIAR_KEYS)
+                W.asn.append(nba + j // LIAR_KEYS)
+        liarset = set(liars)
+
+        def ptrip(a_, x):   # a member's own measured one-way trip to x: the true trip (1 +- 8.7%, uniform), fixed a pair
+            k0, k1 = (a_, x) if a_ < x else (x, a_)
+            e_ = ((mix64(k0 * C1_ + k1 * 0xC2B2AE3D27D4EB4F + 99) & 0xFFFFFFFF) / 4294967296.0 - 0.5) * 0.173
+            return (W.cm[W.city[a_]][W.city[x]] + W.acc[a_] + W.acc[x]) * (1.0 + e_)
+
+        def sample5(a_, b_, sw_, gk):   # (6) (a): the TOP its own store gives its own key, three salts
+            ck = ('s', a_, b_, gk)
+            s_ = NC.get(ck)
+            if s_ is None:
+                s_ = set()
+                for sl in range(SALTS):
+                    s_.update(top16(W, sw_, mix64(W.key[a_] * C1_ + sl * 7919 + 17) & M63, net=NETS))
+                s_.discard(a_)
+                s_ = NC[ck] = tuple(sorted(s_))
+            return s_
+
+        def near5(a_, b_, sw_, gk, r_):   # (6) (b): exchange r_ of T-Man: its sample, its list and its 4 nearest's lists
+            ck = ('n', a_, b_, gk, r_)
+            l_ = NC.get(ck)
+            if l_ is not None:
+                return l_
+            c_ = set(sample5(a_, b_, sw_, gk))
+            if r_ > 0:
+                prev = near5(a_, b_, sw_, gk, r_ - 1)
+                c_.update(prev)
+                for x in prev[:NEAR_ASK]:
+                    c_.update(near5(x, b_, sw_, gk, r_ - 1))
+                c_.discard(a_)
+            l_ = NC[ck] = tuple(capped(W, sorted(c_, key=lambda x: ptrip(a_, x)), NEAR_L, NETS))   # DIR-I147's caps
+            return l_
+
+        def neara(a_, b_, sw_, gk):   # a NEARA: an honest member's list as it stands; a liar's: the colluders
+            if a_ in liarset:
+                return liars[:NEAR_L]
+            l_ = near5(a_, b_, sw_, gk, NEAR_X)
+            if liars:
+                l_ = capped(W, sorted(set(l_) | liarset, key=lambda x: ptrip(a_, x)), NEAR_L, NETS)
+            return l_
+
+        def capj(order, k_, pre):   # DIR-I30's caps (2 a NET, 1 young key a NET) counted over A and B together
+            pn, py = {}, {}
+            for i in pre:
+                pn[NETS[i]] = pn.get(NETS[i], 0) + 1
+                if W.young[i]:
+                    py[NETS[i]] = 1
+            out = []
+            if k_ <= 0:
+                return out
+            for i in order:
+                nt = NETS[i]
+                if pn.get(nt, 0) >= 2 or (W.young[i] and py.get(nt, 0) >= 1):
+                    continue
+                if W.young[i]:
+                    py[nt] = 1
+                pn[nt] = pn.get(nt, 0) + 1
+                out.append(i)
+                if len(out) == k_:
+                    break
+            return out
+
+        def view5(b_, g_, sw_, u_, meas_, owd_, hk_):
+            # one block's view by 5c.11: returns the chooser's honest K, the view's honest rest, B, the measured keys
+            # (honest), the oracle of K (true step + 2 x true trip)
+            gk = g_ if W.swarm.get((g_, b_)) else -1
+
+            def mt(i):   # the head's own measured trip: today's measures first, a new one from the stream apart
+                x = meas_.get(i)
+                if x is None:
+                    x = meas_[i] = owd_(i) * max(0.3, VR.gauss(1.0, 0.05))
+                return x
+
+            def okey(i):   # (3): the head's own step time for the block + 2 x its own measured one-way trip
+                return W.cms[i] + 2.0 * mt(i)
+            kept = []
+            for j in range(KEPT_H - 1, 0, -1):   # (4): hour j's P, a key kept while online since (AGE), 32 by the key
+                pj = set()
+                for sl in range(SALTS):
+                    for i in top16(W, sw_, mix64(hk_ * C1_ + sl * 7919 + j * 104729) & M63, net=NETS):
+                        if AGE[i] >= j:
+                            pj.add(i)
+                kept = capped(W, sorted(pj | set(kept), key=okey), VIEW_N, NETS)
+            Pset = set(u_) | set(kept)
+            s1 = capped(W, sorted(Pset, key=okey), HALF5, NETS)   # A's 16
+            s1s = set(s1)
+            named, asked, nr = set(), set(), []
+            cur = capped(W, sorted(Pset, key=mt), VIEW_N, NETS)   # the view the first round's answerers come from
+            for _r in range(WALK_ROUNDS):
+                el = [i for i in sorted(cur, key=mt) if i not in asked][:WALK_POOL]
+                VR.shuffle(el)
+                ans, nts = [], set()
+                for i in el:   # (2): 4 of the 8 nearest, at random, of 4 networks, none asked before
+                    if NETS[i] in nts:
+                        continue
+                    ans.append(i)
+                    nts.add(NETS[i])
+                    if len(ans) == WALK_ASK:
+                        break
+                new = set()
+                for a_ in ans:
+                    asked.add(a_)
+                    if a_ < n:
+                        F5['ask'][a_] = F5['ask'].get(a_, 0) + 1
+                    new.update(neara(a_, b_, sw_, gk))
+                nr.append(sum(1 for x in new if x not in meas_))   # named keys measured new this round (cap 16)
+                named |= new
+                cur = s1 + capped(W, sorted(named - s1s, key=mt), VIEW_N - HALF5, NETS)
+            B = capj(sorted(named - s1s, key=okey), min(HALF5, len(s1)), s1)   # DIR-I146: B never more than A
+            Bs = set(B)
+            fill = capj(sorted(Pset - s1s - Bs, key=okey), HALF5 - len(B), s1 + B)   # A takes what B leaves
+            view = s1 + fill + B
+            pn, py, bad = {}, {}, 0
+            for i in view:   # SIM-C16 over A and B together (and the young rule)
+                pn[NETS[i]] = pn.get(NETS[i], 0) + 1
+                if W.young[i]:
+                    py[NETS[i]] = py.get(NETS[i], 0) + 1
+            if any(c > 2 for c in pn.values()) or any(c > 1 for c in py.values()):
+                F5['c16'] += 1
+            if 2 * len(B) > len(view):
+                F5['c25'] += 1   # SIM-C25: DIR-I146, B over half the view
+            lb = sum(1 for x in B if x in liarset)
+            F5['lmax'] = max(F5['lmax'], lb)
+            if B:
+                F5['lsh'].append(lb / len(B))
+            F5['bsz'].append(len(B))
+            F5['bsh'].append(len(B) / len(view) if view else 0.0)
+            F5['named'].extend(nr)
+            for i in view:
+                if i < n:
+                    F5['inview'][i * UNITS + b_] = F5['inview'].get(i * UNITS + b_, 0) + 1
+            chs = sorted(view, key=okey)[:KCH]   # the chooser's K of the view, by the same key
+            orc = capped(W, heapq.nsmallest(4 * KCH, sw_, key=lambda i: W.cms[i] + 2.0 * owd_(i)), KCH, NETS)
+            ms_ = [i for i in meas_ if i < n]
+            F5['measured'].append(len(ms_))
+            return ([i for i in chs if i not in liarset], [i for i in view if i not in liarset], B, ms_, orc)
+
+        def chain5(views):   # chain_dp over per-block sets, a run continued while the member is in the next set
+            sets = [set(v) for v in views]
+
+            def top(m, v, sets=sets):
+                u_ = v
+                while u_ + 1 <= W.last[m] and m in sets[u_ + 1]:
+                    u_ += 1
+                return u_
+            return chain_dp(W, hc, hacc, uw, views, top)
     def swarm_of(g_, b_):
         return W.swarm.get((g_, b_)) or holders[b_]
     def full_top(m, v):
         return W.last[m]
     for _ in range(A.chains):
+        if FIVE and F5['heads'] and F5['heads'] % 50 == 0 and rss_bytes() > mem_limit(A):
+            F5['stopped_early'] = F5['heads']   # round 986c: the process over the memory bound (the guide's rule)
+            break
         hc = bisect.bisect_left(ccum, R.random() * ccum[-1])
         hacc = R.uniform(*ACC_MS)
         hup = R.uniform(5, 40)   # chainsim's user upload
         hk = R.getrandbits(63)
         g = region_of(hc, A.bands)
+        if FIVE:   # round 986c
+            v5 = []
+            for x in liars:   # --near-liar: the colluders sit in this head's city, a low access delay
+                W.city[x], W.region[x], W.acc[x] = hc, g, LR.uniform(*LIAR_ACC_MS)
         def owd(i):
             return W.cm[hc][W.city[i]] + W.acc[i] + hacc
         vx, vl = [], []
@@ -4412,10 +4622,32 @@ def run_topk(A):
             for i in vx[-1]:
                 pn_[NETS[i]] = pn_.get(NETS[i], 0) + 1
             over_net += any(c > 2 for c in pn_.values())
+            if FIVE:   # round 986c: the same block's view by 5c.11, after today's (its measures start from today's)
+                v5.append(view5(b, g, sw, u, meas, owd, hk))
         share40.append(n40 / nn if nn else 0.0)
         sharev40.append(sum(1 for v in vx for i in v if owd(i) <= 40.0) / max(1, sum(len(v) for v in vx)))
         uw = wire_ms(hup)
         best = chain_dp(W, hc, hacc, uw, holders, full_top)
+        if FIVE:   # round 986c: the chooser's K, the whole view, the oracle of K; the best over what the head measured
+            F5['heads'] += 1
+            F5['heads_region'][g] = F5['heads_region'].get(g, 0) + 1
+            hm = set()
+            for t5 in v5:
+                hm.update(t5[3])
+            for i in hm:
+                F5['meas'][i] = F5['meas'].get(i, 0) + 1
+            bm = chain5([t5[3] for t5 in v5])
+            for idx, lst in ((0, F5['rk']), (1, F5['rw']), (4, F5['ro'])):
+                c = chain5([t5[idx] for t5 in v5])
+                r = c / best if best < float('inf') else float('inf')
+                if r < 1.0 - 1e-9:
+                    F5['c7'] += 1   # SIM-C7: a chain from a subset never beats the best over all
+                lst.append(r)
+                if idx == 0:
+                    ra = c / bm if bm < float('inf') else float('inf')
+                    if ra < 1.0 - 1e-9:
+                        F5['c7'] += 1   # nor the best over what the head measured (the view is measured)
+                    F5['ra'].append(ra)
         for views, out in ((vx, rx), (vl, rl)):
             sets = [set(v) for v in views]
             def top(m, v, sets=sets):
@@ -4434,7 +4666,7 @@ def run_topk(A):
                 'ratio_p50': round(pct(f, .5), 4) if f else None, 'ratio_p95': round(pct(f, .95), 4) if f else None,
                 'ratio_max': round(max(f), 4) if f else None, 'no_chain': len(rs) - len(f)}
     sx = st_(rx)
-    return {'mode': 'topk', 'case': A.case, 'seed': A.seed, 'members': n, 'online': sum(W.online), 'bands': A.bands,
+    res_ = {'mode': 'topk', 'case': A.case, 'seed': A.seed, 'members': n, 'online': sum(W.online), 'bands': A.bands,
             'diurnal': A.diurnal, 'hour_local': A.hour if A.diurnal else None, 'chains': A.chains,
             'TOP by XOR (03.8)': sx, 'TOP by true latency (an oracle)': st_(rl),
             'SIM-I14 DIR-I6': {'within_5pct': sx['within_5pct'], 'ok': (sx['within_5pct'] or 0) >= 0.95},
@@ -4444,6 +4676,59 @@ def run_topk(A):
             'model (round 552)': {'net': A.net, 'chooser_k': KCH, 'top': A.top},
             'checks': {'SIM-C7 a chosen chain better than the best': below, 'SIM-C16 a view over 2 of one NET': over_net},
             'wall_s': round(time.time() - t0, 1)}
+    if FIVE:   # round 986c (directory-spec 9a.15's piece 10, 5c.23)
+        def st5(rs):
+            f = [r for r in rs if r < float('inf')]
+            return {'within_1pct': round(sum(1 for r in rs if r <= 1.01) / len(rs), 4) if rs else None,
+                    'within_5pct': round(sum(1 for r in rs if r <= 1.05) / len(rs), 4) if rs else None,
+                    'within_15pct': round(sum(1 for r in rs if r <= 1.15) / len(rs), 4) if rs else None,
+                    'ratio_p50': round(pct(f, .5), 4) if f else None, 'ratio_p95': round(pct(f, .95), 4) if f else None,
+                    'ratio_max': round(max(f), 4) if f else None, 'no_chain': len(rs) - len(f)}
+
+        def mean_(xs):
+            return round(sum(xs) / len(xs), 4) if xs else None
+        sk, sa, so = st5(F5['rk']), st5(F5['ra']), st5(F5['ro'])
+        busiest = {}
+        for key_, c in F5['inview'].items():   # each member's count of views holding it, a block; its region's heads
+            i, b_ = divmod(key_, UNITS)
+            hr = F5['heads_region'].get(W.region[i], 0)
+            if hr >= 20:
+                busiest[(W.region[i], b_)] = max(busiest.get((W.region[i], b_), 0.0), c / hr)
+        bv = sorted(busiest.values())
+        askmax = max(F5['ask'].values()) if F5['ask'] else 0
+        res_['checks']['SIM-C7 (5c11) a chosen chain better than its best'] = F5['c7']
+        res_['checks']['SIM-C16 (5c11) A and B over 2 of one NET or 1 young key'] = F5['c16']
+        res_['checks']['SIM-C25 DIR-I146 B over half the view'] = F5['c25']
+        res_['view 5c11 (round 986c)'] = {
+            'chooser K from A and B': sk, 'the whole view (32), no chooser': st5(F5['rw']),
+            'oracle of K (true step + 2 x trip)': so,
+            'SIM-I14 DIR-I6 restated (33 (b))': {
+                'a_within_1pct_of_the_measured_best': sa['within_1pct'], 'b_within_5pct': sk['within_5pct'],
+                'b_within_15pct': sk['within_15pct'], 'b_ratio_p95': sk['ratio_p95'],
+                'c_oracle_within_5pct': so['within_5pct'],
+                'ok': (sa['within_1pct'] or 0) >= 0.99 and (sk['within_5pct'] or 0) >= 0.60 and
+                (sk['within_15pct'] or 0) >= 0.95},
+            'B': {'B_size_mean': mean_(F5['bsz']), 'share_of_view_mean': mean_(F5['bsh']),
+                  'share_of_view_max': round(max(F5['bsh']), 4) if F5['bsh'] else None,
+                  'liar_share_of_B_mean': mean_(F5['lsh']), 'liar_keys_in_B_max': F5['lmax'],
+                  'liar_bound_2n': 2 * A.near_liar},
+            'walk': {'named_new_a_round_mean': mean_(F5['named']), 'named_new_a_round_max': max(F5['named'])
+                     if F5['named'] else None, 'named_cap_5c23 (not enforced)': NAMED_CAP,
+                     'measured_a_block_mean': mean_(F5['measured'])},
+            'hot spots (the run\'s heads at once)': {
+                'views holding a member, a block: max': max(F5['inview'].values()) if F5['inview'] else 0,
+                'busiest member share of its region\'s heads (regions >= 20 heads): mean': mean_(bv),
+                'busiest member share: max': round(bv[-1], 4) if bv else None, 'region_blocks': len(bv),
+                'NEARQ a member a second (heads\' walks, a block a 30 min): max': round(askmax / WALK_S, 4),
+                'members over the NEARA cap (2/s; counted, not enforced)':
+                    sum(1 for c in F5['ask'].values() if c / WALK_S > NEARQ_CAP),
+                'heads measuring a member: max (MPING cap 24 at once; not modelled in time)':
+                    max(F5['meas'].values()) if F5['meas'] else 0, 'mping_cap': MPING_CAP},
+            'model (round 986c)': {'view': '5c11', 'near_liar': A.near_liar, 'liar_keys_a_network': LIAR_KEYS,
+                                   'list_len': NEAR_L, 'exchanges': NEAR_X, 'walk_rounds': WALK_ROUNDS,
+                                   'answerers': WALK_ASK, 'answer_pool': WALK_POOL, 'kept_hours': KEPT_H,
+                                   'heads_done': F5['heads'], 'stopped_early': F5['stopped_early']}}
+    return res_
 
 
 # ============================================== DIR-I4: the price list (analytic) ====================================
@@ -4514,6 +4799,10 @@ def rules(case, R):
         if c == 'SS7':
             chk('DIR-I6: within 5% of the best in >= 95% of chains', R['SIM-I14 DIR-I6']['within_5pct'],
                 R['SIM-I14 DIR-I6']['ok'])
+            if 'view 5c11 (round 986c)' in R:   # round 986c: DIR-I6 as restated (33 (b)), on the 5c11 view
+                d6 = R['view 5c11 (round 986c)']['SIM-I14 DIR-I6 restated (33 (b))']
+                chk('DIR-I6 restated: 99% within 1% of the measured best; 60% within 5%, 95% within 15% (5c11)', d6,
+                    d6['ok'])
         if c == 'SS8':
             out['the share of TOP within 40 ms'] = {'value': R['SIM-I16 share of a TOP within 40 ms'], 'pass': True}
     model = [v for k, v in (R.get('checks') or {}).items()]
@@ -4648,6 +4937,11 @@ def parse_args(argv=None):
       'its measured trip (chain-spec 8\'s K = 16; 32: the whole view, the model before 552)')
     a('--top', choices=['xor', 'mixed'], default='xor', help='topk (round 552): a source\'s TOP: xor, 16 by salted XOR '
       '(today\'s spec); mixed, decision 114 G.5 (g): 8 by XOR and the source\'s 8 best measured next-block members')
+    a('--view', choices=['today', '5c11'], default='today', help='topk, round 986c (directory-spec 9a.15 piece 10, '
+      '5c.23): 5c11, a block\'s view in two halves: A, the best 16 of P and the kept view; B, 16 from a NEAR walk over '
+      'the members\' near lists; both by the head\'s step time + 2 x trip, the caps over both; today: the view of 552')
+    a('--near-liar', type=int, default=0, help='topk with --view 5c11 (round 986c): N colluding networks (4 keys each) in '
+      'each head\'s city, a 1-2 ms access delay, answering every NEARQ with each other and serving nothing; 0: none')
     a('--argon-rate', type=float, default=0.0, help='measured Argon2id a second on one core (mt-card rate2)')
     a('--mem-max-gb', type=float, default=2.0)
     a('--max-wall-s', type=float, default=0.0, help='mode swarm: stop after this many seconds of wall time and '
@@ -4661,6 +4955,10 @@ def parse_args(argv=None):
     A = ap.parse_args(argv)
     if A.mutes == 'today' and A.alone != 'today':   # round 969 (9a.15: piece 6 comes after piece 5 and stands on it)
         ap.error('--mutes today stands on --alone today (5a.9\'s judgement, 5a.7\'s lone fan)')
+    if A.view != 'today' and A.mode != 'topk':   # round 986c
+        ap.error('--view 5c11 is mode topk\'s')
+    if A.near_liar < 0 or (A.near_liar and A.view != '5c11'):
+        ap.error('--near-liar N (N >= 0) stands on --view 5c11')
     if not A.members:
         A.members = 600 if A.mode == 'swarm' else 100000
     return A
@@ -4684,8 +4982,8 @@ def run(A, force=()):
 
 
 def selfcheck():
-    """SC1-SC31: the model's own checks (9a.6), each a few seconds at most (SC19-SC26, round 969, and SC27-SC31, round
-    974: written, owed to a run)."""
+    """SC1-SC32: the model's own checks (9a.6), each a few seconds at most (SC19-SC26, round 969, SC27-SC31, round 974,
+    and SC32, round 986c: written, owed to a run)."""
     res = []
     def rep(name, ok, what):
         res.append(ok)
@@ -5469,6 +5767,25 @@ def selfcheck():
     rep('SC31 5a.5, 5c (--update-any: a LEAVE in an UPDATE from a key that is no source takes its subject out of the '
         'lists and the ranked set; without the option it is dropped)', ok,
         'with: %s; without: %s (the ranked set, the list, update_other)' % (u1, u0))
+    # SC32 (round 986c; 9a.15's piece 10, 5c.23): topk with --view 5c11 and two liars' networks near every head: the
+    # model's checks zero (SIM-C7, SIM-C16 over A and B, SIM-C25: B never over half the view), the liars' keys in B at
+    # most 2 n = 4, B not empty; and --view today is SC7's run, figure for figure (the wall time aside), with no 5c11
+    # key. A copy without the rule does not parse the options: FAIL.
+    try:
+        tk = ['--mode', 'topk', '--members', '3000', '--chains', '15', '--asns', '60']
+        k5 = run(parse_args(tk + ['--view', '5c11', '--near-liar', '2']))
+        kt = run(parse_args(tk + ['--view', 'today']))
+        v5_ = k5['view 5c11 (round 986c)']
+        same = dict(kt, wall_s=0) == dict(k, wall_s=0)
+        ok = (all(v == 0 for v in k5['checks'].values()) and same and 'view 5c11 (round 986c)' not in kt and
+              v5_['B']['liar_keys_in_B_max'] <= 4 and (v5_['B']['B_size_mean'] or 0) > 0 and
+              (v5_['B']['share_of_view_max'] or 0) <= 0.5 and v5_['chooser K from A and B']['within_5pct'] is not None)
+        why = 'checks %s; today same %s; chooser %s; B %s' % (k5['checks'], same, v5_['chooser K from A and B'],
+                                                               v5_['B'])
+    except (SystemExit, Exception) as e:
+        ok, why = False, 'did not run: %r' % (e,)
+    rep('SC32 5c.11 in topk (--view 5c11 --near-liar 2: SIM-C7, SIM-C16 over A and B, SIM-C25 zero; liars in B <= 2 n; '
+        '--view today is the run without it)', ok, why)
     # SC9 (round 363): 5a.14 and 5a.15 (2a) on nodes driven by hand, as mt-node's selftests OL and BR read them
     z = SwarmSim(parse_args(['--members', '12', '--heads', '1', '--minutes', '1', '--warmup-s', '0', '--churn', 'none',
                              '--quiet', '--seed', '5']))
