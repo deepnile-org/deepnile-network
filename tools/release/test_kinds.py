@@ -50,6 +50,14 @@ from test_stage import elf as mk_elf, macho as mk_macho, FAT as FATM   # noqa: E
 
 RES = []
 def check(name, ok, detail=''): RES.append(ok); print('%s  %s %s' % ('PASS' if ok else 'FAIL', name, detail), flush=True)
+# T6 (11 Dec, plan 12 step 6): BN-I3's check_profile.py reads the profile's cites by `git show` (its C-checks), so a set
+# is signed only in a git checkout; the Mac's package (a git archive) has none, and there KD15 and KD16 say NOT RUN
+# (P156's Mac run: both failed for that alone, every set refused); the list expects it on macOS
+import subprocess  # noqa: E402
+GIT = subprocess.run(['git', '-c', 'gc.auto=0', 'rev-parse', '--git-dir'], cwd=R.REPO, capture_output=True).returncode == 0
+def check_git(name, ok, detail=''):
+    if GIT: check(name, ok, detail)
+    else: print('%s NOT RUN: no git checkout here (a package of one commit): BN-I3\'s check_profile.py reads the profile\'s cites by git' % name.split()[0], flush=True)
 T = tempfile.mkdtemp(prefix='dn-kinds-')
 assert not os.path.abspath(T).lower().startswith(R.REPO.lower()), 'the temporary folder must be outside the repository'
 os.environ['DN_RELEASE_PASS'] = 'a test passphrase, never a real one'
@@ -264,7 +272,7 @@ try:
           and rs16[0] == 0 and rv16[0] == 0 and 'VERIFIED' in rv16[1]
           and r16b[0] == 0 and k16b == sorted('bin/linux-aarch64/0.3.0/' + n for n in os.listdir(s16b)) and 'bin/linux-aarch64/0.3.0/mt-block' in k16b
           and refused(*r16c, ['bin/windows/0.3.0/mt-node.exe was signed before with other bytes'], tj('kd16c.json')) and r16d[0] == 0)
-    check('KD16 --set --set-files --form: every file of the set (its 7) a bin/<form>/0.3.0/<name> target of kind bin beside the MSI (signed, verified), '
+    check_git('KD16 --set --set-files --form: every file of the set (its 7) a bin/<form>/0.3.0/<name> target of kind bin beside the MSI (signed, verified), '
           'alone for linux-aarch64 with its binaries; a set name with other bytes under --prev refused, the same set taken', ok,
           '(exits %d %d %d %d %d %d; %d targets)' % (r16[0], rs16[0], rv16[0], r16b[0], r16c[0], r16d[0], len(k16)))
     # KD14 (BN-I2): the closed list
@@ -307,7 +315,7 @@ try:
     rv15 = run('verify', '--root', root, '--file', t15b, '--role', 'targets') if rs15[0] == 0 else (9, '')
     ok = (refused(*r15, ['check_profile.py --outside refuses the set (exit 1)', 'BN-I3', 'MISS C13'], tj('kd15.json'))
           and r15b[0] == 0 and rs15[0] == 0 and rv15[0] == 0 and 'VERIFIED' in rv15[1])
-    check('KD15 a set whose exam-share.txt is "0": check_profile --outside fails (its MISS C13 shown), refused, nothing written; the share '
+    check_git('KD15 a set whose exam-share.txt is "0": check_profile --outside fails (its MISS C13 shown), refused, nothing written; the share '
           '150:50:50:5000:2000: signed and verified', ok, '(exits %d %d %d %d)' % (r15[0], r15b[0], rs15[0], rv15[0]))
     # KD17 (BN-I1 and the arguments)
     out17 = tj('kd17.json')

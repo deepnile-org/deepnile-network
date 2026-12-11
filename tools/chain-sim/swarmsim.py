@@ -3369,6 +3369,10 @@ class SwarmSim:
         before it was taken and 5 s or more after the neighbour came and after our start, that the neighbour never named,
         counts beside the items told, by its issue time (chosen: not against the member whose digest brought it; the
         once-a-second count over the two lists together); and a deaf minute asks outside (5a.10 (2))."""
+        if not s.o_alone:
+            return   # (T6, 11 Dec: without --alone today the member judges no neighbour silent, whoever calls this; the run's own
+            #          caller asks only under the option, while SC23's hand-driven "without" called it and broke on the counter
+            #          the option alone makes: round 996's selfcheck, KeyError 'silent_judged')
         t, g = s.now, SILENT_GRACE_S
         w0 = n.qt
         n.qt = t
@@ -5102,6 +5106,15 @@ def selfcheck():
     def sent969(zz, fn):   # the datagrams waiting for a handler, in their order: (sender, receiver, the handler's args)
         return [(e[3][0], e[3][1], e[3][5]) for e in sorted(zz.EV, key=lambda e: (e[0], e[1]))
                 if e[2] == zz.deliver and e[3][4] == fn]
+    def sent969s(zz, fn):   # the same in the order they were SENT (the event's sequence number), not the order they arrive
+        # (round T6e, 11 Dec: SC22 and SC24 read sent969's order, which is the arrival time, as the member's sending order.
+        # Datagrams sent at one instant to several members arrive by each pair's own trip (owd, with its jitter): the
+        # member's JOINs to [1, 2, 3] arrived as [1, 3, 2] and its cards to [4, 5, 6] as [5, 6, 4] at seed 5. 5a.7 (f)'s
+        # "in its contacts' order" and 5a.10 (4)'s "the next contacts" are the member's choice and its sending order;
+        # which reaches its receiver first is the network's. The checks' fault, not the model's (written in round 969; SC22
+        # first ran in round 996, SC24 in round 996b); their expectations stand as written)
+        return [(e[3][0], e[3][1], e[3][5]) for e in sorted(zz.EV, key=lambda e: e[1])
+                if e[2] == zz.deliver and e[3][4] == fn]
     # SC19 (round 969; 9a.15, piece 2): 5c.2 and 5c.3. (a) --head 038: X's 16 by the rule hold two keys of one network; the
     # salt's other source lists three more keys of that network, nearer than X's 16th: with --hide-count listable X is not
     # struck (a TOP may not list a third), without it X is replaced; three keys X may list and leaves out replace it only
@@ -5300,11 +5313,11 @@ def selfcheck():
             zz.join(Y, c)
             return [b for a, b, _ in sent969(zz, zz.on_join) if a == Y.d]
         zz.lone_start(Y, c)
-        j1 = [b for a, b, _ in sent969(zz, zz.on_join) if a == Y.d]
+        j1 = [b for a, b, _ in sent969s(zz, zz.on_join) if a == Y.d]   # (T6e: the sending order, sent969s)
         zz.EV = []
         zz.now = 51.0
         zz.t_lone_nb(Y.d, 0, Y.gen, Y.lf['g'])
-        nb1 = [(b, args[1]) for a, b, args in sent969(zz, zz.on_neighbor) if a == Y.d]
+        nb1 = [(b, args[1]) for a, b, args in sent969s(zz, zz.on_neighbor) if a == Y.d]
         zz.EV = []
         zz.on_nreply(Y.d, c[0], 0, 0)
         zz.on_nreply(Y.d, c[1], 0, 0)
@@ -5476,8 +5489,8 @@ def selfcheck():
         alone969(zz, Y)
         zz.now = 50.0
         zz.lone_start(Y, c)
-        js = [b for a, b, _ in sent969(zz, zz.on_join) if a == Y.d]
-        cs = [b for a, b, args in sent969(zz, zz.on_gossip) if a == Y.d and args[1] == Y.d]
+        js = [b for a, b, _ in sent969s(zz, zz.on_join) if a == Y.d]   # (T6e: the sending order, sent969s)
+        cs = [b for a, b, args in sent969s(zz, zz.on_gossip) if a == Y.d and args[1] == Y.d]
         zz.EV = []
         zz.now = 51.0
         zz.t_lone_nb(Y.d, 0, Y.gen, Y.lf['g'])

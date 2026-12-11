@@ -225,7 +225,10 @@ try:
         p, cp, lf, cfg, d = runner('mc1', [c1]); procs.append(p)
         until(lambda: logtxt(lf).count('START s') >= 2, 20); L = logtxt(lf); ctl(cp, 'stop'); p.wait(30)
         mm = re.search(r'MEM s : its job\'s peak (-?\d+) MB of its cap 256 MB', L)
-        check('MC1 a server capped at 256 MB that takes 512 MB: it exits, the MEM line, started again', 'CAP s : 256 MB' in L and bool(mm) and 0 <= int(mm.group(1)) <= 256 and L.count('START s') >= 2,
+        # (T6, 11 Dec: the peak is a fact, not a bound: Windows counts the refused commit in PeakJobMemoryUsed. Seen alone on
+        # this PC: a job capped at 256 MB, its child's bytearray(512 MB) raised MemoryError, the job's peak read 518 MB. The cap
+        # is shown by the exit and the start again; the MEM line must be there with a number, runner-spec 13's "a fact")
+        check('MC1 a server capped at 256 MB that takes 512 MB: it exits, the MEM line, started again', 'CAP s : 256 MB' in L and bool(mm) and int(mm.group(1)) >= 0 and L.count('START s') >= 2,
               '(starts %d, %s)' % (L.count('START s'), mm.group(0) if mm else 'no MEM line'))
         a = free_port(); c2 = server('s', a, 'alloc', '64'); c2['mem_cap_mb'] = 256
         p, cp, lf, cfg, d = runner('mc2', [c2]); procs.append(p)

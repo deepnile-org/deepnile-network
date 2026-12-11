@@ -42,7 +42,7 @@ DRY_RE = re.compile(r"HEAD room: its contexts \d+ MB by llama\.cpp's dry run \(\
 NAMED_RE = re.compile(r"HEAD room: its contexts named at [^\r\n]*")
 REFUSAL_RE = re.compile(r"HEAD cannot start: not enough memory: [^\r\n]*")
 FILLED = {'data', 'bin', 'logs', 'ctl', 'ctl_token_file', 'status_file', 'log_file', 'friends_file', 'cpu_only', 'head_ngl',
-          'exam_share', 'local_cards', 'own_keys_file', 'key_ages_file', 'proven_file', 'inlog_dir'}   # inlog_dir (program-spec 162.2): filled with nothing, so the step's head spills nothing   # key_ages_file (program-spec 157): nothing, the step starts no member; proven_file: the head's own file in the step's data folder   # the placeholders the step fills (release-profile-spec 4.2); any other: refused. own_keys_file (program-spec 146, 153.1): filled with nothing, the measuring computer has no owner in this step
+          'exam_share', 'local_cards', 'own_keys_file', 'key_ages_file', 'proven_file', 'inlog_dir', 'files'}   # files (P157c; program-spec 98.2, the engine's RP_PLACES): the release's data files' folder, release_files() below; the profile's head-serve MT_BLOCK_BEACON is {files}/beacon.json since P146 (9 Dec), and without it every run was refused before its start (P156: MA1-MA11 exit 2)   # inlog_dir (program-spec 162.2): filled with nothing, so the step's head spills nothing   # key_ages_file (program-spec 157): nothing, the step starts no member; proven_file: the head's own file in the step's data folder   # the placeholders the step fills (release-profile-spec 4.2); any other: refused. own_keys_file (program-spec 146, 153.1): filled with nothing, the measuring computer has no owner in this step
 
 
 class Refused(Exception):
@@ -205,6 +205,13 @@ def sha256_file(p):
 
 
 def system_name(): return 'windows' if os.name == 'nt' else 'macos' if sys.platform == 'darwin' else 'linux'
+
+
+def release_files(bin_dir):   # {files} by the engine's rule (P157c; program-spec 98.2; os_*.inc release_files): a Mac bundle's
+    # Contents/Resources when {bin} is its Contents/MacOS, else {bin} itself
+    tail = '/Contents/MacOS'
+    if sys.platform == 'darwin' and len(bin_dir) > len(tail) and bin_dir.endswith(tail): return bin_dir[:-len('/MacOS')] + '/Resources'
+    return bin_dir
 
 
 def masker():   # every folder of the user's as <user> (its long and, on Windows, its short form; either slash)
@@ -450,7 +457,7 @@ def main(argv, start=None):
         runs = {}
         for n, (tag, ngl, cpu_only) in enumerate((('cpu', '0', '1'), ('card', '', ''))):
             log = os.path.join(logd, 'head-serve-%d-%s.log' % (n + 1, day))
-            P = {'data': data, 'bin': bin_dir, 'logs': logd, 'ctl': '127.0.0.1:%d' % free_port(), 'ctl_token_file': tok,
+            P = {'data': data, 'bin': bin_dir, 'files': release_files(bin_dir), 'logs': logd, 'ctl': '127.0.0.1:%d' % free_port(), 'ctl_token_file': tok,
                  'status_file': os.path.join(data, 'run', 'head-%d.status' % (n + 1)), 'log_file': log, 'friends_file': friends,
                  'cpu_only': cpu_only, 'head_ngl': ngl, 'exam_share': sv, 'local_cards': os.path.join(data, 'D', 'local'), 'own_keys_file': '',
                  'key_ages_file': '', 'proven_file': os.path.join(data, 'D', 'proven-head.txt'), 'inlog_dir': ''}

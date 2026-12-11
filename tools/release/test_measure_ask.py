@@ -13,7 +13,7 @@
 # Round 935 (open item G.47; units-spec 8c's exam share): MA12 amended (an exam_share not {value, from}, one whose value holds
 # a letter: refused); MA15 the step's share by the engine's rule (no file, a share and spaces past 1,024 bytes, the same to
 # exactly 1,024, spaces and a line end around it, a letter, a folder of that name: each value in the file and given to the child).
-import io, contextlib, glob, json, os, shutil, sys, tempfile, time
+import io, contextlib, glob, json, os, re, shutil, sys, tempfile, time
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.abspath(os.path.join(HERE, '..', '..'))
 sys.path.insert(0, HERE)
 import measure_ask as MA
@@ -117,7 +117,7 @@ try:
           '(exit %d, ask_mb %s, reader %s, folder %s, children %d, left %s)' % (x['rc'], d.get('ask_mb'), why or 'ok', x['folder'], len(x['recs']), sorted(x['left'])))
     # MA2: the child's environment and open (RP-I1)
     x = run('ok', share='7:1:10:20:2000\n'); d = doc_of(x)
-    base = ENTRY_ENV = PROF['base_env']['windows' if os.name == 'nt' else 'linux']
+    base = ENTRY_ENV = PROF['base_env'][MA.system_name()]   # P157m: the step's own choice (macOS has its own entry; this read linux's there)
     want_names = lambda cpu: set(n.upper() for n in base['pass'] if n in os.environ) | set(n.upper() for n in base['set']) | {'MT_BLOCK_TEST_FREE_MB'} | set(
         n.upper() for n, e in ENTRY['env'].items() if not (e['value'] in ('{cpu_only}', '{head_ngl}') and not cpu))
     oks = []
@@ -220,9 +220,25 @@ try:
     files = sorted(os.listdir(lg)) if os.path.isdir(lg) else []
     alltext = ''.join(open(os.path.join(lg, f_), encoding='utf-8').read() for f_ in files)
     tokens_seen = any(len(l_) == 64 and all(c in '0123456789abcdef' for c in l_) for l_ in alltext.split())
+    # P157m: each part named, so a failure says which (P157's Mac run failed it with nothing to read); a home or temporary
+    # folder found is shown by 50 characters around it, the folder itself as <HOME> or <TMP> (no user name printed)
+    home_, tmp_ = os.path.expanduser('~'), tempfile.gettempdir()
+    parts13 = [('exit 0', a['rc'] == 0), ('ask_mb 5800', d.get('ask_mb') == 5800), ('by its close', d.get('cpu', {}).get('ended') == 'by its close'),
+               ('its exit 0', d.get('cpu', {}).get('exit') == 0), ('12 log files', len(files) == 12),
+               ('no home', home_.lower() not in alltext.lower()), ('no temporary folder', tmp_.lower() not in alltext.lower()),
+               ('<user> there', '<user>' in alltext), ('no token', not tokens_seen),
+               ('USERNAME passed by name', 'USERNAME (passed' in alltext or 'USERNAME' not in os.environ)]
+    def around13(needle):
+        i_ = alltext.lower().find(needle.lower())
+        if i_ < 0: return ''
+        w_ = alltext[max(0, i_ - 50):i_ + len(needle) + 50]
+        for f_, t_ in ((home_, '<HOME>'), (tmp_, '<TMP>')):
+            w_ = re.sub(re.escape(f_), t_, w_, flags=re.I)
+        return ' near "%s"' % w_.replace('\n', ' | ')
+    miss13 = [n_ for n_, v_ in parts13 if not v_]
     check('MA13 a child that ends at its close after its card: the figure, "by its close"; its logs masked, no token, no passed value',
-          a['rc'] == 0 and d.get('ask_mb') == 5800 and d['cpu']['ended'] == 'by its close' and d['cpu']['exit'] == 0 and len(files) == 12
-          and os.path.expanduser('~').lower() not in alltext.lower() and tempfile.gettempdir().lower() not in alltext.lower() and '<user>' in alltext and not tokens_seen and ('USERNAME (passed' in alltext or 'USERNAME' not in os.environ), '(exit %d, ended %s, %d log files)' % (a['rc'], d.get('cpu', {}).get('ended'), len(files)))
+          not miss13, '(exit %d, ended %s, %d log files; failed: %s%s%s)' % (a['rc'], d.get('cpu', {}).get('ended'), len(files), ', '.join(miss13) or 'none',
+                                                                            around13(home_) if 'no home' in miss13 else '', around13(tmp_) if 'no temporary folder' in miss13 else ''))
     # MA14 (round 934, units-spec 8c's binding): the step's entry from the profile it is given
     def prof_copy(tag, f):
         g = json.loads(json.dumps(PROF)); f(g); p = os.path.join(T, 'prof-%s.json' % tag)
