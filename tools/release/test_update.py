@@ -39,9 +39,11 @@ def runner(tag, first, port, modes):
     for v, (m, a, ok) in modes.items(): release(d, v, m, a, ok)
     offer = os.path.join(d, 'offer.json'); json.dump({'v': 1, 'seq': 1, 'places': 4}, open(offer, 'w'))
     # the server reads its mode from its release folder: one command for every version
-    cmd = [PY, '-c', "import os,sys,subprocess; m=open(r'{release}\\mode.txt').read().split(); sys.exit(subprocess.call([sys.executable, r'{release}\\srv.py', '%d'] + m))" % port]
+    # P157m: '/' (Windows takes it too); the backslash made a file name of 'mode.txt' on the Mac, whose stand-in server
+    # then never started (UD4 failed there; UD2 and UD3 passed by their failures' accident)
+    cmd = [PY, '-c', "import os,sys,subprocess; m=open(r'{release}/mode.txt').read().split(); sys.exit(subprocess.call([sys.executable, r'{release}/srv.py', '%d'] + m))" % port]
     cfg = {'servers': [{'name': 'node', 'cmd': cmd, 'check': 'tcp 127.0.0.1:%d' % port, 'start_s': 2, 'stop': 'tcp 127.0.0.1:%d stop' % port}],
-           'release': {'dir': d, 'server': 'node', 'offer': offer, 'version': first, 'selftest': [PY, '{release}\\selftest.py']}}
+           'release': {'dir': d, 'server': 'node', 'offer': offer, 'version': first, 'selftest': [PY, '{release}/selftest.py']}}
     json.dump(cfg, open(os.path.join(d, 'cfg.json'), 'w'))
     p = subprocess.Popen([PY, os.path.join(REPO, 'tools', 'run', 'dn_run.py'), os.path.join(d, 'cfg.json'), '--lock', os.path.join(d, 'lock'), '--log', os.path.join(d, 'log.txt')], env=ENV)
     time.sleep(3); return d, p, offer

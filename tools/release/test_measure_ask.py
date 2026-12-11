@@ -120,20 +120,33 @@ try:
     base = ENTRY_ENV = PROF['base_env'][MA.system_name()]   # P157m: the step's own choice (macOS has its own entry; this read linux's there)
     want_names = lambda cpu: set(n.upper() for n in base['pass'] if n in os.environ) | set(n.upper() for n in base['set']) | {'MT_BLOCK_TEST_FREE_MB'} | set(
         n.upper() for n, e in ENTRY['env'].items() if not (e['value'] in ('{cpu_only}', '{head_ngl}') and not cpu))
-    oks = []
+    oks, why2 = [], []   # P157m: each child's failed parts named (the Mac's run failed MA2 with only [False, False])
     for i, rr in enumerate(x['recs']):
         e = {k.upper(): v for k, v in rr['env'].items()}; cpu = i == 0
         tokf = e.get('MT_BLOCK_NODE_CTL_TOKEN', ''); tok = open(tokf).read() if os.path.exists(tokf) else None
         op = json.loads(rr['stdin'][0]) if rr['stdin'] else {}
-        oks.append(set(e) == want_names(cpu) and 'DN_MA_CANARY' not in e and all('{' not in v for v in e.values()) and 'MT_BLOCK_CTX' not in e
-                   and e['MT_BLOCK_TEST_FREE_MB'] == '1' and (e.get('MT_BLOCK_HEAD_NGL'), e.get('MT_BLOCK_CPU_ONLY')) == (('0', '1') if cpu else (None, None))
-                   and e['PATH'].split(os.pathsep)[0] == x['bin'] and e['MT_BLOCK_MTP'] == 'auto' and e['MT_BLOCK_EXAM_SHARE'] == '7:1:10:20:2000'
-                   and e['MT_BLOCK_BEACON'] == x['bin'] + '/beacon.json' and rr['argv'][0] == 'head-serve' and os.path.basename(rr['argv'][1]).startswith('head-serve-%d-' % (i + 1))
-                   and op == {'op': 'open', 'model': HEAD, 'split': 25, 'layout': LAYOUT, 'cuts': None, 'tail': 39, 'reach': 'mine', 'tier': None,
-                              'members': op.get('members'), 'choose': False, 'resume': None, 'system': None, 'modelhex': None, 'record': None}
-                   and len(op['members']) == 1 and op['members'][0].startswith('127.0.0.1:') and e['MT_BLOCK_NODE_CTL'].startswith('127.0.0.1:'))
+        wn = want_names(cpu)
+        # P157m's third reading: macOS's own runtime adds __CF_USER_TEXT_ENCODING inside every process that lacks it (the
+        # step does not pass it; the Mac's run showed it as the one extra name), so it is not counted there
+        own_os = {'__CF_USER_TEXT_ENCODING'} if sys.platform == 'darwin' else set()
+        parts2 = [('the names', set(e) - own_os == wn), ('no canary', 'DN_MA_CANARY' not in e), ('no placeholder', all('{' not in v for v in e.values())),
+                  ('no MT_BLOCK_CTX', 'MT_BLOCK_CTX' not in e), ('the switch', e.get('MT_BLOCK_TEST_FREE_MB') == '1'),
+                  ('NGL and CPU_ONLY', (e.get('MT_BLOCK_HEAD_NGL'), e.get('MT_BLOCK_CPU_ONLY')) == (('0', '1') if cpu else (None, None))),
+                  # P157m: only Windows' base_env puts {bin} first in PATH (its DLLs); Linux's and the Mac's PATH is their
+                  # base_env's as written (the libraries found by RUNPATH and @rpath)
+                  ('PATH as base_env\'s', e.get('PATH', '').split(os.pathsep)[0] == x['bin'] if os.name == 'nt' else e.get('PATH') == base['set']['PATH']), ('MTP auto', e.get('MT_BLOCK_MTP') == 'auto'),
+                  ('the exam share', e.get('MT_BLOCK_EXAM_SHARE') == '7:1:10:20:2000'), ('the beacon', e.get('MT_BLOCK_BEACON') == x['bin'] + '/beacon.json'),
+                  ('argv', rr['argv'][0] == 'head-serve' and os.path.basename(rr['argv'][1]).startswith('head-serve-%d-' % (i + 1))),
+                  ('the open', op == {'op': 'open', 'model': HEAD, 'split': 25, 'layout': LAYOUT, 'cuts': None, 'tail': 39, 'reach': 'mine', 'tier': None,
+                                      'members': op.get('members'), 'choose': False, 'resume': None, 'system': None, 'modelhex': None, 'record': None}),
+                  ('one member', len(op.get('members') or []) == 1 and op['members'][0].startswith('127.0.0.1:')),
+                  ('the control', e.get('MT_BLOCK_NODE_CTL', '').startswith('127.0.0.1:'))]
+        bad = [n_ for n_, v_ in parts2 if not v_]
+        oks.append(not bad)
+        if bad:   # names only, never a value
+            why2.append('child %d: %s%s' % (i + 1, ', '.join(bad), (' (more: %s; missing: %s)' % (sorted(set(e) - wn), sorted(wn - set(e)))) if 'the names' in bad else ''))
     check('MA2 the child\'s environment exactly the profile\'s (base_env\'s, the entry\'s filled, the switch; a variable of the test\'s own absent; no placeholder left; NGL 0 then left out), its open the engine\'s',
-          x['rc'] == 0 and len(oks) == 2 and all(oks) and d['exam_share'] == {'value': '7:1:10:20:2000', 'from': '{bin}/exam-share.txt'} and gone(x), '(exit %d, the two children %s)' % (x['rc'], oks))
+          x['rc'] == 0 and len(oks) == 2 and all(oks) and d['exam_share'] == {'value': '7:1:10:20:2000', 'from': '{bin}/exam-share.txt'} and gone(x), '(exit %d, the two children %s%s)' % (x['rc'], oks, '; ' + '; '.join(why2) if why2 else ''))
     # MA3: no card within the limit
     a = run('silent'); b2 = run('garbage')
     check('MA3 no card within the limit (silent; lines that are not events): exit 1, stopped by its close, nothing written',
@@ -222,11 +235,18 @@ try:
     tokens_seen = any(len(l_) == 64 and all(c in '0123456789abcdef' for c in l_) for l_ in alltext.split())
     # P157m: each part named, so a failure says which (P157's Mac run failed it with nothing to read); a home or temporary
     # folder found is shown by 50 characters around it, the folder itself as <HOME> or <TMP> (no user name printed)
+    # P157m's second reading (the Mac's run named the parts): the logs write the beacon's path, under the test's folder;
+    # on Windows that folder lies under the home (masked: <user> there, no temporary folder), on the Mac and Linux under
+    # /tmp, which holds no user's name: there those two parts do not apply, and the mask itself is checked directly
     home_, tmp_ = os.path.expanduser('~'), tempfile.gettempdir()
+    in_home = os.path.realpath(T).lower().startswith(os.path.realpath(home_).lower().rstrip(os.sep) + os.sep)
+    probe_ = os.path.join(home_, 'x', 'y.txt')
     parts13 = [('exit 0', a['rc'] == 0), ('ask_mb 5800', d.get('ask_mb') == 5800), ('by its close', d.get('cpu', {}).get('ended') == 'by its close'),
                ('its exit 0', d.get('cpu', {}).get('exit') == 0), ('12 log files', len(files) == 12),
-               ('no home', home_.lower() not in alltext.lower()), ('no temporary folder', tmp_.lower() not in alltext.lower()),
-               ('<user> there', '<user>' in alltext), ('no token', not tokens_seen),
+               ('no home', home_.lower() not in alltext.lower()),
+               ('no temporary folder', not in_home or tmp_.lower() not in alltext.lower()),
+               ('<user> there', not in_home or '<user>' in alltext),
+               ('the mask', MA.masker()(probe_) == '<user>' + probe_[len(home_):]), ('no token', not tokens_seen),
                ('USERNAME passed by name', 'USERNAME (passed' in alltext or 'USERNAME' not in os.environ)]
     def around13(needle):
         i_ = alltext.lower().find(needle.lower())
