@@ -31,6 +31,10 @@ LIST = [
     ('openports', ['test_openports.py', BIN], {}, 600),   # v9.6n (round 386; link-spec 15, the program's N-R5): the members' doors changed on the control port with no restart (OP0-OP9, OPF ten flips)
     ('friends-reasons', ['test_friends.py', BIN, '--only', 'FGL'], {}, 1500),   # round 974 (open item B.52 (j); directory-spec 3b.10): the go-between's reasons (1), (2), (3), (5), (6) with real processes (FG6, FG7, FG8, FGE, FGY). WRITTEN, NOT RUN
     ('dirblock', ['test_dirblock.py', BIN], {}, 600),   # round 974 (open item B.45; directory-spec 5c.1; plan 03.8): the hand-over folder's half DC1f-DC6f; the model's half (DC1, DC2, DC5, DC6) only with --block and --model, SKIPPED here. WRITTEN, NOT RUN
+    ('pay2-suc', ['test_pay2.py', BIN, '--only', 'suc'], {}, 1800),   # v9.8zg on (rounds 986, 986b with dn-ledger l13b, L12; tests owed 345, 361; directory-spec 3b.2): two homes SUCCEED one old owner key, the winner's word, a third device yields, SUC-I1 to SUC-I6. WRITTEN, NOT RUN
+    ('pay2-succeed2', ['test_pay2.py', BIN, '--only', 'succeed2'], {}, 1800),   # (rounds L12-LQ3, L13 LR5; tests owed 350, 359; economy-protocol-spec 22.3, 23.3): refusal 5 at the intake, two intakes of one ledger, the node's yield. WRITTEN, NOT RUN
+    ('pay2-kinds', ['test_pay2.py', BIN, '--only', 'kinds,ties'], {}, 3600),   # (round 986, L13 LR1-LR3, L13F; tests owed 346, 355-357, 368; directory-spec 3b.13e (C), economy-protocol-spec 23): KEYTIE, the asker's counts of kinds 2 and 4, the pool's pay through a relay and a head. WRITTEN, NOT RUN
+    ('pay2-pages', ['test_pay2.py', BIN, '--only', 'pages'], {}, 1500),   # (round 986b; tests owed 362; directory-spec 3b.13c): the denied list's pages carried, WK-I37 to WK-I40. WRITTEN, NOT RUN
     ('pay', ['test_pay.py', BIN, '--ledger-exe', os.path.join(HERE, '..', '..', 'ledger', 'out', 'dn-ledger-l3.exe')], {}, 900),   # v9.8s (round 960 / L3; economy-protocol-spec 15): the node's path to the ledger, PY1-PY12; only where tools/ledger exists
     ('frinvite', ['test_frinvite.py', BIN], {}, 900),   # v9.8r (round 959; directory-spec 3b.12): the keyed friend invite, FI1-FI13 (FI14 `lan` and FI15 `hard` by their words: natbox homes)
     ('recnew', ['test_recnew_node.py', BIN], {}, 900),   # v9.8o (round 957; directory-spec 3b.11): new recovery words on every computer, RC1-RC11
@@ -70,19 +74,25 @@ LIST = [
     ('beacon', ['test_beacon.py', BIN, '--out', OUT], {}, 1800),   # v9.7k (round 540; link-spec 17.2, HS-O3's HS3.1n): the beacon keeper, BK1-BK10 (BK9 a day at k 200: 432 s)
     ('unsend', ['test_unsend.py', BIN, '--out', OUT], {}, 900),   # v9.7l (round 541; link-spec 17.1, HS-O3's HS3.3n): `unsend`, DR1-DR11
     ('advice', ['test_advice.py', BIN], {}, 300),   # v9.5l (plan 05's 05.7, directory-spec 12b): the adviser's one-shot on synthetic folders (skipped before v9.5l)   # v9.5k (plan 02's 02.12, docs\link-emulation-spec.md): the many-node emulation (netsim.py, scenario.py): SC1 200 nodes, SC2 M2's numbers ten times, SC3 L-11, L-26, L-30; SC4 --router-kind (skipped before v9.5k)   # v9.4a (plan 02's 02.6, link-path-spec 18a): the first contact over IPv6 (BEP 32's DHT); F6-1 and F6-5 ten times apart: --runs 10 --only F6-1,F6-5
+    ('sealed-only', ['test_sealed_only.py', BIN], {}, 2400),   # v9.8zj (round 993; link-security-spec 9g; tests owed 374): --sealed-only, SO1-SO6 (SO6 runs test_v7.py and test_relay3.py again with the option: about 12 minutes)
+    ('dirtwo', ['test_dirtwo.py', BIN], {}, 1200),   # v9.8zh (round 986c; directory-spec 5c.23; tests owed 366): --dir-two-halves, DT1-DT5 (the real 60 s and 120 s; the hour by MTD_TEST_CLOCK_OFFSET_S: about 8 minutes)
+    ('dirtwo-big', ['test_dirtwo.py', BIN, 'DT6', 'DT7', '--big'], {}, 1200),   # v9.8zh (5c.23 (6), DIR-I159): MPONG's busy byte past 24 contacts, an older head (v9.8zg) at the cap; 31 nodes (SKIP below 3 GB free)
+    ('suspend', ['test_suspend_linux.py', BIN], {}, 300),   # v9.8zf (round 986; directory-spec 5a, DIR-I157; tests owed 344): Windows SW1-SW2, Linux SL1-SL6 (row 344's WSL run: run_suspend_wsl.sh)
 ]
 want = set(sys.argv[3:])
 # (round 709) the tests that take --out make their folders under this list's folder, never under tools\: the folder itself to those
 # that make NAME-HHMMSS inside it, a NAME-HHMMSS folder of their own to those that use the folder given as theirs. The others take no
 # --out and still write here (named in the open items).
-OUT_PARENT = {'pake', 'pake-own', 'private', 'openports', 'friends', 'owndev', 'frcarry', 'recnew', 'frinvite', 'pay', 'startrules', 'invite', 'filesig', 'birthday', 'freshdoor', 'relayoffer', 'minver', 'meter', 'ipv6first', 'advice'}
+OUT_PARENT = {'pay2-suc', 'pay2-succeed2', 'pay2-kinds', 'pay2-pages', 'pake', 'pake-own', 'private', 'openports', 'friends', 'owndev', 'frcarry', 'recnew', 'frinvite', 'pay', 'startrules', 'invite', 'filesig', 'birthday', 'freshdoor', 'relayoffer', 'minver', 'meter', 'ipv6first', 'advice'}
 OUT_SELF = {'paths', 'scenarios', 'memberstun'}
 # (17 Nov) an entry may need a newer node than BIN: (name -> the lowest version), read from BIN's selftest ("mt-node v9.1")
-NEEDS = {'pay': (9, 8, 's'), 'frinvite': (9, 8, 'r'), 'recnew': (9, 8, 'q'), 'frcarry': (9, 8, 'p'), 'owndev': (9, 8, 'm'), 'pake': (9, 8, 'a'), 'pake-own': (9, 8, 'j'), 'beacon': (9, 7, 'k'), 'unsend': (9, 7, 'l'), 'relayoffer': (9, 2, ''), 'relaydoor': (9, 3, 'e'), 'minver': (9, 3, 'f'), 'dial': (9, 3, 'j'), 'strangers': (9, 3, 'k'), 'meter': (9, 3, 'l'), 'keystore': (9, 3, 'l'), 'bcast-echo': (9, 3, 'l'), 'forgedj': (9, 3, 'm'), 'devicekey': (9, 3, 'm'), 'ipv6first': (9, 4, ''), 'region': (9, 5, 'n'), 'k4recv': (9, 5, 'o'), 'ipv6flood': (9, 5, 'o'), 'partnerword': (9, 5, 'o'), 'keepport': (9, 5, 'o'), 'heads': (9, 5, 'p'), 'memberstun': (9, 6, 'k'), 'private': (9, 6, 'l'), 'startrules': (9, 6, 'l'), 'friends': (9, 6, 'm'), 'openports': (9, 6, 'n'), 'paths': (9, 6, 'g'), 'filesig': (9, 6, 'r'), 'invite': (9, 6, 's')}   # (17 Nov, round 303) the letter too
+NEEDS = {'pay2-suc': (9, 8, 'z'), 'pay2-succeed2': (9, 8, 'z'), 'pay2-kinds': (9, 8, 'z'), 'pay2-pages': (9, 8, 'z'), 'pay': (9, 8, 's'), 'frinvite': (9, 8, 'r'), 'recnew': (9, 8, 'q'), 'frcarry': (9, 8, 'p'), 'owndev': (9, 8, 'm'), 'pake': (9, 8, 'a'), 'pake-own': (9, 8, 'j'), 'beacon': (9, 7, 'k'), 'unsend': (9, 7, 'l'), 'relayoffer': (9, 2, ''), 'relaydoor': (9, 3, 'e'), 'minver': (9, 3, 'f'), 'dial': (9, 3, 'j'), 'strangers': (9, 3, 'k'), 'meter': (9, 3, 'l'), 'keystore': (9, 3, 'l'), 'bcast-echo': (9, 3, 'l'), 'forgedj': (9, 3, 'm'), 'devicekey': (9, 3, 'm'), 'ipv6first': (9, 4, ''), 'region': (9, 5, 'n'), 'k4recv': (9, 5, 'o'), 'ipv6flood': (9, 5, 'o'), 'partnerword': (9, 5, 'o'), 'keepport': (9, 5, 'o'), 'heads': (9, 5, 'p'), 'memberstun': (9, 6, 'k'), 'private': (9, 6, 'l'), 'startrules': (9, 6, 'l'), 'friends': (9, 6, 'm'), 'openports': (9, 6, 'n'), 'paths': (9, 6, 'g'), 'filesig': (9, 6, 'r'), 'invite': (9, 6, 's')}   # (17 Nov, round 303) the letter too
+OUT_PARENT |= {'sealed-only', 'dirtwo', 'dirtwo-big', 'suspend'}   # (plan 12 step 6, the node lane: each makes NAME-HHMMSS inside the list's folder)
+NEEDS.update({'sealed-only': (9, 8, 'zj'), 'dirtwo': (9, 8, 'zh'), 'dirtwo-big': (9, 8, 'zh'), 'suspend': (9, 8, 'zf')})   # (plan 12 step 6: two letters, read whole by BIN_V below)
 import re
 try: _st = subprocess.run([BIN, '--selftest'], capture_output=True, text=True, timeout=60).stdout
 except Exception: _st = ''
-_m = re.search(r'mt-node v(\d+)\.(\d+)([a-z]?)', _st); BIN_V = (int(_m.group(1)), int(_m.group(2)), _m.group(3)) if _m else None
+_m = re.search(r'mt-node v(\d+)\.(\d+)([a-z]*)', _st); BIN_V = (int(_m.group(1)), int(_m.group(2)), _m.group(3)) if _m else None
 res = []
 for name, args, env, tmo in LIST:
     if want and name not in want: continue

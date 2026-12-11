@@ -147,7 +147,8 @@ class Ledger:
         s.cluster, s.pool, s.dist = (hashlib.blake2b(('test_pay %s %s' % (tag, w)).encode(), digest_size=32).digest() for w in ('cluster', 'pool', 'dist'))
         s.net = R.Net(s.cluster, s.pool, s.dist); s.rules = os.path.join(s.d, 'rules.json')
         json.dump({'format': 1, 'note': 'test_pay.py: TEST values', 'lab': {'credit': bool(lab), **({'penalty': True} if earn else {})}, **({'ledger': {'credits_leaf_format': fmt}} if fmt else {}),
-                   **({'tickets': {'limit_micro': 2000000, 'key': s.tkey}, 'work': {'confirm_days_test': 1, 'confirm_by_date_alone': True}} if earn else {}),   # (TEST values: none is the economy's) 'network': {'cluster': s.cluster.hex(), 'pool': s.pool.hex(), 'dist': s.dist.hex()},
+                   **({'tickets': {'limit_micro': 2000000, 'key': s.tkey}, 'work': {'confirm_days_test': 1, 'confirm_by_date_alone': True}} if earn else {}),   # (TEST values: none is the economy's)
+                   'network': {'cluster': s.cluster.hex(), 'pool': s.pool.hex(), 'dist': s.dist.hex()},   # (t6, 11 Dec: was inside the comment above: every rules file lacked the network's names)
                    'signers': {'threshold': 1, 'list': [{'key': s.key, 'intake': s.intake, 'addresses': ''}]}, 'parameters_version': 0,
                    'economy': {'stake': None, 'welcome_allowance': None, 'vesting': None, 'penalties': None, 'company_share': None, 'company_start_balance': None, 'transfer': None}}, open(s.rules, 'w'), indent=1)
         s.addr = '127.0.0.1:%d' % port; s.states = {}   # epoch -> its state file, kept
