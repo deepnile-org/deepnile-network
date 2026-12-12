@@ -90,6 +90,9 @@ def v6line(port):
     for l in ctl(port, 'dir status').splitlines():
         if l.startswith('DIRV6 '): return l
     return ''
+def ipv6line(port):   # round 1001: the status's IPV6 line (its port= on fw6net, unasked=)
+    return next((l for l in ctl(port, 'status').splitlines() if l.startswith('IPV6 ')), '')
+def port6(port): return num(ipv6line(port), 'port')
 def num(l, k):
     m = re.search(r'\b%s=(-?\d+)' % re.escape(k), l); return int(m.group(1)) if m else -1
 def d6_log(tag):
@@ -181,12 +184,13 @@ def mp6_6(run):
     tag = 'MP6-6'; world(tag)
     q = Node(tag, 0, 'holder', '2001:db8:62::2'); h = Node(tag, 1, 'holder', '2001:db8:61::2', reach6=True); t = wait(lambda: num(v6line(h.ctl), 'announces') == 1, 60)
     pkt = bytes([0x41]) + os.urandom(1199)
-    r1 = probe6('2001:db8:64::9', q.v6, q.udp, pkt); l = v6line(q.ctl)
-    check('MP6-6a: 1,200 bytes to a node that announces nothing: no answer, no trial', r1 is None and num(l, 'trials6') == 0, '(%s)' % l.strip())
-    r2 = probe6('2001:db8:64::9', h.v6, h.udp, pkt[:600])
-    r3 = probe6('2001:db8:64::a', h.v6, h.udp, pkt, 0.2); r4 = probe6('2001:db8:64::b', h.v6, h.udp, pkt, 0.2); time.sleep(0.5); l = v6line(h.ctl)
+    qp, hp = port6(q.ctl), port6(h.ctl)   # round 1001 (P997m): on fw6net a node's IPv6 socket has a port of its own (not --udp: mt-node's fw6 socket is bound to 0), and fw6net delivers only to a port it saw; round 997's night sent to --udp and nothing arrived
+    u0 = num(ipv6line(q.ctl), 'unasked'); r1 = probe6('2001:db8:64::9', q.v6, qp, pkt); time.sleep(0.3); l = v6line(q.ctl); u1 = num(ipv6line(q.ctl), 'unasked')
+    check('MP6-6a: 1,200 bytes to a node that announces nothing: unasked, no answer, no trial', qp > 0 and r1 is None and u1 > u0 and num(l, 'trials6') == 0, '(its IPv6 port %d; unasked %d -> %d; %s)' % (qp, u0, u1, l.strip()))   # round 1001: unasked must rise (directory-spec MP6-6), so the packet is proved to arrive
+    r2 = probe6('2001:db8:64::9', h.v6, hp, pkt[:600]); time.sleep(0.3); l0 = v6line(h.ctl)   # round 1001: q's own Q (another /64) may count a trial before this: the counts are read here, before r3
+    r3 = probe6('2001:db8:64::a', h.v6, hp, pkt, 0.2); r4 = probe6('2001:db8:64::b', h.v6, hp, pkt, 0.2); time.sleep(0.5); l = v6line(h.ctl)
     check('MP6-6b: 600 bytes to an announcing holder: no answer; 1,200 bytes: one trial, the second of the same /64 within the second dropped (DIR-I121)',
-          t is not None and r2 is None and num(l, 'trials6') >= 1 and num(l, 'trials6_drop') >= 1, '(announcing after %s s; %s)' % (t, l.strip()))
+          t is not None and hp > 0 and r2 is None and num(l, 'trials6') == num(l0, 'trials6') + 1 and num(l, 'trials6_drop') == num(l0, 'trials6_drop') + 1, '(its IPv6 port %d; announcing after %s s; trials6 %d -> %d, trials6_drop %d -> %d; %s)' % (hp, t, num(l0, 'trials6'), num(l, 'trials6'), num(l0, 'trials6_drop'), num(l, 'trials6_drop'), l.strip()))   # round 1001: ::a one trial, ::b (the same /64 within the second) one drop, counted from before r3
     stop_all()
 def mp6_8(run):
     tag = 'MP6-8'; world(tag)
