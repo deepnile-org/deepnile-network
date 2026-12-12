@@ -92,3 +92,4 @@ finally:
 n_fail = sum(1 for _, v in RES if v == 'FAIL'); n_pass = sum(1 for _, v in RES if v == 'PASS'); n_skip = sum(1 for _, v in RES if v == 'SKIP')
 print('== %d pass, %d fail, %d skip' % (n_pass, n_fail, n_skip))
 if RES and n_fail == 0: print('ALL PASS')
+sys.exit(0 if RES and n_fail == 0 else 1)   # round 1001: a failed rule was exit 0

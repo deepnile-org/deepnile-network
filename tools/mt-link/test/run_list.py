@@ -116,7 +116,7 @@ for name, args, env, tmo in LIST:
             try: p.wait(timeout=30)
             except Exception: pass
     s = open(out, encoding='utf-8', errors='replace').read()
-    ok = 'ALL PASS' in s or (name.startswith('part6') and 'fails 0 of' in s)
+    ok = rc == 0 and (re.search(r'(?m)^ALL PASS\b', s) is not None or (name.startswith('part6') and re.search(r'(?m)^fails 0 of ', s) is not None))   # round 1001: the exit code and a line of its own; the words anywhere in a line (sealed-only's SO6 quoting an inner run's "ALL PASS") made PASS of a part whose checks failed
     fails = [l.strip() for l in s.splitlines() if 'FAIL' in l][:3]
     line = '%-11s %s  %4.0f s  exit %s  %s' % (name, 'PASS' if ok else 'FAIL', time.time() - t0, rc, ' | '.join(fails)[:200])
     print(line, flush=True); res.append((name, ok))

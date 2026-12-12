@@ -231,4 +231,6 @@ try:
 finally:
     stop_all()
 print('OWED (not in this file): MP6-4a, MP6-5, MP6-6c, MP6-7 (the header says why)')
-print('RESULT: %d of %d PASS (folder %s)' % (sum(RES), len(RES), OUT)); sys.exit(0 if RES and all(RES) else 1)
+print('RESULT: %d of %d PASS (folder %s)' % (sum(RES), len(RES), OUT))
+if RES and all(RES): print('ALL PASS')   # round 1001: run_list's verdict reads this line (meet6 never printed it: a whole pass was a FAIL there)
+sys.exit(0 if RES and all(RES) else 1)

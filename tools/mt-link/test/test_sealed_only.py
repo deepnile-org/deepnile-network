@@ -211,9 +211,9 @@ try:
         s3 = stream(43751, 5 << 20) if ta is not None and tb is not None else None   # (run for SO6c too: the capture holds a stream's packets)
         if 'SO3' in WANT:
             for nm in ('so3a', 'so3b'):
-                t = out_text(nm); i_on = t.find(LINE_ON); m = re.search(r'START (mt-node v\S+)[^\n]*\(sealed: MTL3\)', t)
+                t = out_text(nm); i_on = t.find(LINE_ON); m = re.search(r'START (mt-node v\S+)', t)   # round 1001: mt-node prints START before its keys set v7, so " (sealed: MTL3)" never follows it (line ~19057, since v7.0); the spec (link-security-spec 9g.3) asks only the order; sealing is SO3's next checks
                 check('SO3', i_on >= 0 and m is not None and i_on < m.start(),
-                      '%s: the SEALED-ONLY line %s, START %s (sealed: MTL3), the line before START %s' % (nm, i_on >= 0, m.group(1) if m else 'missing', bool(m) and i_on >= 0 and i_on < m.start()))
+                      '%s: the SEALED-ONLY line %s, START %s, the line before START %s' % (nm, i_on >= 0, m.group(1) if m else 'missing', bool(m) and i_on >= 0 and i_on < m.start()))
             check('SO3', ta is not None and tb is not None, 'up and sealed on both (natboxes up %s; A %s s, B %s s)' % (nb_up, ta, tb))
             if s3 is not None: check('SO3', s3[0], '5 MB through the pair and back: ' + s3[1])
             for nm, cp in (('so3a', 43741), ('so3b', 43742)):
