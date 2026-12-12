@@ -75,7 +75,7 @@ LIST = [
     ('unsend', ['test_unsend.py', BIN, '--out', OUT], {}, 900),   # v9.7l (round 541; link-spec 17.1, HS-O3's HS3.3n): `unsend`, DR1-DR11
     ('advice', ['test_advice.py', BIN], {}, 300),   # v9.5l (plan 05's 05.7, directory-spec 12b): the adviser's one-shot on synthetic folders (skipped before v9.5l)   # v9.5k (plan 02's 02.12, docs\link-emulation-spec.md): the many-node emulation (netsim.py, scenario.py): SC1 200 nodes, SC2 M2's numbers ten times, SC3 L-11, L-26, L-30; SC4 --router-kind (skipped before v9.5k)   # v9.4a (plan 02's 02.6, link-path-spec 18a): the first contact over IPv6 (BEP 32's DHT); F6-1 and F6-5 ten times apart: --runs 10 --only F6-1,F6-5
     ('sealed-only', ['test_sealed_only.py', BIN], {}, 2400),   # v9.8zj (round 993; link-security-spec 9g; tests owed 374): --sealed-only, SO1-SO6 (SO6 runs test_v7.py and test_relay3.py again with the option: about 12 minutes)
-    ('dirtwo', ['test_dirtwo.py', BIN], {}, 1200),   # v9.8zh (round 986c; directory-spec 5c.23; tests owed 366): --dir-two-halves, DT1-DT5 (the real 60 s and 120 s; the hour by MTD_TEST_CLOCK_OFFSET_S: about 8 minutes)
+    ('dirtwo', ['test_dirtwo.py', BIN], {}, 2400),   # v9.8zh (round 986c; directory-spec 5c.23; tests owed 366): --dir-two-halves, DT1-DT5 (the real 60 s and 120 s; the hour by MTD_TEST_CLOCK_OFFSET_S: about 8 minutes)
     ('dirtwo-big', ['test_dirtwo.py', BIN, 'DT6', 'DT7', '--big'], {}, 1200),   # v9.8zh (5c.23 (6), DIR-I159): MPONG's busy byte past 24 contacts, an older head (v9.8zg) at the cap; 31 nodes (SKIP below 3 GB free)
     ('suspend', ['test_suspend_linux.py', BIN], {}, 300),   # v9.8zf (round 986; directory-spec 5a, DIR-I157; tests owed 344): Windows SW1-SW2, Linux SL1-SL6 (row 344's WSL run: run_suspend_wsl.sh)
 ]

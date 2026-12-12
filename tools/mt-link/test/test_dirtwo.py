@@ -6,7 +6,8 @@
 # No test switch shortens 5c.23's times (mt-node sets only c.vw.two_halves; ViewConf's near_first_s 60, walk_first_s 120,
 # mp_contact_s 15 are fixed): the real waits are kept, each with its own limit. The hour (rule (4): the kept view, then WATCH) is
 # brought near by MTD_TEST_CLOCK_OFFSET_S, the same on every node (their cards agree; every hand-over and observer card issued on
-# that clock): the directory's hour turns --hour-in seconds (420) after the start.
+# that clock): the directory's hour turns --hour-in seconds (420) after the start, or up to 1140 s later (round 1001: the clock is
+# never moved more than 60 s ahead, the link's card check reads the real one).
 #   DT1  every node took the option (its start line) and `dir status` has its DIRTWO line: "member ..." for the holders, "head
 #        ..." for the head (5c.23; the line only with the option)
 #   DT2  the members' own exchange (rule (2), DIR-I147): each member near >= 1 (the other, measured by its own MPINGs), nearq_out
@@ -58,9 +59,19 @@ if not 1 <= A.heads <= 30: sys.exit('--heads 1..30 (its ports 42710-42740)')
 MODEL = '2d' * 16; DHT0, NDHT = 42900, 64
 BASE = ['--stun', 'none', '--dir-kind', '1', '--dir-dmin', '0', '--dht-boot', '127.0.0.1:%d' % DHT0]
 ENV0 = {'MTL_TEST_PUBLIC': '1', 'MTL_FIXED_PORT': '1', 'MTL_NO_V6': '1', 'MTL_TEST_LOOPBACK_CARDS': '1', 'MTD_TEST_NOT_YOUNG': '1'}   # test_meet.py's
+ENV0['MTL_TEST_NET4_BITS'] = '32'   # round 1001: a network is a whole address (test_dial's switch); --big's heads sit on 127.0.0.10+ each, else T saw 29 heads as one network (4 new a minute, 8 at once: DT6 could never reach 25)
 TWO_LINE = 'DIR: the head\'s view in two halves, the near lists, WATCH and MPONG\'s busy byte (directory-spec 5c.23; --dir-two-halves; off by default)'
 T0 = time.time(); LEAD = A.hour_in
-_r = (3600 - (T0 + LEAD) % 3600) % 3600; OFF = int(round(_r if _r <= 1800 else _r - 3600))   # every node's directory clock: the hour turns LEAD s from now
+# round 1001: the link's own check of a stranger's card reads the REAL clock (mt-node's dc_card_retry; mt-card's SKEW_S 120 s; test_frcarry's
+# FC17 rests on it), the directory's the moved one: a card issued on a clock more than 120 s ahead was refused ("issued in the future")
+# and no session came up (round 997's night: OFF +1269 and +690). Only DT5 needs the hour; the clock goes back at most 2400 s (the cards,
+# an hour to live, stay valid >= 1200 s of real time) or forward at most 60 s; else the wait is longer (at most 1140 s more) and real.
+if 'DT5' in WANT:
+    _s = (T0 + LEAD) % 3600   # the seconds past the hour when the hour is to turn
+    if _s <= 2400: OFF = -int(round(_s))
+    elif _s >= 3540: OFF = int(round(3600 - _s))
+    else: LEAD += 3540 - _s; OFF = 60
+else: OFF = 0
 T_HOUR = T0 + LEAD
 def dnow(): return int(time.time()) + OFF   # (the directory's clock of every node: the cards' issue time)
 ENV0['MTD_TEST_CLOCK_OFFSET_S'] = str(OFF)
@@ -134,12 +145,12 @@ class Holder:   # test_meet.py's H: an open holder of block 0-9, announced by th
     def published(s): return os.path.exists(os.path.join(s.d, 'pub', '0-9.card'))
     def announced(s): return (' announce_peer from 127.0.0.1:%d' % s.udp) in dht_log()
 class Head:   # test_meet.py's G: no block of its own, an observer card, `dir want`
-    def __init__(s, tag, i, binp=None, two_=True):
+    def __init__(s, tag, i, binp=None, two_=True, ip=None):   # ip: its own address (--big; round 1001)
         s.tag, s.udp, s.ctl = tag, 42700 + i, 42800 + i
         s.k = os.path.join(OUT, tag + '.key'); card('proof', s.k, 0); s.c = os.path.join(OUT, tag + '.card')
         card('make', s.k, s.c, 0, 'link=' + keys(s.k)[1], 'issued=%d' % dnow(), 'ttl=3600')
         s.d = os.path.join(OUT, tag + '-dir'); s.cards = os.path.join(OUT, tag + '-cards'); s.log = os.path.join(OUT, tag + '.out')
-        s.p = start([binp or BIN, '--udp', str(s.udp), '--ctl', '127.0.0.1:%d' % s.ctl, '--device-key', s.k, '--dir', s.d, '--dir-cards', s.cards, '--card', s.c] + BASE + (['--dir-two-halves'] if two_ else []),
+        s.p = start([binp or BIN, '--udp', str(s.udp), '--ctl', '127.0.0.1:%d' % s.ctl, '--device-key', s.k, '--dir', s.d, '--dir-cards', s.cards, '--card', s.c] + BASE + (['--dir-two-halves'] if two_ else []) + (['--bind', ip] if ip else []),
                     s.log, ENV0)
     def want(s): return ctl(s.ctl, 'dir want %s 0 9' % MODEL).strip()
 def text(path):
@@ -212,8 +223,8 @@ try:
             T = Holder('t', 4); M2 = Holder('t2', 5)
             wait_for(lambda: T.published() and M2.published(), 30); wait_for(lambda: T.announced() and M2.announced(), 60)
             old_ok = os.path.isfile(OLD) and 'DT7' in WANT
-            HS = [Head('h%02d' % i, 10 + i) for i in range(A.heads)]
-            OH = Head('hold', 10 + A.heads, binp=OLD, two_=False) if old_ok else None
+            HS = [Head('h%02d' % i, 10 + i, ip='127.0.0.%d' % (10 + i)) for i in range(A.heads)]   # (round 1001: each head its own network)
+            OH = Head('hold', 10 + A.heads, binp=OLD, two_=False, ip='127.0.0.%d' % (10 + A.heads)) if old_ok else None
             for h in HS + ([OH] if OH else []): wait_for(lambda h=h: 'START ' in text(h.log), 15, every=0.2)
             for h in HS + ([OH] if OH else []): h.want()   # (all at once: their first measures of T as close together as the frame allows)
             tb, _ = wait_for(lambda: n(two(T.ctl)[1], 'mp_busy') >= 1, 120)
@@ -225,7 +236,7 @@ try:
                 else:
                     tv, _ = wait_for(lambda: n(swarm(OH.ctl), 'view') >= 1 and n(swarm(OH.ctl), 'measured') >= 1, 60)
                     s = swarm(OH.ctl)
-                    check('DT7', OH.p.poll() is None and tv is not None, 'the v9.8zg head: up %s, view=%s measured=%s (T at its cap: mp_busy=%s); "a lost MPING, never a wrong trip" NOT VERIFIED (no read-out of its trips)'
+                    check('DT7', OH.p.poll() is None and tv is not None and n(two(T.ctl)[1], 'mp_busy') >= 1, 'the v9.8zg head: up %s, view=%s measured=%s (T at its cap: mp_busy=%s); "a lost MPING, never a wrong trip" NOT VERIFIED (no read-out of its trips)'
                           % (OH.p.poll() is None, s.get('view'), s.get('measured'), two(T.ctl)[1].get('mp_busy')))
             open(os.path.join(OUT, 'status-big.txt'), 'w').write(''.join('== %s\n%s\n' % (x.tag, ctl(x.ctl, 'dir status')) for x in [T, M2] + HS + ([OH] if OH else [])))
             stop_all()
