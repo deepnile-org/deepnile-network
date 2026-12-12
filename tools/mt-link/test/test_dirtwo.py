@@ -19,9 +19,11 @@
 #        measured, NOT in A"); B > 0 needs more members than the TOPs hold: NOT COVERED here (dir-emu's HN1, row 365)
 #   DT5  WATCH (rule (5), DIR-I148, DIR-I160): after the directory's hour turned, the head's kept >= 1 and watch >= 1; the
 #        members' watch_in >= 1 in all, watch_drop 0
-#   DT6  (--big) MPONG's busy byte past 24 contacts (rule (6), DIR-I159): a member T and a second member, 28 heads with the option
-#        started at once: T's mp_busy >= 1 and a head's mp_busy_in >= 1 (NOT VERIFIED that the heads' first measures fall within
-#        one 15 s window on every computer: the frame's only way to 25 contacts; no switch lowers mp_contacts)
+#   DT6  (--big) MPONG's busy byte (rule (6), DIR-I159): a member T and a second member, 28 heads with the option started at
+#        once: T's mp_busy >= 1 and a head's mp_busy_in >= 1. Round 1004: T answers busy past 8 measuring contacts (the test
+#        switch MTD_TEST_MP_CONTACTS, mt-node v9.8zm, DIR-I163): a member's serving-strangers rate (8 a minute) spreads 28
+#        strangers' first measures over 17-22 s (round 1003), so the release's 24 is never met by strangers started at once;
+#        the 24 itself is the selftest's (HN, M1004). The spread of the heads' first measures is said, not checked.
 #   DT7  (--big) an older head (v9.8zg, --old) among DT6's heads, measuring T while T is at its cap: it stays up, T in its view,
 #        measured >= 1. "A lost MPING, never a wrong trip" is NOT VERIFIED: no command of v9.8zg lists a head's measured trips,
 #        and T counts its busy answers, not to whom
@@ -133,7 +135,7 @@ def free_mb():   # the computer's free physical memory, MB (-1 unknown)
     return -1
 
 class Holder:   # test_meet.py's H: an open holder of block 0-9, announced by the test switch
-    def __init__(s, tag, i, two_=True, obs=0):   # obs (round 1003): the observers a swarm it serves (MTD_TEST_OBS_CAP, v9.8zl), 0 the release's 6
+    def __init__(s, tag, i, two_=True, obs=0, mp=0):   # obs (round 1003): the observers a swarm it serves (MTD_TEST_OBS_CAP, v9.8zl), 0 the release's 6; mp (round 1004): its measuring contacts before busy (MTD_TEST_MP_CONTACTS, v9.8zm), 0 the release's 24
         s.tag, s.udp, s.ctl = tag, 42700 + i, 42800 + i
         s.k = os.path.join(OUT, tag + '.key'); s.own = os.path.join(OUT, tag + '-own'); s.d = os.path.join(OUT, tag + '-dir'); os.makedirs(s.own, exist_ok=True)
         card('proof', s.k, 0)
@@ -141,7 +143,7 @@ class Holder:   # test_meet.py's H: an open holder of block 0-9, announced by th
              'addr=127.0.0.1:%d' % (42750 + i), 'version=95', 'seq=%d' % int(time.time() * 1000), 'issued=%d' % dnow(), 'ttl=3600')
         s.dev = keys(s.k)[0]; s.log = os.path.join(OUT, tag + '.out')
         s.p = start([BIN, '--udp', str(s.udp), '--ctl', '127.0.0.1:%d' % s.ctl, '--device-key', s.k, '--dir', s.d, '--dir-own', s.own, '--open'] + BASE + (['--dir-two-halves'] if two_ else []),
-                    s.log, dict(ENV0, MTL_TEST='1', MTD_TEST_REACHABLE='1', **({'MTD_TEST_OBS_CAP': str(obs)} if obs else {})))
+                    s.log, dict(ENV0, MTL_TEST='1', MTD_TEST_REACHABLE='1', **({'MTD_TEST_OBS_CAP': str(obs)} if obs else {}), **({'MTD_TEST_MP_CONTACTS': str(mp)} if mp else {})))
     def published(s): return os.path.exists(os.path.join(s.d, 'pub', '0-9.card'))
     def announced(s): return (' announce_peer from 127.0.0.1:%d' % s.udp) in dht_log()
 class Head:   # test_meet.py's G: no block of its own, an observer card, `dir want`
@@ -227,7 +229,7 @@ try:
         else:
             start([sys.executable, os.path.join(ROOT, 'tools', 'mt-dir', 'test', 'fake_dht_many.py'), '--nodes', str(NDHT), '--port0', str(DHT0), '--log', os.path.join(OUT, 'dht.log')], os.path.join(OUT, 'dht-big.out'))
             time.sleep(1.5)
-            T = Holder('t', 4, obs=32); M2 = Holder('t2', 5, obs=32)   # round 1003: 32 observers a swarm each (v9.8zl's switch): every head may measure T
+            T = Holder('t', 4, obs=32, mp=8); M2 = Holder('t2', 5, obs=32)   # round 1003: 32 observers a swarm each (v9.8zl's switch): every head may measure T; round 1004: T busy past 8 measuring contacts (v9.8zm's switch)
             wait_for(lambda: T.published() and M2.published(), 30); wait_for(lambda: T.announced() and M2.announced(), 60)
             old_ok = os.path.isfile(OLD) and 'DT7' in WANT
             HS = [Head('h%02d' % i, 10 + i, ip='127.0.0.%d' % (10 + i)) for i in range(A.heads)]   # (round 1001: each head its own network)
@@ -243,7 +245,7 @@ try:
             fl = sorted(firsts.values()); spread = '%.1f s over %d heads (first %.1f s after the wants)' % (fl[-1] - fl[0], len(fl), fl[0]) if len(fl) >= 2 else 'not read (%d heads measured)' % len(fl)
             ft = two(T.ctl)[1]; busy_in = [h.tag for h in HS if n(two(h.ctl)[1], 'mp_busy_in') >= 1]
             if 'DT6' in WANT:
-                check('DT6', tb is not None and busy_in, 'T past 24 contacts: mp_busy=%s (after %s s); heads that read a busy MPONG: %d of %d; the heads\' first measures spread %s' % (ft.get('mp_busy'), tb, len(busy_in), len(HS), spread))
+                check('DT6', tb is not None and busy_in, 'T past its 8 measuring contacts (round 1004\'s switch): mp_busy=%s (after %s s); heads that read a busy MPONG: %d of %d; the heads\' first measures spread %s' % (ft.get('mp_busy'), tb, len(busy_in), len(HS), spread))
             if 'DT7' in WANT:
                 if not OH: print('DT7 SKIP: no older head binary at %s (not counted)' % OLD, flush=True)
                 else:

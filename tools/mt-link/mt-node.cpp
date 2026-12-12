@@ -679,6 +679,11 @@
 //       (3) NEW test switch MTD_TEST_OBS_CAP (with MTL_TEST): the observers a swarm a member serves, 1 to 64, and four
 //       times that a device (6 and 24 without it; DIR-I162). (4) The start line is the version alone: its " (sealed:
 //       MTL3)" could never print (the keys set v7 after it). The selftest's NEW line M1002.
+// v9.8zm (round 1004; directory-spec 5c.23's DIR-I163, written before the code; BUILT, NOT RUN but the self check).
+//       NEW test switch MTD_TEST_MP_CONTACTS (with MTL_TEST): the measuring contacts a member holds before it answers
+//       busy, 1 to 24 (24 without it; the 15 s window unchanged). Round 1003: a member's serving-strangers rate (8 a
+//       minute) spreads 28 strangers' first measures over 17-22 s, so DT6 could never reach 24 with the release's cap.
+//       Nothing else changes. The selftest's NEW line M1004.
 //
 // The environment names this file reads, in one list (round 965; open item E.8 (a); tools\mt-link\test\lint_switches.py
 // checks it: a name of the two families read anywhere below and not here, or here and read nowhere, is a finding).
@@ -693,6 +698,7 @@
 //   MTD_TEST_CLOCK_OFFSET_S: the directory's clock moved by that many seconds (03.2's L4); read without MTL_TEST
 //   MTD_TEST_DIALBACK_PORT: a dial-back request naming another port (DB4); read without MTL_TEST
 //   MTD_TEST_DIALBACK_S: the dial-back's period, its validity and the voters' limits in proportion; read without MTL_TEST
+//   MTD_TEST_MP_CONTACTS: the measuring contacts a member holds before it answers busy, 1 to 24 (directory-spec 5c.23's DT6 and DT7; DIR-I159's 24 without it)
 //   MTD_TEST_NOT_YOUNG: no key counts as young (a lab of a few new keys); read without MTL_TEST
 //   MTD_TEST_OBS_CAP: the observers a swarm a member serves, 1 to 64, and four times that a device (directory-spec 5c.23's DT6 and DT7; G.5 (e)'s 6 and 24 without it)
 //   MTD_TEST_REACH6: the IPv6 door taken as proved where no third device can dial back over IPv6 (5.1e's MP6 frame)
@@ -1402,7 +1408,7 @@ using dncrypto::os_random;
 // secret; signed cards come with the directory)
 static bool v7 = false; static uint8_t my_sk[32], my_pk[32]; static std::map<std::string, std::string> peer_pk;   // role -> 32 bytes
 static const char V7_PROLOGUE[] = "MTL3 lab";
-static const char * const MT_NODE_VERSION = "mt-node v9.8zl" " (round 1002; link-spec 19: a first contact and a moved node through a member relay)";   // v9.0: the one version string (the start line and the selftest)
+static const char * const MT_NODE_VERSION = "mt-node v9.8zm" " (round 1004; directory-spec 5c.23's DIR-I163: the measuring contacts' test switch)";   // v9.0: the one version string (the start line and the selftest)
 static uint64_t own_echo = 0;   // v9.3l (link-security-spec 8b, SEC-I1): our own broadcast come back, dropped before any check
 static uint64_t v7_hs_ok = 0, v7_hs_bad = 0, v7_drops = 0, v7_plain_refused = 0, v7_replays = 0, v7_stale = 0, v7_glare = 0;   // v8.0: sealed packets of an old session number, dropped; v8.1: crossing first messages left unanswered
 // v8.8 (docs\link-security-spec.md 9a): WireGuard's cookie under load. First messages 'J' carry mac1 (keyed with the
@@ -5488,6 +5494,12 @@ static int obs_cap_rule(bool mtl_test, const char * v) {   // (pure) the observe
     return (e && *e == '\0' && n >= 1 && n <= 64) ? (int) n : 0;
 }
 static int dir_test_obs_cap() { static const int v = obs_cap_rule(getenv("MTL_TEST") != nullptr, getenv("MTD_TEST_OBS_CAP")); return v; }   // a test switch (named, directory-spec 5c.23's DT6 and DT7; DIR-I162)
+static int mp_cap_rule(bool mtl_test, const char * v) {   // (pure; round 1004, DIR-I163) the measuring contacts the test switch gives: 1 to 24, else 0 (the release's 24)
+    if (!mtl_test || !v || !*v) return 0;
+    char * e = nullptr; const long n = strtol(v, &e, 10);
+    return (e && *e == '\0' && n >= 1 && n <= 24) ? (int) n : 0;
+}
+static int dir_test_mp_cap() { static const int v = mp_cap_rule(getenv("MTL_TEST") != nullptr, getenv("MTD_TEST_MP_CONTACTS")); return v; }   // a test switch (named, directory-spec 5c.23's DT6 and DT7; DIR-I163)
 static int dir_obs_dev_cap() { const int c = dir_test_obs_cap(); return c > 0 ? 4 * c : 24; }   // G.5 (e): 24 observers a device, four swarms' 6 (with the switch, four swarms' its)
 static bool r1002_selftest(std::string & why) {   // M1002, pure (no socket, no file, no wait)
     auto bad = [&](const char * w) { why = w; return false; };
@@ -5515,6 +5527,20 @@ static bool r1002_selftest(std::string & why) {   // M1002, pure (no socket, no 
     if (obs_cap_rule(true, "0") != 0 || obs_cap_rule(true, "65") != 0 || obs_cap_rule(true, "-3") != 0 || obs_cap_rule(true, "12x") != 0 || obs_cap_rule(true, "x") != 0) return bad("the observers' switch: a value outside 1 to 64 taken");
     { view::ViewConf v; if (v.obs_cap != 6) return bad("the release's observers a swarm are not 6 (G.5 (e))");
       v.obs_cap = 32; view::quiet_conf(v); if (v.obs_cap != 0) return bad("a quiet member serves observers after the switch (DQ-I3)"); }
+    return true;
+}
+static bool r1004_selftest(std::string & why) {   // M1004, pure (no socket, no file, no wait)
+    auto bad = [&](const char * w) { why = w; return false; };
+    if (mp_cap_rule(false, "8") != 0) return bad("the measuring contacts' switch taken without MTL_TEST");
+    if (mp_cap_rule(true, nullptr) != 0 || mp_cap_rule(true, "") != 0) return bad("the measuring contacts' switch taken without a value");
+    if (mp_cap_rule(true, "8") != 8 || mp_cap_rule(true, "1") != 1 || mp_cap_rule(true, "24") != 24) return bad("the measuring contacts' switch: a value in 1 to 24 not taken");
+    if (mp_cap_rule(true, "0") != 0 || mp_cap_rule(true, "25") != 0 || mp_cap_rule(true, "-3") != 0 || mp_cap_rule(true, "8x") != 0 || mp_cap_rule(true, "x") != 0) return bad("the measuring contacts' switch: a value outside 1 to 24 taken (never above the release's 24)");
+    { view::ViewConf v; if (v.mp_contacts != 24 || v.mp_contact_s != 15) return bad("the release's measuring contacts are not 24 in 15 s (DIR-I159)"); }
+    { view::MpBusy m; const std::string a(32, 'a'), b(32, 'b'), c(32, 'c'), d(32, 'd');   // a cap of 3 (the switch's way): the fourth key busy, a held key not, a key free again after 15 s
+      if (m.busy(0.0, a, 3, 15) || m.busy(1.0, b, 3, 15) || m.busy(2.0, c, 3, 15)) return bad("MpBusy: busy below its cap");
+      if (!m.busy(3.0, d, 3, 15)) return bad("MpBusy: a fourth key not busy at a cap of 3");
+      if (m.busy(4.0, a, 3, 15)) return bad("MpBusy: a key already held answered busy");
+      if (m.busy(17.5, d, 3, 15)) return bad("MpBusy: a key still busy after the others' 15 s ran out"); }
     return true;
 }
 static bool dc_dgram_ok(const Session & s, uint8_t user) {   // DC-I2: a partner by card before its card; a hint's session but the directory's (user 1) before a fresh card
@@ -9888,6 +9914,7 @@ static void dir_node_make(DirBlk & b, const std::string & key) {   if (r983k_cnt
     c.meet6 = r977v_meet6_on;   // round 977 (5.1e): false without --dir-meet6
     c.dialback = true; c.relay_offer = relay_offer_kbit > 0; { static const double v = getenv("MTD_TEST_DIALBACK_S") ? atof(getenv("MTD_TEST_DIALBACK_S")) : 0.0; if (v > 0) c.db.test_period(v); }   // v9.5i (13); a test switch (named): the dial-back's period (its validity and the voters' limits in proportion)
     { const int oc = dir_test_obs_cap(); if (oc > 0 && !dir_quiet) { c.vw.obs_cap = oc; static bool said = false; if (!said) { said = true; tlog("DIR: each core serves %d observers a swarm and %d a device (a test switch: directory-spec 5c.23's DT6 and DT7, DIR-I162; 6 and 24 without it)\n", oc, dir_obs_dev_cap()); fflush(stdout); } } }   // v9.8zl (round 1002)
+    { const int mc = dir_test_mp_cap(); if (mc > 0) { c.vw.mp_contacts = mc; static bool said = false; if (!said) { said = true; tlog("DIR: a member answers busy past %d measuring contacts in 15 s (a test switch: directory-spec 5c.23's DT6 and DT7, DIR-I163; 24 without it)\n", mc); fflush(stdout); } } }   // v9.8zm (round 1004)
     if (dir_quiet) { swarm::quiet_conf(c.sw); view::quiet_conf(c.vw); c.no_announce = true;   /* v9.8y (round 974; DQ-I3): not through its dial-back's verdict either */ }   // v9.8w (round 969; directory-spec 13.8, DQ-I1 to DQ-I3): a view of 2, its own periods ten times longer, no observer served
     c.reachable = rs_state == RS_PROVED && !dir_quiet; c.region = dir_region(); c.net = mapped_ok ? dc_net_of(mapped_a) : std::string("?");
     uint8_t sd[32]; os_random(sd, 32); c.seed.assign((const char *) sd, 32); crypto_wipe(sd, 32); c.unix0 = dir_unix0();
@@ -18856,6 +18883,8 @@ int main(int argc, char ** argv) {
               st_line("selftest: round 1001's pieces M1001 %s%s\n", ok1001 ? "ok (directory-spec G.5 (d), link-spec K1: 60 s without progress resets a session of a v6.5 partner with a progress clock, only past 60 s, never an idle datagram-only one)" : "WRONG at ", ok1001 ? "" : w1001.c_str()); }
             { std::string w1002; const bool ok1002 = r1002_selftest(w1002);   // v9.8zl (round 1002): pure (no socket, no file, no wait)
               st_line("selftest: round 1002's pieces M1002 %s%s\n", ok1002 ? "ok (link-spec 19: a relayed hello from 0.25 s of age, one each 0.25 s, with every hello after 3 s, none two-way: 12 in 3 s at 10-ms hellos, 10 at 100-ms (LK-I4); a QUIET's registration and STUN ask once each 5 s (LK-I6); in-flight data again once on a path proven within 3 s of a QUIET (LK-I7); directory-spec 5c.23's test switch of the observers: 1 to 64 with the gate only, the release's 6, a quiet member's 0 (DIR-I162))" : "WRONG at ", ok1002 ? "" : w1002.c_str()); }
+            { std::string w1004; const bool ok1004 = r1004_selftest(w1004);   // v9.8zm (round 1004): pure (no socket, no file, no wait)
+              st_line("selftest: round 1004's pieces M1004 %s%s\n", ok1004 ? "ok (directory-spec 5c.23's test switch of the measuring contacts: 1 to 24 with the gate only, the release's 24 in 15 s, a busy answer at the switch's cap (DIR-I163))" : "WRONG at ", ok1004 ? "" : w1004.c_str()); }
             { std::string w993; const bool ok993 = r993_selftest(w993);   // v9.8zj (round 993): pure (no socket, no file, no wait)
               st_line("selftest: round 993's pieces M993 %s%s\n", ok993 ? "ok (link-security-spec 9g as built, off by default: the option's default and its one name; 9g.3 the start rule: no key refused, a key taken, --intro-serve with a key refused, nothing refused with it off; 9g.4: frames of kinds 8 (F_CARDS) and 9 (F_INTRO) dropped and every other kind of the intake kept, datagrams beginning \"MTR1\" dropped and MTR3, MTL3, a DHT message and STUN kept, nothing dropped with it off; 9g.5: no words with it off, the counters' form with it on; SO4's two cards naming each other and its introduction's 66 bytes)" : "WRONG at ", ok993 ? "" : w993.c_str()); }
             { std::string w986c; const bool ok986c = r986c_selftest(w986c);   // v9.8zh (round 986c): pure (no socket, no file, no wait)
