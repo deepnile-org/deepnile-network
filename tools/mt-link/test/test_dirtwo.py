@@ -133,7 +133,7 @@ def free_mb():   # the computer's free physical memory, MB (-1 unknown)
     return -1
 
 class Holder:   # test_meet.py's H: an open holder of block 0-9, announced by the test switch
-    def __init__(s, tag, i, two_=True):
+    def __init__(s, tag, i, two_=True, obs=0):   # obs (round 1003): the observers a swarm it serves (MTD_TEST_OBS_CAP, v9.8zl), 0 the release's 6
         s.tag, s.udp, s.ctl = tag, 42700 + i, 42800 + i
         s.k = os.path.join(OUT, tag + '.key'); s.own = os.path.join(OUT, tag + '-own'); s.d = os.path.join(OUT, tag + '-dir'); os.makedirs(s.own, exist_ok=True)
         card('proof', s.k, 0)
@@ -141,14 +141,15 @@ class Holder:   # test_meet.py's H: an open holder of block 0-9, announced by th
              'addr=127.0.0.1:%d' % (42750 + i), 'version=95', 'seq=%d' % int(time.time() * 1000), 'issued=%d' % dnow(), 'ttl=3600')
         s.dev = keys(s.k)[0]; s.log = os.path.join(OUT, tag + '.out')
         s.p = start([BIN, '--udp', str(s.udp), '--ctl', '127.0.0.1:%d' % s.ctl, '--device-key', s.k, '--dir', s.d, '--dir-own', s.own, '--open'] + BASE + (['--dir-two-halves'] if two_ else []),
-                    s.log, dict(ENV0, MTL_TEST='1', MTD_TEST_REACHABLE='1'))
+                    s.log, dict(ENV0, MTL_TEST='1', MTD_TEST_REACHABLE='1', **({'MTD_TEST_OBS_CAP': str(obs)} if obs else {})))
     def published(s): return os.path.exists(os.path.join(s.d, 'pub', '0-9.card'))
     def announced(s): return (' announce_peer from 127.0.0.1:%d' % s.udp) in dht_log()
 class Head:   # test_meet.py's G: no block of its own, an observer card, `dir want`
     def __init__(s, tag, i, binp=None, two_=True, ip=None):   # ip: its own address (--big; round 1001)
         s.tag, s.udp, s.ctl = tag, 42700 + i, 42800 + i
-        s.k = os.path.join(OUT, tag + '.key'); card('proof', s.k, 0); s.c = os.path.join(OUT, tag + '.card')
-        card('make', s.k, s.c, 0, 'link=' + keys(s.k)[1], 'issued=%d' % dnow(), 'ttl=3600')
+        s.k = os.path.join(OUT, tag + '.key'); card('proof', s.k, 0); s.d = os.path.join(OUT, tag + '-dir')
+        if binp: s.c = os.path.join(OUT, tag + '.card'); card('make', s.k, s.c, 0, 'link=' + keys(s.k)[1], 'issued=%d' % dnow(), 'ttl=3600')   # the older head (DT7): an observer card, as before
+        else: s.c = os.path.join(s.d, 'day.card')   # round 1003: its own day card (release-profile-spec 4.2, as test_private.py): one identity for its core's short contacts and its dials (round 384's fault)
         s.d = os.path.join(OUT, tag + '-dir'); s.cards = os.path.join(OUT, tag + '-cards'); s.log = os.path.join(OUT, tag + '.out')
         s.p = start([binp or BIN, '--udp', str(s.udp), '--ctl', '127.0.0.1:%d' % s.ctl, '--device-key', s.k, '--dir', s.d, '--dir-cards', s.cards, '--card', s.c] + BASE + (['--dir-two-halves'] if two_ else []) + (['--bind', ip] if ip else []),
                     s.log, ENV0)
@@ -226,17 +227,23 @@ try:
         else:
             start([sys.executable, os.path.join(ROOT, 'tools', 'mt-dir', 'test', 'fake_dht_many.py'), '--nodes', str(NDHT), '--port0', str(DHT0), '--log', os.path.join(OUT, 'dht.log')], os.path.join(OUT, 'dht-big.out'))
             time.sleep(1.5)
-            T = Holder('t', 4); M2 = Holder('t2', 5)
+            T = Holder('t', 4, obs=32); M2 = Holder('t2', 5, obs=32)   # round 1003: 32 observers a swarm each (v9.8zl's switch): every head may measure T
             wait_for(lambda: T.published() and M2.published(), 30); wait_for(lambda: T.announced() and M2.announced(), 60)
             old_ok = os.path.isfile(OLD) and 'DT7' in WANT
             HS = [Head('h%02d' % i, 10 + i, ip='127.0.0.%d' % (10 + i)) for i in range(A.heads)]   # (round 1001: each head its own network)
             OH = Head('hold', 10 + A.heads, binp=OLD, two_=False, ip='127.0.0.%d' % (10 + A.heads)) if old_ok else None
             for h in HS + ([OH] if OH else []): wait_for(lambda h=h: 'START ' in text(h.log), 15, every=0.2)
             for h in HS + ([OH] if OH else []): h.want()   # (all at once: their first measures of T as close together as the frame allows)
-            tb, _ = wait_for(lambda: n(two(T.ctl)[1], 'mp_busy') >= 1, 120)
+            t_want = time.time(); firsts = {}; tb = None   # round 1003: T's busy byte, and each head's first measure (its swarm line, polled)
+            while time.time() - t_want < 120 and (tb is None or len(firsts) < len(HS)):
+                for h in HS:
+                    if h.tag not in firsts and n(swarm(h.ctl), 'measured') >= 1: firsts[h.tag] = time.time() - t_want
+                if tb is None and n(two(T.ctl)[1], 'mp_busy') >= 1: tb = round(time.time() - t_want, 1)
+                time.sleep(0.5)
+            fl = sorted(firsts.values()); spread = '%.1f s over %d heads (first %.1f s after the wants)' % (fl[-1] - fl[0], len(fl), fl[0]) if len(fl) >= 2 else 'not read (%d heads measured)' % len(fl)
             ft = two(T.ctl)[1]; busy_in = [h.tag for h in HS if n(two(h.ctl)[1], 'mp_busy_in') >= 1]
             if 'DT6' in WANT:
-                check('DT6', tb is not None and busy_in, 'T past 24 contacts: mp_busy=%s (after %s s); heads that read a busy MPONG: %d of %d' % (ft.get('mp_busy'), tb, len(busy_in), len(HS)))
+                check('DT6', tb is not None and busy_in, 'T past 24 contacts: mp_busy=%s (after %s s); heads that read a busy MPONG: %d of %d; the heads\' first measures spread %s' % (ft.get('mp_busy'), tb, len(busy_in), len(HS), spread))
             if 'DT7' in WANT:
                 if not OH: print('DT7 SKIP: no older head binary at %s (not counted)' % OLD, flush=True)
                 else:
