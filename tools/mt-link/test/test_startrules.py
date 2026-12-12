@@ -194,7 +194,7 @@ try:
         out = F('TC5.out'); p = subprocess.Popen(args_for(46679, 46680, 'node'), stdout=open(out, 'w'), stderr=subprocess.STDOUT, env=env(), cwd=OUT); procs.append(p)
         wait(lambda: 'PARTNERS' in ctl(46680, 'status'), 10)
         a1 = ctl(46680, 'log 5').strip(); a2 = ctl(46680, 'timer 2').strip(); st = ctl(46680, 'status'); time.sleep(0.3); stop(p); time.sleep(0.3); lg = log(out)
-        vl = next((l for l in st.splitlines() if l.startswith('VERSION ')), ''); m = re.search(r'START (mt-node v\S+)', lg)
+        vl = next((l for l in st.splitlines() if l.startswith('VERSION ')), ''); m = re.search(r'START (mt-node v.*?)(?: \(sealed: MTL3\))?$', lg, re.M)   # P997m: the version string holds spaces since round 962 (v9.8u)
         if want('TC5'): check('TC5', a1 not in ('', '?') and a2 == 'OK' and 'TIMER 2 ms' in lg, 'no token, no MTL_TEST: log %r, timer %r (the lab\'s, as before)' % (a1[:40], a2))
         if want('VR1'): check('VR1', bool(m) and vl.strip() == 'VERSION ' + m.group(1), 'the status says %r; the START line %r' % (vl.strip(), m.group(1) if m else None))
     if want('TC6'):

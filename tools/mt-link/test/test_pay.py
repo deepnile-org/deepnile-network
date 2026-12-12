@@ -312,6 +312,7 @@ class Own:
     def send(s, to, amount, t=None): return R.send(s.seed, s.L.net, to, amount, os.urandom(16), t or s.L.clock())
 
 def main_chain(L):
+    L.next_day()   # P997m: an empty first root before the nodes start: a PAYQ before the first epoch is answered status 3 (economy-protocol-spec 15.3) and a home registers only after a PAYA saying "no payee" (15.5)
     fwd = ['--pay-signers', L.signers(True), '--pay-forward']
     A = Node('A', 0, owner=owner_key(1), pay=fwd); B = Node('B', 1, owner=owner_key(2), pay=fwd); A2 = Node('A2', 2, pay=['--pay-signers', L.signers(False)]); ENG.extend([A, B, A2]); ALL = (A, B, A2)
     f = fpair(A, B); p = pair(A, A2, 'zebra%20desk', 'Linux')
@@ -375,6 +376,7 @@ def replay_chain(L, nodes=()):   # PY8 (its first half): this test as two device
     return Z, Y
 
 def direct_chain(L2):   # PY9: the lab's shortcut alone, on a ledger of its own
+    L2.next_day()   # P997m: an empty first root before D starts (as main_chain: no PAYA before the first epoch, so no PAYREG)
     D = Node('D', 6, owner=owner_key(6), pay=['--pay-signers', L2.signers(False), '--pay-intake-direct', '%s,%s' % (L2.addr, L2.intake)]); N = Node('N', 7, owner=owner_key(7))
     t1, _ = wait(lambda: len(L2.lines('PAYREG')) >= 1, 60); e, _ = L2.next_day([D]); r, t, _ = D.ask(); s = D.ps(); off = [N.pay(c).strip() for c in ('status', 'ask', 'address', 'send x 1', 'history 0 1')]
     bad = subprocess.run([BIN, '--pay-intake-direct', '%s,%s' % (L2.addr, '00' * 32), '--pay-signers', L2.signers(False), '--dir', Fp('X-dir'), '--device-key', D.key, '--udp', '44499'], capture_output=True, text=True, cwd=OUT, timeout=20)

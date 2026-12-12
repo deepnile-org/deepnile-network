@@ -44,7 +44,8 @@
 #   RC6  a home with no other computer: unsigned `ok applied` at once; a home whose one other computer was removed just now:
 #        `ok waiting`; cancelled; WAIT + 3 s after the removal a new one: `ok applied`
 #   RC11 REC-I6: no recovery public key, no RECNEW's hash (its 16 hex either), no signature in any node's output, `status`,
-#        `dir owner status` or `pake status`; every `recnew` event holds ev and what alone
+#        `dir owner status` or `pake status`; every `recnew` event holds ev and what alone, a `cancelled` one also `why`
+#        with one of the five words of directory-spec 3b.11 (round 962, v9.8u): stop, stop-here, removed, recovery, owner   # P997m: why= allowed
 # Round 959: the cases rounds 957 and 958 left as "code with no emulation case". Each is a chain of its own nodes (127.0.0.154-163)
 # under its own word of --only (`all` is every word); a chain whose older binary is not there is skipped and says so.
 #   RC14 (`oldn`; an older node in an own session) a home P5 and Y5 on BIN, and X5 on mt-node v9.8n (--old-n), all paired and
@@ -118,6 +119,7 @@ DHTP, STUNP, ECHO = 44401, 44410, 44420
 MODEL = '5e' * 16; HELLO_S = 6
 procs = []; RES = []; RJ = {}; LOCK = threading.Lock()
 SECRET = set()   # hex strings that no log may hold (RC11): recovery public keys, RECNEW hashes, signatures
+WHY5 = ('stop', 'stop-here', 'removed', 'recovery', 'owner')   # P997m: a cancelled recnew event's why, directory-spec 3b.11 (round 962, v9.8u)
 def Fp(n): return os.path.join(OUT, n)
 def check(name, ok, detail):
     with LOCK: RES.append((name, bool(ok))); RJ[name] = {'ok': bool(ok), 'detail': str(detail)}; print('%-4s %s  %s' % ('PASS' if ok else 'FAIL', name, detail), flush=True)
@@ -426,8 +428,8 @@ def main_chain():
     so = ctl(N.ctl, 'dir owner succeed ' + fo).strip(); sn = ctl(N.ctl, 'dir owner succeed ' + fn_).strip(); nos_n = num(N.ost(), 'recnos')
     rec = new_rec(); ns_ = recnew(rec, pk(rk[ci]), rk[ci]); nb0 = N.ob(); rs = line_new(H, rec, pk(rk[ci]), ns_[-64:]); time.sleep(3.0); ns2 = N.rst(); hs2 = H.rst(); nb1 = N.ob()
     H.stop(); H.start(); hr = H.rst()
-    check('RC1 end', so.startswith('bad: not a SUCCEED') and sn == 'ok' and rs == 'ok applied' and hs2['ownrec'] == rec.hex() and ns2['state'] == 'none' and ns2['ownrec'] == cur.hex() and nb1 == nb0 and hr['ownrec'] == rec.hex() and hr['state'] == 'none',
-          'on N a SUCCEED by the first recovery key "%s", by the newest "%s" (its RECNOs then %d); a signed RECNEW after it: H "%s", N 3 s later %s with the OWNREC it had %s, its o_bad %d -> %d; H started again holds the newest OWNREC %s' % (
+    check('RC1 end', so.startswith('bad: not a SUCCEED') and sn == 'ok' and rs == 'ok applied' and hs2['ownrec'] == rec.hex() and ns2['state'] == 'none' and ns2['ownrec'] == cur.hex() and nb1 >= nb0 and hr['ownrec'] == rec.hex() and hr['state'] == 'none',   # P997m: nb1 >= nb0 (H's frames to N are dropped and counted bad since v9.8u, ODV-I12)
+          'on N a SUCCEED by the first recovery key "%s", by the newest "%s" (its RECNOs then %d); a signed RECNEW after it: H "%s", N 3 s later %s with the OWNREC it had %s, its o_bad %d -> %d (counted bad, ODV-I12); H started again holds the newest OWNREC %s' % (
               so[:40], sn, nos_n, rs, ns2['state'], ns2['ownrec'] == cur.hex(), nb0, nb1, hr['ownrec'] == rec.hex()))
 
     # ---- RC11 (REC-I6)
@@ -437,8 +439,8 @@ def main_chain():
         for l in text.splitlines():
             for sx in secrets:
                 if sx in l: hits.append((n.tag, l[:50]))
-        evbad += sum(1 for e in n.evs() if set(e) != {'ev', 'what'})
-    check('RC11', not hits and evbad == 0 and len(SECRET) > 40, 'REC-I6: lines of %d nodes (outputs and status) holding one of %d strings (recovery public keys, RECNEW hashes and their 16 hex, signatures\' halves): %d %s; recnew events with more than ev and what: %d' % (len(ns), len(SECRET), len(hits), hits[:3], evbad))
+        evbad += sum(1 for e in n.evs() if not (set(e) == {'ev', 'what'} or (set(e) == {'ev', 'what', 'why'} and e.get('what') == 'cancelled' and e.get('why') in WHY5)))   # P997m: a cancelled's why (directory-spec 3b.11, v9.8u) is not more
+    check('RC11', not hits and evbad == 0 and len(SECRET) > 40, 'REC-I6: lines of %d nodes (outputs and status) holding one of %d strings (recovery public keys, RECNEW hashes and their 16 hex, signatures\' halves): %d %s; recnew events with more than ev and what (a cancelled\'s why of the five words aside): %d' % (len(ns), len(SECRET), len(hits), hits[:3], evbad))   # P997m: the detail names the why
 
 EXTRA = []
 def alone_chain():   # RC6
@@ -642,6 +644,7 @@ def recf(a, b):   # a's DEVICE line of b: (rec, rec-heard); None where the line 
 def shows(a, b, m): x = recf(a, b); return x is not None and x[0] == m and x[1] >= 0   # a says b holds the record made at m, heard some time ago
 def all_show(ns, m, cap): return wait(lambda: all(shows(a, b, m) for a in ns for b in ns), cap, 0.5)[0]
 UNKNOWN = (0, -1)
+def heldf(n): return {w[0]: int(w[1]) for w in (l.split() for l in rd(os.path.join(n.d, 'owner', 'held')).splitlines()) if len(w) == 4 and w[1].isdigit()}   # P997m: D\owner\held (KEYHEX MADE UNIX HOW): device key -> made
 
 def held_chain():   # RC18: each computer's line shows the old record until that computer takes the new one, then the new
     O, s, r0, k0 = chain_owner(17); H = Node('H9', 23, owner=O); N = Node('N9', 24); C = Node('C9', 25); ENG.extend([H, N, C]); EXTRA.extend([H, N, C]); ns = [H, N, C]
@@ -672,8 +675,9 @@ def held_chain():   # RC18: each computer's line shows the old record until that
     tt, _ = wait(lambda: shows(H, C, m1) and shows(N, C, m1) and shows(C, H, m1) and shows(C, N, m1), 90, 0.5)
     ok3 = all(x is not None and x[0] in (m0, m1) and x[1] >= 0 for x in c_first) and c_own0 in ((m0, 0), (m1, 0)) and agree and tc is not None and tt is not None   # (round 965, v9.8v: turned: the lines are the kept ones, D\owner\held; before: not known)
     # (4) H9 started again: every other computer not known until it is heard; its own line from the record it holds (recnew.last)
+    tw, _ = wait(lambda: heldf(H).get(N.dev) == m1 and heldf(H).get(C.dev) == m1, 5, 0.2)   # P997m: H9's D\owner\held written (its 0.5 s tick) before the kill
     H.stop(); time.sleep(0.5); H.start(); h_first = (recf(H, N), recf(H, C)); h_own = recf(H, H); look(H, N, C); tr = all_show(ns, m1, 120)
-    ok4 = all(x is not None and x[0] == m1 and x[1] >= 0 for x in h_first) and h_own == (m1, 0) and tr is not None   # (round 965: turned, as (3))
+    ok4 = tw is not None and all(x is not None and x[0] == m1 and x[1] >= 0 for x in h_first) and h_own == (m1, 0) and tr is not None   # (round 965: turned, as (3))   # P997m: and tw
     # (5) forged frames from N9 over its own sessions: a bad form is counted and changes nothing; a longer body is taken by its first 8 bytes
     look(H, N); wait(lambda: of(N, H, 'up') == '1' and of(H, N, 'up') == '1', 60, 0.3); b0 = H.ob(); fr = []
     for body in (u64(m1)[:7], u64(m1) + bytes(57), u64(0)):
@@ -686,9 +690,9 @@ def held_chain():   # RC18: each computer's line shows the old record until that
     check('RC18', ok1 and ok2 and ok3 and ok4 and ok5 and quiet,
           'met after %s s; (1) every line the first record after %s s (60), the own lines %s (each the made time and 0). (2) C9 stopped (H9 said %s of it); signed "%s", H9\'s own line %s at once; H9 and N9 hold it after %s s (45) and show each other\'s new record after %s s (60); '
           'C9\'s line on H9 and N9 over 8 s kept the OLD record %s, rec-heard from %s to %s (grew by 5 or more: %s). (3) C9 started: its lines of H9 and N9 first %s (kept from before its stop, or heard already), its own first %s, its own line agreed with its recstat at every look %s (the old record seen first %s), '
-          'the new one %s s after its start (120); all four lines between C9 and the others the new record after %s s (90). (4) H9 started again: N9 and C9 first %s (the new record, kept), its own %s; every line the new record after %s s (120). '
+          'the new one %s s after its start (120); all four lines between C9 and the others the new record after %s s (90). (4) H9\'s held file names both with the new record after %s s (5); H9 started again: N9 and C9 first %s (the new record, kept), its own %s; every line the new record after %s s (120). '   # P997m: the held file's wait said
           '(5) from N9, 0x73 of 7 bytes, of 65 and with a made time of 0 sent over %s sessions: H9\'s o_bad %d -> %d after %s s (+3), N9\'s line then %s (unchanged); one of 16 bytes over %d: taken by its first 8 after %s s, o_bad %d. (6) no made time and no rec-heard in any output %s' % (
-              tm, t0, own0, c_h0, r1, own_h, th, tn, old_kept, seen[0] if seen else None, seen[-1] if seen else None, grows, c_first, c_own0, agree, saw_old, tc, tt, h_first, h_own, tr, fr, b0, b1, tb, after_bad, f16, tl, b2, quiet))
+              tm, t0, own0, c_h0, r1, own_h, th, tn, old_kept, seen[0] if seen else None, seen[-1] if seen else None, grows, c_first, c_own0, agree, saw_old, tc, tt, tw, h_first, h_own, tr, fr, b0, b1, tb, after_bad, f16, tl, b2, quiet))   # P997m: tw
 
 def helds_chain():   # RC19: mt-node v9.8s as one computer of the owner: it says nothing of its record and its own lines lack the fields
     if not os.path.exists(OLDS): skip('RC19', 'no %s beside the binary under test (--old-s): the case of a v9.8s computer beside newer ones did not run' % os.path.basename(OLDS)); return

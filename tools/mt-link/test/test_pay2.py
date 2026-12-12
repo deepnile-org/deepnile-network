@@ -260,7 +260,7 @@ def paya_hex(L, payee, state=None):   # the ledger's PAYA plain of a payee from 
 
 # ---- a node: a public one on 127.0.0.(160+i) (test_pay.py's), one behind a natbox home (test_frinvite.py's Inner), or the relay
 class Node:
-    def __init__(s, tag, i, owner=None, pay=(), env=None, go=True, more=(), inner=None, relay=False, pre=None):
+    def __init__(s, tag, i, owner=None, pay=(), env=None, go=True, more=(), inner=None, relay=False, pre=None, dht=DHTP, offer=False):   # P997m: dht (the fake DHT's first port) and offer (the relay offer left at its default) for the plain nodes
         s.tag, s.inner, s.relay = tag, inner, relay; s.key = Fp(tag + '.key'); card('proof', s.key, 0); s.dev, s.link = keys(s.key)
         s.d = Fp(tag + '-dir'); s.peers = Fp(tag + '.peers'); open(s.peers, 'w').close(); s.fr = Fp(tag + '.fr'); friends(s.fr, [])
         s.owner, s.env, s.outs, s.p, s.engine = owner, dict(env or {}), [], None, True
@@ -276,7 +276,7 @@ class Node:
         else:
             s.ip, s.udp, s.ctl = '127.0.0.%d' % (160 + i), 45450 + 2 * i, 45451 + 2 * i
             s.args = ['--udp', str(s.udp), '--ctl', '127.0.0.1:%d' % s.ctl, '--device-key', s.key, '--peers', s.peers, '--dir', s.d, '--bind', s.ip, '--stun', '127.0.0.1:%d' % STUNP, '--stun2', '127.0.0.2:%d' % STUNP,
-                      '--dht-boot', '127.0.0.1:%d' % DHTP, '--dir-kind', '1', '--dir-dmin', '0', '--friends', s.fr, '--card', os.path.join(s.d, 'day.card'), '--relay-offer', 'off', '--open']
+                      '--dht-boot', '127.0.0.1:%d' % dht, '--dir-kind', '1', '--dir-dmin', '0', '--friends', s.fr, '--card', os.path.join(s.d, 'day.card')] + ([] if offer else ['--relay-offer', 'off']) + ['--open']   # P997m: a member's core announces only with its door proved (the relay offer's PROVED, dir-proto.h meet_tick; mt-node.cpp reach): offer=True keeps the offer at its default, as test_dirblock.py's members
         s.args += (['--owner-key', owner] if owner else []) + list(more) + list(pay)
         if pre: pre(s)
         if go: s.start()
@@ -587,19 +587,19 @@ def kt_chain():
     rp = POOL.register(); LK.by_hand([('LABCREDIT', R.labcredit(POOL.payee, 10 ** 12, 1).hex())]); LK.next_day()
     def kp(tag, work=True, kinds=True, tickets=True): return LK.direct() + (['--pay-work', Fp(tag + '-work')] if work else []) + (['--pay-kinds'] if kinds else []) + (['--pay-tickets', '1000000,2'] if tickets else [])
     natbox(95, 'apdm', 'apdf', 1, 0); natbox(96, 'apdm', 'apdf', 1, 0); time.sleep(1.0); door_srv(DOOR1); door_srv(DOOR2)
+    DHTB = 45404; start([sys.executable, os.path.join(HERE, 'fake_dht.py'), '%d,%d,%d' % (DHTB, DHTB + 1, DHTB + 2)], Fp('dht-block.out')); time.sleep(0.7)   # P997m: the block's own fake DHT (Hd, M1, M2): the members' relay offers are announced there alone, so H1 and H2 (on DHTP, `--relay` R) never find them as relays and their kind 2 counts stay R's
     Rl = Node('KR', 0, owner=owner_key(26), relay=True, pay=kp('KR'))
     rl = ['--relay', '127.0.0.1:%d' % RELAYP]
     H1 = Node('KH1', 0, owner=owner_key(27), inner=(95, 2, 0), more=rl, pay=kp('KH1')); H2 = Node('KH2', 0, owner=owner_key(28), inner=(96, 2, 1), more=rl, pay=kp('KH2'))
-    M1 = Node('KM1', 20, owner=owner_key(20), more=['--dir-own', Fp('KM1-own'), '--open-ports', str(DOOR1)], pay=kp('KM1'), pre=hand(DOOR1))
-    M2 = Node('KM2', 21, owner=owner_key(21), more=['--dir-own', Fp('KM2-own'), '--open-ports', str(DOOR2)], pay=kp('KM2'), pre=hand(DOOR2))
-    Hd = Node('KHD', 22, owner=owner_key(22), more=['--dir-cards', Fp('KHD-cards')], pay=kp('KHD'))
-    KX = Node('KX', 23, pay=kp('KX', work=False, tickets=False)); KY = Node('KY', 24, pay=LK.direct())
+    M1 = Node('KM1', 20, owner=owner_key(20), more=['--dir-own', Fp('KM1-own'), '--open-ports', str(DOOR1)], pay=kp('KM1'), pre=hand(DOOR1), dht=DHTB, offer=True)   # P997m: the relay offer on (its PROVED is what lets the core announce), on the block's DHT
+    M2 = Node('KM2', 21, owner=owner_key(21), more=['--dir-own', Fp('KM2-own'), '--open-ports', str(DOOR2)], pay=kp('KM2'), pre=hand(DOOR2), dht=DHTB, offer=True)   # P997m: as M1
+    Hd = Node('KHD', 22, owner=owner_key(22), more=['--dir-cards', Fp('KHD-cards')], pay=kp('KHD'), dht=DHTB)   # P997m: the head on the block's DHT (its offer off, as test_dirblock.py's head)
+    KX = Node('KX', 23, owner=owner_key(23), pay=['--pay-signers', LK.signers(False), '--pay-kinds']); KY = Node('KY', 24, owner=owner_key(24), pay=['--pay-signers', LK.signers(False)])   # P997m: owners, or every `dir pay` line is "this computer has no owner" (economy-protocol-spec 15.6); a signers file and no path to the intake, so neither registers (the six PAYREG lines stay ALL's)
     ALL = [Rl, H1, H2, M1, M2, Hd]; ENG.extend(ALL)
     # ---- WK-I33: the lines with the option's needs missing; the start line
     rx, ry = KX.pay('kinds asked').strip(), KY.pay('kinds asked').strip(); KX.stop(); KY.stop()
     START = 'PAY: --pay-kinds with --pay-work: this computer signs and keeps its own counts as the asker'
-    tr, _ = wait(lambda: len(LK.lines('PAYREG')) >= 6, 240, 1.0); LK.next_day(ALL)
-    for n in ALL: n.ask()
+    tr, _ = wait(lambda: len(LK.lines('PAYREG')) >= 6, 240, 1.0)   # P997m: no epoch here (and its asks gone): the credits go in the PAYREGs' own epoch below, so the first root that proves each payee holds them; a TREQ before that is refused 9 (too few credits) and the node waits 3600 s (mt-node.cpp wk_treq_refused)
     LK.by_hand([('LABCREDIT', R.labcredit(bytes.fromhex(n.payee()), 50000000, 1).hex()) for n in ALL if len(n.payee()) == 64]); e_cr, _ = LK.next_day(ALL)
     for n in ALL: n.ask()
     tq, _ = wait(lambda: len(LK.lines('TREQ')) >= 6, 240, 1.0); e3 = LK.epoch()
@@ -705,12 +705,12 @@ def pages_chain():
     check('PG-G', fa.get('ok') and tg is not None and num(cbg, 'got') == 1 and same and len(dn_ids(B)) == len(ids) and num(cag, 'served') >= 1,
           'the friendship with A %s; B whole after %s s: `%s`; 0.pg and 0.proof this test\'s own bytes %s; denied.txt %d id line(s); A `%s`' % (fa, tg, cbg, same, len(dn_ids(B)), cag))
     # ---- PG-P: the server's pace by one asker (WK-I40)
-    fb = fpair(B2, A); b2d = os.path.join(Fp('PB2-work'), 'denied-pages', str(e2)); time.sleep(30.0); c2, ca2 = B2.carry(), A.carry(); got = num(c2, 'got')
+    fb = fpair(B2, A); b2d = os.path.join(Fp('PB2-work'), 'denied-pages', str(e2)); tp, _ = wait(lambda: num(B2.carry(), 'asked') >= 1, 90, 0.2); time.sleep(30.0); c2, ca2 = B2.carry(), A.carry(); got = num(c2, 'got')   # P997m: the 30 s from B2's first question, not from the pairing (the friend's session came up 31 s after it on 12 Dec: a friend is met every 30 s while the program looks)
     mt = sorted(os.path.getmtime(os.path.join(b2d, '%d.pg' % i)) for i in range(3) if os.path.exists(os.path.join(b2d, '%d.pg' % i)))
     gaps_ok = all(b - a >= 1.9 for a, b in zip(mt, mt[1:])); a20 = num(c2, 'asked'); time.sleep(20.0); a40 = num(B2.carry(), 'asked')
     paced = (got >= 2 and gaps_ok) or (got == 1 and num(c2, 'busy') == 1 and num(ca2, 'busied') >= 1 and a40 == a20)
-    check('PG-P', fb.get('ok') and paced, 'B2 with A its only session, 30 s on: `%s`; A `%s`; the page files\' times %s apart; asked %d then %d 20 s later (one page an asker each 2 s; the asker\'s 1 s gap meets it: see pay.md)' % (
-        c2, ca2, [round(b - a, 1) for a, b in zip(mt, mt[1:])], a20, a40))
+    check('PG-P', fb.get('ok') and tp is not None and paced, 'B2 with A its only session, its first question after %s s, 30 s on: `%s`; A `%s`; the page files\' times %s apart; asked %d then %d 20 s later (one page an asker each 2 s; the asker\'s 1 s gap meets it: see pay.md)' % (   # P997m: the wait for the first question named and judged
+        tp, c2, ca2, [round(b - a, 1) for a, b in zip(mt, mt[1:])], a20, a40))   # P997m: tp in the line
     # ---- PG-I39: without the option
     rc = C.pay('denied carry').strip(); cdir = os.path.join(Fp('PC-work'), 'denied-pages', str(e2)); cfiles = os.listdir(cdir) if os.path.isdir(cdir) else []
     check('PG-I39', rc == 'err pay denied carry: not on' and C.said('PAY: --pay-pages-carry') == 0 and not cfiles and word(C.denied(), 'state') == 'waiting',

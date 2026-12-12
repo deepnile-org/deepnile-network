@@ -263,7 +263,7 @@ try:
     a1 = S.ask('store-port %d' % E2); d1 = S.dline(); bads = [S.ask(x) for x in ('store-port', 'store-port 0', 'store-port %d,%d' % (E2, E3), 'store-port %d' % E1, 'store-port %d' % S.ctl, 'store-port 0%d' % E2)]
     a2 = S.ask('open-ports %d,%d' % (E1, E2)); d2 = S.dline(); a3 = S.ask('store-port %d' % E3); a4 = S.ask('store-port -'); d4 = S.dline(); S.stop()
     kf = F('store3.x25519'); subprocess.run([BIN, '--make-keys', kf], capture_output=True, text=True, cwd=OUT)
-    p3 = start([BIN, '--udp', str(UDP0 + 8), '--ctl', '127.0.0.1:%d' % (CTL0 + 8), '--keys', kf, '--open', '--stun', 'none', '--dht-boot', 'off', '--relay-offer', 'off'], F('store3.out'), {'MTL_TEST': '1', 'MTL_TEST_STORE_LIFE_S': '3'})
+    p3 = start([BIN, '--udp', str(UDP0 + 8), '--ctl', '127.0.0.1:%d' % (CTL0 + 8), '--keys', kf, '--open', '--stun', 'none', '--dht-boot', 'off', '--relay-offer', 'off', '--card', F('store3.own.card')], F('store3.out'), {'MTL_TEST': '1', 'MTL_TEST_STORE_LIFE_S': '3'})
     wait(lambda: ctl(CTL0 + 8, 'status'), 10); b1 = ctl(CTL0 + 8, 'store-port %d' % E2); l1 = next((l for l in ctl(CTL0 + 8, 'status').splitlines() if l.startswith('DIAL ')), ''); time.sleep(5.0); l2 = next((l for l in ctl(CTL0 + 8, 'status').splitlines() if l.startswith('DIAL ')), '')
     check('OP10', word(d0, 'store') == '-' and a1 == 'ok %d\n' % E2 and word(d1, 'store') == str(E2) and all(x.startswith('err ') for x in bads) and a2 == 'err port %d is the store door (store-port)\n' % E2 and word(d2, 'ports') == str(E1) and word(d2, 'store') == str(E2)
           and a3 == 'ok %d\n' % E3 and a4 == 'ok -\n' and word(d4, 'store') == '-' and num(d4, 'store_set') == 3 and num(d4, 'store_refused') == 6 and b1 == 'ok %d\n' % E2 and word(l1, 'store') == str(E2) and word(l2, 'store') == '-' and num(l2, 'store_lapsed') == 1,
@@ -277,6 +277,7 @@ try:
     def card21(name, hexv):
         path = F('store3.%s.card' % name); a = ['make', S.ckey, path, '8', 'seq=1', 'issued=%d' % int(time.time()), 'ttl=300', 'link=' + S.pub, 'pkind=1'] + (['x=21:' + hexv] if hexv else [])
         subprocess.run([CARD] + a, capture_output=True, text=True, cwd=OUT); return path
+    card21('own', '')   # P997m: store3's own card (its --card, read at each dial): a dialer with none is refused before the dialed card's store door is read (mt-node's dc_control)
     n_before = len([l for l in ctl(CTL0 + 8, 'status').splitlines() if l.startswith('SESSION ')])
     r11 = [ctl(CTL0 + 8, 'dial %s store' % card21(n, h)) for n, h in (('none', ''), ('three', '58b100'), ('zero', '0000'))]
     r11p = ctl(CTL0 + 8, 'dial %s stores' % card21('word', '58b1')); l11 = next((l for l in ctl(CTL0 + 8, 'status').splitlines() if l.startswith('DIAL ')), '')

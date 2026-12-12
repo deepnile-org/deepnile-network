@@ -38,8 +38,13 @@
 #        maps (its echo port) and B's short: both "ok", an echo through A's map whole, A's dial up "full"; one session
 #        when A's key is the lower (B's short dial yielded), two when it is the higher (a dial with maps never yields).
 #        v9.5y: both dials "err not reached" (each side dropped the other's first message as "a role that is not its key's")
+#   DL11 (v9.8zk, round 1001; directory-spec G.5 (d), link-spec K1's exception) an idle short contact kept: datagrams each
+#        way, then 130 s with nothing sent (its KEEPs 25 s apart, so no echo within K1's 3 s): no "60 s without progress"
+#        reset at either end (no RESET line at all), the dial still up and short, the member's entry in-dir, datagrams each
+#        way again; then the member stopped: the head's 40 s QUIET ("nothing from it in 40 s") and its "60 s without a
+#        packet" within 75 s. v9.5c to v9.8zj fail it (both ends reset 60 s after UP)
 #   python test_dial.py BIN [--card-exe ..\..\mt-dir\out\mt-card.exe] [--only DL1,DL7] [--json out.json]
-# Its ports: 38000-38999 (below 49152, open item B.31; no other test of this folder uses them). About 7 minutes; at most
+# Its ports: 38000-38999 (below 49152, open item B.31; no other test of this folder uses them). About 11 minutes; at most
 # 41 nodes at once (DL5b: ~10 MB each).
 import argparse, hashlib, json, os, re, socket, subprocess, sys, threading, time
 ap = argparse.ArgumentParser(); ap.add_argument('bin')
@@ -358,6 +363,36 @@ try:
                 why = 'with maps (a) and short (b): %r %r in %s s; echo %s; a lower %s; entries %s; crossed a %s b %s; hs_bad %s' % (ra, rb, dt, echo, a_low, [(x[1], x[5]) for x in ents], crossed(a), crossed(b), hb)
             trials.append((ok, why)); stop_all(); time.sleep(0.5)
         check('DL10', all(t[0] for t in trials), ' | '.join(t[1] for t in trials))
+    if want('DL11'):   # (v9.8zk, round 1001) an idle short contact past K1's 60 s, kept; its partner gone, still found
+        am = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); am.bind(('127.0.0.1', APP0 + 2)); am.settimeout(0.2)
+        ah = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); ah.bind(('127.0.0.1', APP0 + 3)); ah.settimeout(0.2)
+        m = Node('dl11m', 170, ip='127.0.0.230', extra=['--open', '--open-ports', str(ECHO), '--dgram', '127.0.0.1:%d' % (APP0 + 2)]); mc = member_card(m)
+        h = head('dl11h', 171, '127.0.0.231', extra=['--dgram', '127.0.0.1:%d' % (APP0 + 3)]); h.mapped(); hdev = h.dev
+        def lport(n): mm = re.search(r'taken from it at 127\.0\.0\.1:(\d+)', n.log()); return int(mm.group(1)) if mm else 0
+        def rall(sk, secs):
+            got = []; t0 = time.time()
+            while time.time() - t0 < secs:
+                try: got.append(sk.recv(4096))
+                except socket.timeout: pass
+            return got
+        def both_ways(tag):
+            ah.sendto(b'DG1' + bytes.fromhex(mdev) + b'\x07' + tag + b' to the member', ('127.0.0.1', hp)); g1 = rall(am, 2)
+            am.sendto(b'DG1' + bytes.fromhex(hdev) + b'\x07' + tag + b' to the head', ('127.0.0.1', mp)); g2 = rall(ah, 2)
+            return g1 == [b'DG1' + bytes.fromhex(hdev) + b'\x07' + tag + b' to the member'] and g2 == [b'DG1' + bytes.fromhex(mdev) + b'\x07' + tag + b' to the head']
+        def k1(n): return len(re.findall(r'RESET .*60 s without progress', n.log()))
+        def gone(n): return len(re.findall(r'RESET .*60 s without a packet', n.log()))
+        r = h.dial(mc, '-'); mdev = m.dev; hp, mp = lport(h), lport(m)
+        first = r == 'ok' and hp > 0 and mp > 0 and both_ways(b'first')
+        time.sleep(130)   # nothing sent by either program: K1's 60 s twice over (its KEEPs every 25 s, G.5 (d))
+        dh, dm = dials(h.ctl), dials(m.ctl); kh, km = k1(h), k1(m); rs = len(re.findall(r'^\S+ RESET ', h.log() + m.log(), re.M))
+        kept = kh == 0 and km == 0 and rs == 0 and [x[1] for x in dh] == ['up'] and [x[5] for x in dh] == ['short'] and [x[5] for x in dm] == ['in-dir'] and both_ways(b'after')
+        g0 = gone(h); m.stop(); t_k = time.time()
+        t_g, _ = wait(lambda: gone(h) > g0, 75, 0.5)
+        found = t_g is not None and 'nothing from it in 40 s' in h.log()
+        ok = first and kept and found
+        check('DL11', ok, 'short contact: %r, both ways: %s; after 130 s idle: K1 resets head %d member %d, RESET lines %d, head dials %s, member %s, both ways again: %s; the member stopped: the head\'s "60 s without a packet" after %s s, its 40 s QUIET said: %s'
+              % (r, first, kh, km, rs, [(x[1], x[5]) for x in dh], [(x[1], x[5]) for x in dm], kept, t_g, 'nothing from it in 40 s' in h.log()))
+        am.close(); ah.close(); stop_all()
 finally:
     stop_all()
     for p in procs:

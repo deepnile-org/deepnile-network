@@ -44,6 +44,8 @@
 #   FC15 two homes of one owner key, the showing one held back: its f_early at least 1, BOTH failed "your own code", nothing kept
 #   FC16 the control (MTL_TEST_FR_EARLY=2: held back, and the early offer dropped and counted as v9.8n did): the held home fails
 #        "no answer" where the other says "your own code": the wrong word of round 956, which FC15 shows gone
+#        P997m: since v9.8u (round 962, FRC-I11) the other side's refusal is kept before the step and read when it begins, so the
+#        held home too ends "your own code", told by the other (f_said=other); the control's marks are f_bad 1 or more, f_early 0
 #   The cases below (mt-node v9.8r, round 959) are what rounds 956-957 left as code with no emulation case. Their nodes take the
 #   places 25-34 (127.0.0.126-135), a pair at a time, one case after another, a place used again once its node was stopped.
 #   FC17 (`--only clock`) "clocks apart": three fresh pairs of homes, the entering one's directory clock moved by a test switch
@@ -387,7 +389,7 @@ def early_chain():   # FC14-FC16 (round 957f; mt-node v9.8p's MTL_TEST_FR_EARLY)
     G1.stop(); G2.stop(); G1.engine = G2.engine = False
     K1 = Node('K1', 23, owner=owner_key(33), env={'MTL_TEST_FR_EARLY': '2'}); K2 = Node('K2', 24, owner=owner_key(33)); ENG.extend([K1, K2])
     f = fpair(K1, K2, 40); time.sleep(0.5); a, b2 = K1.fpst(), K2.fpst()
-    check('FC16', f['h'] == ('failed', 'no answer') and f['n'] == ('failed', 'your own code') and int(a.get('f_bad') or 0) >= 1 and a.get('f_early') == '0' and K1.fl()[2] == 'ok 0' and K2.fl()[2] == 'ok 0',
+    check('FC16', f['h'] == ('failed', 'your own code') and a.get('f_said') == 'other' and f['n'] == ('failed', 'your own code') and int(a.get('f_bad') or 0) >= 1 and a.get('f_early') == '0' and K1.fl()[2] == 'ok 0' and K2.fl()[2] == 'ok 0',   # P997m: v9.8u's FRC-I11 (mt-node fs_no_early, fs_said): the held home is told the other's word; `pake status friend` prints f_said in the failed state (FC11, FC23 read it so)
           'the control, the early offer dropped as v9.8n did: the held home %s, the other %s, %s s after the entering; the held home\'s f_bad %s, f_early %s; their lists "%s" and "%s"' % (
               f['h'], f['n'], f.get('s'), a.get('f_bad'), a.get('f_early'), K1.fl()[2], K2.fl()[2]))
     K1.stop(); K2.stop(); K1.engine = K2.engine = False
@@ -544,13 +546,13 @@ def oldm_chain():   # FC22
             if st: seen.add(st)
             if O.pst().get('state') in ('done', 'failed'): break
             time.sleep(0.2)
-        po, ph = O.pst(), H.fpst(); p1 = [open(n.peers).read() for n in (H, O)]; lh = H.fl()[2]; bad0 = H.pst().get('bad')
+        po, ph = O.pst(), H.fpst(); p1 = [open(n.peers).read() for n in (H, O)]; lh = H.fl()[2]; bad0 = H.pst().get('bad'); fh = len(flines(H))   # P997m: H's friends file read before N3 befriends it
         G = Node('N3', take(), owner=owner_key(82)); ENG.append(G)
         g = fenter(H, G, code, kn) if code else dict(ok=False, n=('-', r), h=('-', r)); time.sleep(0.5)
         check('FC22', up and code is not None and 'ok' in (e1, e2) and (po.get('state'), po.get('why')) == ('failed', 'not found') and seen == {'showing'} and ph.get('state') == 'showing' and ph.get('tries_left') == '5' and ph.get('wrong') == '0' and ph.get('runs') == '0'
-              and lh == 'ok 0' and not flines(H) and p1 == p0 and g['ok'] and H.one('state') == 'mutual' and G.one('state') == 'mutual',
+              and lh == 'ok 0' and fh == 0 and p1 == p0 and g['ok'] and H.one('state') == 'mutual' and G.one('state') == 'mutual',   # P997m: fh (read before N3's step), not flines(H) after it
               'a v9.8m node started %s; a new home shows a friend\'s code (%s); v9.8m\'s answer to the line with `sign`: "%s", to the one without: "%s"; it ends %s "%s"; the new home\'s slot all the while %s, then %s with %s tries, wrong %s, runs %s (its pairing slot counted bad=%s); its list "%s", its file\'s lines %d; the peers files of the two as before %s; another new home enters the same code: %s (%s, %s), the lists %s and %s' % (
-                  up, r, e1[:40], e2[:40], po.get('state'), po.get('why'), sorted(str(x) for x in seen), ph.get('state'), ph.get('tries_left'), ph.get('wrong'), ph.get('runs'), bad0, lh, len(flines(H)), p1 == p0, g['ok'], g['n'], g['h'], H.one('state'), G.one('state')))
+                  up, r, e1[:40], e2[:40], po.get('state'), po.get('why'), sorted(str(x) for x in seen), ph.get('state'), ph.get('tries_left'), ph.get('wrong'), ph.get('runs'), bad0, lh, fh, p1 == p0, g['ok'], g['n'], g['h'], H.one('state'), G.one('state')))   # P997m: fh
     finally: give(*([H, O] + ([G] if G else [])))
 
 def early2_chain():   # FC23

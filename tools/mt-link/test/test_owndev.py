@@ -416,6 +416,7 @@ def succeed_chain():   # OD17 (a SUCCEED's change of owner: the old owner's reco
     old3 = {HS.dev, NS.dev, ghost}; d1 = NS.devs(); s1 = NS.ost()
     sf = 'od17-succeed.txt'; mk = card('owner', 'succeed', Fp('owner10-recovery.key'), A, B, Fp(sf)); rs = ctl(NS.ctl, 'dir owner succeed ' + sf).strip(); time.sleep(0.5)   # (the nodes run in OUT: the bare name)
     d2 = NS.devs(); s2 = NS.ost()
+    recs2 = rd_lines(os.path.join(NS.d, 'owner', 'devrecs')); succ2 = rd_lines(os.path.join(NS.d, 'owner', 'succrecs'))   # P997m: the two files read right after the SUCCEED, before the pairing to B rewrites devrecs
     look(HS, NS); rn = ctl(HS.ctl, 'dir owner name %s %s %s' % (NS.dev, NAME_2, SYS_2)).strip(); tb, _ = wait(lambda: of(NS, NS, 'seq') == '2', 45)   # shown, not judged: a record A's home signs after the SUCCEED is held
     H2 = Node('H2', 26, owner=OB); ENG.append(H2); ev0 = len(NS.evs('devices')); p2 = pair(H2, NS, NAME_D, SYS_D); time.sleep(1.0)
     d3 = NS.devs(); s3 = NS.ost(); dh2 = H2.devs()[1]
@@ -424,7 +425,7 @@ def succeed_chain():   # OD17 (a SUCCEED's change of owner: the old owner's reco
     me, hm = d3[1].get(NS.dev, {}), d3[1].get(H2.dev, {})
     before = set(d1[1]) == old3 and d1[2] == 'ok 3' and ('paired=' + A[:16]) in s1
     kept = mk.returncode == 0 and rs == 'ok' and len(d2[1]) == 0 and ('paired=' + A[:16]) in s2 and num(s2, 'succeeds') == 1 and num(s2, 'devrecs') == 0 \
-        and len(rd_lines(os.path.join(NS.d, 'owner', 'devrecs'))) == 0 and len(rd_lines(os.path.join(NS.d, 'owner', 'succrecs'))) == 1 and tb is None   # (round 962, mt-node v9.8u, ODV-I12: the replaced owner's records dropped at the SUCCEED, none taken after; v9.8m-v9.8t kept them until the new owner's OWNSIG)
+        and len(recs2) == 0 and len(succ2) == 1 and tb is None   # P997m: recs2 and succ2 (read at the SUCCEED, not after the second pairing)   # (round 962, mt-node v9.8u, ODV-I12: the replaced owner's records dropped at the SUCCEED, none taken after; v9.8m-v9.8t kept them until the new owner's OWNSIG)
     after = p2['ok'] and set(d3[1]) == {H2.dev, NS.dev} and d3[2] == 'ok 2' and d3[0] is None and hm.get('home') == '1' and hm.get('self') == '0' and me.get('home') == '0' and me.get('self') == '1' and me.get('seq') == '1' \
         and me.get('name') == NAME_D and me.get('system') == SYS_D and static(d3[1]) == static(dh2) and ('paired=' + B[:16]) in s3 and num(s3, 'devrecs') == 2 and num(s3, 'gones') == 0 and num(s3, 'succeeds') == 1 \
         and len(recs) == 2 and len(gl) == 0 and len(own) == 2 and own[1] == rb and ev1 > ev0

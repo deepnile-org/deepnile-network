@@ -663,6 +663,12 @@
 //       MTL_TEST_SO_SEND_CARDS (with MTL_TEST): a keyed node sends a pair of cards and an introduction every 15 s (9g.8's
 //       SO4). Without the option and the switch a node sends, writes and prints as v9.8zi (SO-I1). The selftest's NEW
 //       line M993.
+// v9.8zk (round 1001; plan 12 step 6, FG8 of round 997's night; directory-spec G.5 (d), link-spec K1's exception written
+//       with it). An idle datagram-only session (dc_idle_dgram: a directory session with no stream and nothing in flight)
+//       is never reset by K1's "60 s without progress": its KEEPs are 25 s apart and an echo counts only within 3 s, so
+//       v9.5c to v9.8zj reset every such session 60 s after it came up (the night: 135 resets, 0 streams cut each). Its
+//       progress clock follows its last packet instead; "60 s without a packet", the 40 s QUIET and SWIM stay its
+//       detectors. Every other session as v9.8zj. The selftest's NEW line M1001.
 //
 // The environment names this file reads, in one list (round 965; open item E.8 (a); tools\mt-link\test\lint_switches.py
 // checks it: a name of the two families read anywhere below and not here, or here and read nowhere, is a finding).
@@ -1385,7 +1391,7 @@ using dncrypto::os_random;
 // secret; signed cards come with the directory)
 static bool v7 = false; static uint8_t my_sk[32], my_pk[32]; static std::map<std::string, std::string> peer_pk;   // role -> 32 bytes
 static const char V7_PROLOGUE[] = "MTL3 lab";
-static const char * const MT_NODE_VERSION = "mt-node v9.8zj" " (round 993; link-security-spec 9g, --sealed-only, off by default)";   // v9.0: the one version string (the start line and the selftest)
+static const char * const MT_NODE_VERSION = "mt-node v9.8zk" " (round 1001; directory-spec G.5 (d): an idle datagram-only session is never reset by K1)";   // v9.0: the one version string (the start line and the selftest)
 static uint64_t own_echo = 0;   // v9.3l (link-security-spec 8b, SEC-I1): our own broadcast come back, dropped before any check
 static uint64_t v7_hs_ok = 0, v7_hs_bad = 0, v7_drops = 0, v7_plain_refused = 0, v7_replays = 0, v7_stale = 0, v7_glare = 0;   // v8.0: sealed packets of an old session number, dropped; v8.1: crossing first messages left unanswered
 // v8.8 (docs\link-security-spec.md 9a): WireGuard's cookie under load. First messages 'J' carry mac1 (keyed with the
@@ -5424,6 +5430,19 @@ static void dc_send_card(Session & s) {
 // ---- the sealed datagram's two ends (DC-I5: never delivered but to the port --dgram gave, or the in-process directory)
 static SOCKET DG = INVALID_SOCKET; static sockaddr_in dg_app{};
 static bool dc_idle_dgram(const Session & s) { return (s.dk == 2 || (s.dk == 3 && s.dc_dgram_only)) && s.streams.empty() && s.inflight.empty(); }   // v9.5c (G.5 (d)): a datagram-only session with nothing in flight: SWIM is its failure detector
+// v9.8zk (round 1001; directory-spec G.5 (d), link-spec K1's exception): K1's "60 s without progress" never resets an idle
+// datagram-only session: SWIM and "60 s without a packet" are its detectors. Its KEEPs are 25 s apart and an echo counts as
+// progress only within 3 s (K1), so before this every such session was reset 60 s after it came up (round 997's night: 135)
+static bool k1_reset_due(bool peer_v65, double t_progress, bool idle_dgram, double t) { return peer_v65 && t_progress > 0 && !idle_dgram && t - t_progress > 60; }
+static bool r1001_selftest(std::string & why) {   // M1001, pure (no socket, no file, no wait)
+    auto bad = [&](const char * w) { why = w; return false; };
+    if (k1_reset_due(true, 100, true, 100000)) return bad("an idle datagram-only session reset by K1");
+    if (!k1_reset_due(true, 100, false, 160.5)) return bad("K1 not due past 60 s without progress");
+    if (k1_reset_due(true, 100, false, 160)) return bad("K1 due at 60 s exactly");
+    if (k1_reset_due(false, 100, false, 100000)) return bad("K1 on a partner below v6.5");
+    if (k1_reset_due(true, 0, false, 100000)) return bad("K1 with no progress clock");
+    return true;
+}
 static bool dc_dgram_ok(const Session & s, uint8_t user) {   // DC-I2: a partner by card before its card; a hint's session but the directory's (user 1) before a fresh card
     if (s.dk != 0 && !s.dc_card_ok) return false;
     if (s.dc_hint && user != 1) return false;
@@ -18758,6 +18777,8 @@ int main(int argc, char ** argv) {
             { const std::string w984 = dncrypto::sha256_selftest(); const bool rs984 = dncrypto::os_random_selftest();   // v9.8ze (round 984): pure (no socket, no file, no wait)
               st_line("selftest: round 984's pieces M984 %s%s\n", w984.empty() && rs984 ? "ok (link-security-spec CR-I2: SHA-256 is tools/crypto/dn-sha256.h's, the one copy: FIPS 180-4's examples, every length from 0 to 300 bytes whole and in pieces against a digest folded outside this code, both call forms alike; CR-I3: the system's random source is tools/crypto/dn-random.h's, the one copy: a draw of 32 bytes and one of 600 answer true and fill their buffers and nothing past them, two draws differ; no option, line or byte of v9.8zd changed)" : "WRONG at ",
                       w984.empty() && rs984 ? "" : !w984.empty() ? w984.c_str() : "the random source's form"); }
+            { std::string w1001; const bool ok1001 = r1001_selftest(w1001);   // v9.8zk (round 1001): pure (no socket, no file, no wait)
+              st_line("selftest: round 1001's pieces M1001 %s%s\n", ok1001 ? "ok (directory-spec G.5 (d), link-spec K1: 60 s without progress resets a session of a v6.5 partner with a progress clock, only past 60 s, never an idle datagram-only one)" : "WRONG at ", ok1001 ? "" : w1001.c_str()); }
             { std::string w993; const bool ok993 = r993_selftest(w993);   // v9.8zj (round 993): pure (no socket, no file, no wait)
               st_line("selftest: round 993's pieces M993 %s%s\n", ok993 ? "ok (link-security-spec 9g as built, off by default: the option's default and its one name; 9g.3 the start rule: no key refused, a key taken, --intro-serve with a key refused, nothing refused with it off; 9g.4: frames of kinds 8 (F_CARDS) and 9 (F_INTRO) dropped and every other kind of the intake kept, datagrams beginning \"MTR1\" dropped and MTR3, MTL3, a DHT message and STUN kept, nothing dropped with it off; 9g.5: no words with it off, the counters' form with it on; SO4's two cards naming each other and its introduction's 66 bytes)" : "WRONG at ", ok993 ? "" : w993.c_str()); }
             { std::string w986c; const bool ok986c = r986c_selftest(w986c);   // v9.8zh (round 986c): pure (no socket, no file, no wait)
@@ -19401,7 +19422,8 @@ int main(int argc, char ** argv) {
                 if (s.mv_bye_due) { s.mv_bye_due = false; s.reset("we said goodbye: its protocol version is below the network's minimum (MV-L1)");   // v9.3g (round 305, T-MV3)
                     if (v7) { s.v7_wipe(); tlog("KEYS %s: erased (we said goodbye; the hold keeps new ones out)\n", s.name.c_str()); fflush(stdout); } }   // v9.3h (round 306): else its packets under the old keys bring the session up again
                 else if (t - s.last_rx > 60) { tlog("DOWN %s\n", s.name.c_str()); fflush(stdout); s.reset("60 s without a packet"); }
-                else if (s.peer_v65 && s.t_progress > 0 && t - s.t_progress > 60) { tlog("DOWN %s: packets come, but nothing progresses\n", s.name.c_str()); fflush(stdout); s.reset("60 s without progress (v6.5)"); }
+                else if (s.peer_v65 && s.t_progress > 0 && dc_idle_dgram(s)) { if (s.last_rx > s.t_progress) s.t_progress = s.last_rx; }   // v9.8zk (round 1001; G.5 (d)): never K1's reset; its progress clock follows what it hears, so a stream opened later starts K1 from a fresh clock
+                else if (k1_reset_due(s.peer_v65, s.t_progress, dc_idle_dgram(s), t)) { tlog("DOWN %s: packets come, but nothing progresses\n", s.name.c_str()); fflush(stdout); s.reset("60 s without progress (v6.5)"); }
             }
         }
         if (g_suspend == 1) {   // v9.8v (round 965; directory-spec 5a, DIR-I115): the system is about to sleep: 5a.5's goodbye from every held core, over the sessions up only
