@@ -187,6 +187,7 @@ def mp6_6(run):
     qp, hp = port6(q.ctl), port6(h.ctl)   # round 1001 (P997m): on fw6net a node's IPv6 socket has a port of its own (not --udp: mt-node's fw6 socket is bound to 0), and fw6net delivers only to a port it saw; round 997's night sent to --udp and nothing arrived
     u0 = num(ipv6line(q.ctl), 'unasked'); r1 = probe6('2001:db8:64::9', q.v6, qp, pkt); time.sleep(0.3); l = v6line(q.ctl); u1 = num(ipv6line(q.ctl), 'unasked')
     check('MP6-6a: 1,200 bytes to a node that announces nothing: unasked, no answer, no trial', qp > 0 and r1 is None and u1 > u0 and num(l, 'trials6') == 0, '(its IPv6 port %d; unasked %d -> %d; %s)' % (qp, u0, u1, l.strip()))   # round 1001: unasked must rise (directory-spec MP6-6), so the packet is proved to arrive
+    q.p.kill(); q.p.wait(5)   # 1001's fifth addendum: q holds the same block, so its own Q to h (from another /64, a trial by DIR-I121) came inside MP6-6b's window on v9.8zk (13:24:02.7); stopped here, and r2's wait lets anything in flight land before l0
     r2 = probe6('2001:db8:64::9', h.v6, hp, pkt[:600]); time.sleep(0.3); l0 = v6line(h.ctl)   # round 1001: q's own Q (another /64) may count a trial before this: the counts are read here, before r3
     r3 = probe6('2001:db8:64::a', h.v6, hp, pkt, 0.2); r4 = probe6('2001:db8:64::b', h.v6, hp, pkt, 0.2); time.sleep(0.5); l = v6line(h.ctl)
     check('MP6-6b: 600 bytes to an announcing holder: no answer; 1,200 bytes: one trial, the second of the same /64 within the second dropped (DIR-I121)',

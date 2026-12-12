@@ -44,8 +44,9 @@
 #   FC15 two homes of one owner key, the showing one held back: its f_early at least 1, BOTH failed "your own code", nothing kept
 #   FC16 the control (MTL_TEST_FR_EARLY=2: held back, and the early offer dropped and counted as v9.8n did): the held home fails
 #        "no answer" where the other says "your own code": the wrong word of round 956, which FC15 shows gone
-#        P997m: since v9.8u (round 962, FRC-I11) the other side's refusal is kept before the step and read when it begins, so the
-#        held home too ends "your own code", told by the other (f_said=other); the control's marks are f_bad 1 or more, f_early 0
+#        P997m: the held home too ends "your own code"; 1001's fifth addendum: not told by the other (FRC-I11 tells only
+#        "too many friends", "old owner", "clocks apart"): it judges the other's re-sent offer itself (FRC-I13), f_said '-';
+#        the control's marks are f_bad 1 or more, f_early 0
 #   The cases below (mt-node v9.8r, round 959) are what rounds 956-957 left as code with no emulation case. Their nodes take the
 #   places 25-34 (127.0.0.126-135), a pair at a time, one case after another, a place used again once its node was stopped.
 #   FC17 (`--only clock`) "clocks apart": three fresh pairs of homes, the entering one's directory clock moved by a test switch
@@ -389,9 +390,9 @@ def early_chain():   # FC14-FC16 (round 957f; mt-node v9.8p's MTL_TEST_FR_EARLY)
     G1.stop(); G2.stop(); G1.engine = G2.engine = False
     K1 = Node('K1', 23, owner=owner_key(33), env={'MTL_TEST_FR_EARLY': '2'}); K2 = Node('K2', 24, owner=owner_key(33)); ENG.extend([K1, K2])
     f = fpair(K1, K2, 40); time.sleep(0.5); a, b2 = K1.fpst(), K2.fpst()
-    check('FC16', f['h'] == ('failed', 'your own code') and a.get('f_said') == 'other' and f['n'] == ('failed', 'your own code') and int(a.get('f_bad') or 0) >= 1 and a.get('f_early') == '0' and K1.fl()[2] == 'ok 0' and K2.fl()[2] == 'ok 0',   # P997m: v9.8u's FRC-I11 (mt-node fs_no_early, fs_said): the held home is told the other's word; `pake status friend` prints f_said in the failed state (FC11, FC23 read it so)
-          'the control, the early offer dropped as v9.8n did: the held home %s, the other %s, %s s after the entering; the held home\'s f_bad %s, f_early %s; their lists "%s" and "%s"' % (
-              f['h'], f['n'], f.get('s'), a.get('f_bad'), a.get('f_early'), K1.fl()[2], K2.fl()[2]))
+    check('FC16', f['h'] == ('failed', 'your own code') and a.get('f_said') == '-' and f['n'] == ('failed', 'your own code') and int(a.get('f_bad') or 0) >= 1 and a.get('f_early') == '0' and K1.fl()[2] == 'ok 0' and K2.fl()[2] == 'ok 0',   # 1001's fifth addendum: "your own code" is not one of FRC-I11's told words (fs_no_code 0), so the held home judges the other's re-sent offer itself (FRC-I13), f_said '-' (P997m's 'other' was wrong); `pake status friend` prints f_said in the failed state (FC11, FC23 read it so)
+          'the control, the early offer dropped as v9.8n did: the held home %s, the other %s, %s s after the entering; the held home\'s f_bad %s, f_early %s, f_said %s; their lists "%s" and "%s"' % (
+              f['h'], f['n'], f.get('s'), a.get('f_bad'), a.get('f_early'), a.get('f_said'), K1.fl()[2], K2.fl()[2]))
     K1.stop(); K2.stop(); K1.engine = K2.engine = False
 
 def replay_chain():   # FC5

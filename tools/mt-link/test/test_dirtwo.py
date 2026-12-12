@@ -172,16 +172,22 @@ try:
         ta, _ = wait_for(lambda: all(m.announced() for m in M), 60)
         print('   (both members published after %s s, announced after %s s more)' % (tp, ta), flush=True)
         G = Head('g', 3); wait_for(lambda: 'START ' in text(G.log), 15); r = G.want()
-        tv, _ = wait_for(lambda: n(swarm(G.ctl), 'view') >= 2, 60)
+        # 1001's fifth addendum: the first finished measure is seen from the want on (every 0.2 s), in the same loop that
+        # waits for the view; round 1001's run looked for it only after the view's 35.6 s, so its DT3 clock started late
+        t_meas = None; tv = None; t0w = time.time()
+        while time.time() - t0w < 120 and (tv is None or t_meas is None):
+            sw = swarm(G.ctl)
+            if t_meas is None and n(sw, 'measured') >= 1: t_meas = time.time()
+            if tv is None and n(sw, 'view') >= 2: tv = round(time.time() - t0w, 1)
+            time.sleep(0.2)
         print('   (the head: want %s; both members in its view after %s s)' % (r, tv), flush=True)
         if 'DT1' in WANT:
             for x in M + [G]:
                 kind, f = two(x.ctl); exp = 'head' if x is G else 'member'
                 check('DT1', TWO_LINE in text(x.log) and kind == exp, '%s: the option\'s start line %s, DIRTWO %s (%d fields)' % (x.tag, TWO_LINE in text(x.log), kind or 'missing', len(f)))
         # ---- the head's first finished measure, then its walk 120 s after (rule (3)); the members' exchange runs meanwhile (rule (2))
-        tm, _ = wait_for(lambda: n(swarm(G.ctl), 'measured') >= 1, 60)
-        t_meas = time.time() if tm is not None else None
-        tw, _ = wait_for(lambda: n(two(G.ctl)[1], 'walks') >= 1, 200)
+        # (t_meas: read above, from the want on)
+        tw, _ = wait_for(lambda: n(two(G.ctl)[1], 'walks') >= 1, 200, 0.2)
         t_walk = time.time() if tw is not None else None
         wait_for(lambda: (lambda f: n(f, 'nearq') >= 2 and n(f, 'neara') + n(f, 'drop') >= n(f, 'nearq'))(two(G.ctl)[1]), 10)   # (each NEARQ answered or dropped: 2 s a key)
         if 'DT2' in WANT:
