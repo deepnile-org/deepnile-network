@@ -1,0 +1,39 @@
+# Round 1002 (docs\link-spec.md 19, mt-node v9.8zl; open item G.27 (ap)'s R2 and R4): test_relayfirst.py runs this file ten times (a timing test) with --old.
+# f1-f4 a first contact, a side 0.5 s later (SC2's pA), f5 both at once: port-restricted homes, a member relay known; o1, o2 a v9.8zl node and an older one ("old"), either first;
+# m1, m2 born on the relay, probed, one side of each moved (the probe's side a, then side b); w1 probed (warm), its b frozen 1.5 s (a false warm silence); no reset without a cause.
+{"scenario": "r1002-relayfirst", "v": 1, "why": "link-spec 19: a first contact through a member relay within 0.5 s, mixed versions within 1 s, a moved node back within 1 s, a false warm silence asking only what is bounded", "dht": "fast", "stun2": true, "relay": true, "end": 50, "homes": [{"name": "hf1a", "kind": "port-restricted", "line": {"delay": 10}}, {"name": "hf1b", "kind": "port-restricted", "line": {"delay": 10}}, {"name": "hf2a", "kind": "port-restricted", "line": {"delay": 10}}, {"name": "hf2b", "kind": "port-restricted", "line": {"delay": 10}}, {"name": "hf3a", "kind": "port-restricted", "line": {"delay": 10}}, {"name": "hf3b", "kind": "port-restricted", "line": {"delay": 10}}, {"name": "hf4a", "kind": "port-restricted", "line": {"delay": 10}}, {"name": "hf4b", "kind": "port-restricted", "line": {"delay": 10}}, {"name": "hf5a", "kind": "port-restricted", "line": {"delay": 10}}, {"name": "hf5b", "kind": "port-restricted", "line": {"delay": 10}}, {"name": "ho1a", "kind": "port-restricted", "line": {"delay": 10}}, {"name": "ho1b", "kind": "port-restricted", "line": {"delay": 10}}, {"name": "ho2a", "kind": "port-restricted", "line": {"delay": 10}}, {"name": "ho2b", "kind": "port-restricted", "line": {"delay": 10}}, {"name": "hm1a", "kind": "port-restricted", "line": {"delay": 10}}, {"name": "hm1b", "kind": "port-restricted", "line": {"delay": 10}}, {"name": "hm2a", "kind": "port-restricted", "line": {"delay": 10}}, {"name": "hm2b", "kind": "port-restricted", "line": {"delay": 10}}, {"name": "hw1a", "kind": "port-restricted", "line": {"delay": 10}}, {"name": "hw1b", "kind": "port-restricted", "line": {"delay": 10}}], "nodes": [{"name": "f1a", "home": "hf1a"}, {"name": "f1b", "home": "hf1b"}, {"name": "f2a", "home": "hf2a"}, {"name": "f2b", "home": "hf2b"}, {"name": "f3a", "home": "hf3a"}, {"name": "f3b", "home": "hf3b"}, {"name": "f4a", "home": "hf4a"}, {"name": "f4b", "home": "hf4b"}, {"name": "f5a", "home": "hf5a"}, {"name": "f5b", "home": "hf5b"}, {"name": "o1a", "home": "ho1a"}, {"name": "o1b", "home": "ho1b", "old": true}, {"name": "o2a", "home": "ho2a"}, {"name": "o2b", "home": "ho2b", "old": true}, {"name": "m1a", "home": "hm1a"}, {"name": "m1b", "home": "hm1b"}, {"name": "m2a", "home": "hm2a"}, {"name": "m2b", "home": "hm2b"}, {"name": "w1a", "home": "hw1a"}, {"name": "w1b", "home": "hw1b"}], "pairs": [{"name": "f1", "a": "f1a", "b": "f1b"}, {"name": "f2", "a": "f2a", "b": "f2b"}, {"name": "f3", "a": "f3a", "b": "f3b"}, {"name": "f4", "a": "f4a", "b": "f4b"}, {"name": "f5", "a": "f5a", "b": "f5b"}, {"name": "o1", "a": "o1a", "b": "o1b"}, {"name": "o2", "a": "o2a", "b": "o2b"}, {"name": "m1", "a": "m1a", "b": "m1b"}, {"name": "m2", "a": "m2a", "b": "m2b"}, {"name": "w1", "a": "w1a", "b": "w1b"}]}
+{"t": 0, "do": "start", "node": "f1b"}
+{"t": 0.5, "do": "start", "node": "f1a"}
+{"t": 1, "do": "start", "node": "f2b"}
+{"t": 1.5, "do": "start", "node": "f2a"}
+{"t": 2, "do": "start", "node": "f3b"}
+{"t": 2.5, "do": "start", "node": "f3a"}
+{"t": 3, "do": "start", "node": "f4b"}
+{"t": 3.5, "do": "start", "node": "f4a"}
+{"t": 4, "do": "start", "node": "f5a"}
+{"t": 4, "do": "start", "node": "f5b"}
+{"t": 4, "do": "check", "rule": "first", "pairs": ["f1", "f2", "f3", "f4", "f5"], "median": 0.5, "easy_only": true}
+{"t": 4, "do": "check", "rule": "up", "pairs": ["f1", "f2", "f3", "f4", "f5"], "within": 1}
+{"t": 5, "do": "start", "node": "o1b"}
+{"t": 5.5, "do": "start", "node": "o1a"}
+{"t": 6, "do": "start", "node": "o2a"}
+{"t": 6.5, "do": "start", "node": "o2b"}
+{"t": 6.5, "do": "check", "rule": "up", "pairs": ["o1", "o2"], "within": 1}
+{"t": 7, "do": "start", "node": "m1a"}
+{"t": 7, "do": "start", "node": "m1b"}
+{"t": 7, "do": "start", "node": "m2a"}
+{"t": 7, "do": "start", "node": "m2b"}
+{"t": 7, "do": "start", "node": "w1a"}
+{"t": 7, "do": "start", "node": "w1b"}
+{"t": 7, "do": "check", "rule": "up", "pairs": ["m1", "m2", "w1"], "within": 10}
+{"t": 14, "do": "probe", "pair": "m1", "every_ms": 20}
+{"t": 14, "do": "probe", "pair": "m2", "every_ms": 20}
+{"t": 14, "do": "probe", "pair": "w1", "every_ms": 20}
+{"t": 20, "do": "move", "node": "m1a"}
+{"t": 20, "do": "check", "rule": "probe-back", "pair": "m1", "within": 1}
+{"t": 26, "do": "move", "node": "m2b"}
+{"t": 26, "do": "check", "rule": "probe-back", "pair": "m2", "within": 1}
+{"t": 40, "do": "freeze", "node": "w1b"}
+{"t": 40, "do": "check", "rule": "quiet", "within": 0.7}
+{"t": 41.5, "do": "resume", "node": "w1b"}
+{"t": 50, "do": "check", "rule": "noreset"}

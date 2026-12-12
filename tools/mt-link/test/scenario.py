@@ -3,7 +3,8 @@
 # nodes, runs the events at their times on its own clock, keeps every node's log, and writes the timeline report with
 # each rule checked (R0-R9; VOID when the tool itself was late). Every process it starts is in one Windows job object and
 # ends with the run. The memory guard refuses a run under 8 GB free and stops one under 4 GB (the drive rule).
-#   python scenario.py FILE --bin BIN [--out DIR] [--end S] [--seed N] [--base P]
+#   python scenario.py FILE --bin BIN [--old OLD] [--out DIR] [--end S] [--seed N] [--base P]
+#   (--old, round 1002: the nodes marked "old": true run OLD, a pair across two versions; the relay is always BIN's)
 #   python scenario.py FILE --check                  (parse and validate; nothing is started)
 # Exit: 0 every rule PASS; 1 a rule FAIL; 2 refused (the file, the memory guard, the binary's selftest); 3 the tool's own
 # failure, or no FAIL but a VOID.
@@ -98,7 +99,7 @@ def load(path, end=None, base=None, seed=None):
             if len(hm['nodes']) >= 250: raise FileFault(ln0, 'home %s: more than 250 nodes' % o.get('home'))
             idx = len(sc.nodes)
             sc.nodes[n] = dict(name=n, home=o['home'], H=hm['H'], ip='127.%d.0.%d' % (hm['H'], 2 + len(hm['nodes'])), idx=idx, relay=bool(o.get('relay', sc.relay)),
-                               fixed=bool(o.get('fixed_port', False)), env=env, sess=[])
+                               fixed=bool(o.get('fixed_port', False)), env=env, sess=[], old=bool(o.get('old', False)))   # (round 1002: "old" runs --old's binary)
             hm['nodes'].append(n)
     if not sc.nodes: raise FileFault(ln0, 'no node')
     # -- pairs
@@ -264,7 +265,7 @@ class Run:
         R.lock = threading.Lock(); R.lines = []; R.events = []; R.exits = []; R.procs = []; R.nodes = {}; R.probes = {}
         R.stop = threading.Event(); R.stop_why = ''; R.tool_fail = ''; R.T0 = None; R.job = None
         R.ns_lag = {}; R.run_lag = {}; R.ns_offset = 0.0; R.ns_ready = threading.Event(); R.ns_refused = ''; R.keys = {}
-        R.first_node_t = None; R.mem_checked = False
+        R.first_node_t = None; R.mem_checked = False; R.old = ''; R.old_version = ''
     def t(R): return NOW() - R.T0 if R.T0 is not None else 0.0
     # -- processes
     def spawn(R, pr, cmd, env=None, cwd=None, logname=None, capture=False):
@@ -319,7 +320,7 @@ class Run:
     def start_node(R, name):
         sc = R.sc; nd = sc.nodes[name]; P = sc.port
         k = 1 + sum(1 for x in R.procs if x.kind == 'node' and x.name == name)
-        cmd = [R.bin, '--udp', str(nd['udp']), '--ctl', '127.0.0.1:%d' % nd['ctl'], '--stun', '127.0.0.1:%d' % P['stun']]
+        cmd = [R.old if nd.get('old') else R.bin, '--udp', str(nd['udp']), '--ctl', '127.0.0.1:%d' % nd['ctl'], '--stun', '127.0.0.1:%d' % P['stun']]   # (round 1002: an "old" node, --old's)
         if sc.stun2: cmd += ['--stun2', '127.0.0.2:%d' % P['stun']]
         cmd += ['--dht-boot', '127.0.0.1:%d' % P['dht'][0]]
         if nd['relay']: cmd += ['--relay', '127.0.0.1:%d' % P['relay']]
@@ -681,7 +682,7 @@ class Eval:
 def report(R, rules, out):
     sc = R.sc; ver = getattr(R, 'version', '?')
     lag_ns = max(R.ns_lag.values() or [0.0]); lag_run = max(R.run_lag.values() or [0.0])
-    js = dict(scenario=sc.name, why=sc.why, bin=R.bin, version=ver, started=getattr(R, 't_wall', ''), end=getattr(R, 't_end', None), stopped=R.stop_why, tool_fail=R.tool_fail,
+    js = dict(scenario=sc.name, why=sc.why, bin=R.bin, version=ver, old_bin=getattr(R, 'old', ''), old_version=getattr(R, 'old_version', ''), started=getattr(R, 't_wall', ''), end=getattr(R, 't_end', None), stopped=R.stop_why, tool_fail=R.tool_fail,
               memory=getattr(R, 'mem_note', ''), homes={n: dict(H=h['H'], spec=h['spec']) for n, h in sc.homes.items()},
               nodes={n: dict(home=d['home'], sessions=[x[0] for x in d['sess']]) for n, d in sc.nodes.items()},
               events=R.events, lines=sorted(R.lines, key=lambda x: x['t']), exits=R.exits,
@@ -689,6 +690,7 @@ def report(R, rules, out):
               probes={k: dict(sent=v['sent'], echoed=len(v['rec']), conns=v['conns']) for k, v in R.probes.items()}, rules=rules)
     with open(os.path.join(out, 'timeline.json'), 'w', encoding='utf-8') as f: json.dump(js, f, indent=1)
     T = ['scenario %s (%s), started %s local; %d homes, %d nodes, %d pairs; every address of the run is 127.x' % (sc.name, ver, js['started'], len(sc.homes), len(sc.nodes), len(sc.pairs))]
+    if js['old_bin']: T.append('the nodes marked "old": %s (%s)' % (js['old_version'], js['old_bin']))
     if js['memory']: T.append('memory: ' + js['memory'])
     if getattr(R, 'ns_note', ''): T.append(R.ns_note)
     rows = [(e['t'], 'event %3d %s %s%s (planned %.3f)%s' % (e['i'], e['do'], e.get('node') or e.get('home') or e.get('pair') or '', (' ' + e['rule']) if e['do'] == 'check' else '', e['plan'], (' ' + e['why']) if e.get('why') else '')) for e in R.events]
@@ -766,6 +768,7 @@ def main():
     if '--selfcheck' in sys.argv: return selfcheck()
     ap = argparse.ArgumentParser(); ap.add_argument('file'); ap.add_argument('--bin', default=''); ap.add_argument('--out', default=''); ap.add_argument('--check', action='store_true')
     ap.add_argument('--end', type=float, default=None); ap.add_argument('--seed', type=int, default=None); ap.add_argument('--base', type=int, default=None)
+    ap.add_argument('--old', default='')   # (round 1002) the binary of the nodes marked "old"
     A = ap.parse_args()
     try: sc = load(A.file, A.end, A.base, A.seed)
     except FileFault as f: print('CHECK FAIL line %d: %s' % (f.line, f.why), flush=True); return 2
@@ -778,9 +781,18 @@ def main():
     except Exception as e: print('REFUSED: the binary\'s selftest could not run: %s' % e, flush=True); return 2
     m = re.search(r'\((mt-node v[^)]+)\)', st.stdout)
     if st.returncode != 0 or not m: print('REFUSED: the binary\'s selftest failed (exit %s)' % st.returncode, flush=True); return 2
+    oldp, old_v = '', ''
+    if any(nd.get('old') for nd in sc.nodes.values()):   # (round 1002) a node marked "old": --old's binary, its selftest read the same way
+        if not A.old or not os.path.exists(A.old): print('REFUSED: a node is marked "old": --old OLD (an mt-node binary) is needed', flush=True); return 2
+        oldp = os.path.abspath(A.old)
+        try: so = subprocess.run([oldp, '--selftest'], capture_output=True, text=True, timeout=120)
+        except Exception as e: print('REFUSED: the old binary\'s selftest could not run: %s' % e, flush=True); return 2
+        mo = re.search(r'\((mt-node v[^)]+)\)', so.stdout)
+        if so.returncode != 0 or not mo: print('REFUSED: the old binary\'s selftest failed (exit %s)' % so.returncode, flush=True); return 2
+        old_v = mo.group(1)
     out = os.path.abspath(A.out or os.path.join(HERE, 'scen-%s-%s' % (sc.name, time.strftime('%H%M%S')))); os.makedirs(out, exist_ok=True)
     netsim.fine_timer(); sys.setswitchinterval(0.001)
-    R = Run(sc, binp, out); R.version = m.group(1); R.t_end = 0.0
+    R = Run(sc, binp, out); R.version = m.group(1); R.t_end = 0.0; R.old, R.old_version = oldp, old_v
     print(check_summary(sc).replace('CHECK ok', 'RUN'), '->', out, flush=True)
     try: R.go()
     except Exception as e: R.tool_fail = 'the run stopped: %s' % e

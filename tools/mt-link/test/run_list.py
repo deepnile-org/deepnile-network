@@ -78,6 +78,8 @@ LIST = [
     ('dirtwo', ['test_dirtwo.py', BIN], {}, 2400),   # v9.8zh (round 986c; directory-spec 5c.23; tests owed 366): --dir-two-halves, DT1-DT5 (the real 60 s and 120 s; the hour by MTD_TEST_CLOCK_OFFSET_S: about 8 minutes)
     ('dirtwo-big', ['test_dirtwo.py', BIN, 'DT6', 'DT7', '--big'], {}, 1200),   # v9.8zh (5c.23 (6), DIR-I159): MPONG's busy byte past 24 contacts, an older head (v9.8zg) at the cap; 31 nodes (SKIP below 3 GB free)
     ('suspend', ['test_suspend_linux.py', BIN], {}, 300),   # v9.8zf (round 986; directory-spec 5a, DIR-I157; tests owed 344): Windows SW1-SW2, Linux SL1-SL6 (row 344's WSL run: run_suspend_wsl.sh)
+    ('relayfirst', ['test_relayfirst.py', BIN], {}, 1800),   # v9.8zl (round 1002; link-spec 19, LK-I4-LK-I8): RF0-RF7 on r1002-relayfirst.jsonl, ten runs (a timing test), its "old" nodes on v9.8zk
+    ('obscap', ['test_obscap.py', BIN], {}, 600),   # v9.8zl (round 1002; directory-spec 5c.23, DIR-I162): OC1-OC4, the observers' test switch and its gate
 ]
 want = set(sys.argv[3:])
 # (round 709) the tests that take --out make their folders under this list's folder, never under tools\: the folder itself to those
@@ -90,6 +92,7 @@ NEEDS = {'pay2-suc': (9, 8, 'z'), 'pay2-succeed2': (9, 8, 'z'), 'pay2-kinds': (9
 OUT_PARENT |= {'sealed-only', 'dirtwo', 'dirtwo-big', 'suspend'}   # (plan 12 step 6, the node lane: each makes NAME-HHMMSS inside the list's folder)
 OUT_PARENT |= {'friends-reasons', 'dirblock'}   # (round 1001: round 997's night found their folders beside the tests: both take --out)
 NEEDS.update({'sealed-only': (9, 8, 'zj'), 'dirtwo': (9, 8, 'zh'), 'dirtwo-big': (9, 8, 'zh'), 'suspend': (9, 8, 'zf')})   # (plan 12 step 6: two letters, read whole by BIN_V below)
+OUT_PARENT |= {'relayfirst', 'obscap'}; NEEDS.update({'relayfirst': (9, 8, 'zl'), 'obscap': (9, 8, 'zl')})   # (round 1002: both take --out)
 import re
 try: _st = subprocess.run([BIN, '--selftest'], capture_output=True, text=True, timeout=60).stdout
 except Exception: _st = ''

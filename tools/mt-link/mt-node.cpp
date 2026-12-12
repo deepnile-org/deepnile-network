@@ -669,6 +669,16 @@
 //       v9.5c to v9.8zj reset every such session 60 s after it came up (the night: 135 resets, 0 streams cut each). Its
 //       progress clock follows its last packet instead; "60 s without a packet", the 40 s QUIET and SWIM stay its
 //       detectors. Every other session as v9.8zj. The selftest's NEW line M1001.
+// v9.8zl (round 1002; open item G.27 (ap)'s R2 and R4; link-spec 19 and directory-spec 5c.23's DIR-I162, written before
+//       the code; BUILT, NOT RUN but the self check). (1) A session not two-way sends its hello through a relay from
+//       0.25 s of age (v5: 3 s), one each 0.25 s at most, with every hello from 3 s on as before (LK-I4). (2) A QUIET (warm
+//       or K1's) registers its pair again at the relays it may use, at most once each 5 s a session, and checks its relay
+//       path again right after; a warm QUIET asks STUN once, at most once each 5 s a node, and starts no DHT lookup before
+//       K1's 3 s (v8.6's home record get, started by its repairing flag since v9.7f, waits now: LK-I2 made true, LK-I6);
+//       in-flight data goes again once on a path proven again within 3 s of a QUIET (LK-I7). No wire change (LK-I8).
+//       (3) NEW test switch MTD_TEST_OBS_CAP (with MTL_TEST): the observers a swarm a member serves, 1 to 64, and four
+//       times that a device (6 and 24 without it; DIR-I162). (4) The start line is the version alone: its " (sealed:
+//       MTL3)" could never print (the keys set v7 after it). The selftest's NEW line M1002.
 //
 // The environment names this file reads, in one list (round 965; open item E.8 (a); tools\mt-link\test\lint_switches.py
 // checks it: a name of the two families read anywhere below and not here, or here and read nowhere, is a finding).
@@ -684,6 +694,7 @@
 //   MTD_TEST_DIALBACK_PORT: a dial-back request naming another port (DB4); read without MTL_TEST
 //   MTD_TEST_DIALBACK_S: the dial-back's period, its validity and the voters' limits in proportion; read without MTL_TEST
 //   MTD_TEST_NOT_YOUNG: no key counts as young (a lab of a few new keys); read without MTL_TEST
+//   MTD_TEST_OBS_CAP: the observers a swarm a member serves, 1 to 64, and four times that a device (directory-spec 5c.23's DT6 and DT7; G.5 (e)'s 6 and 24 without it)
 //   MTD_TEST_REACH6: the IPv6 door taken as proved where no third device can dial back over IPv6 (5.1e's MP6 frame)
 //   MTD_TEST_REACHABLE: REACHABLE with a held core where no third device can dial back (10.13's frame)
 //   MTD_TEST_REGION: the node's region, 1 to 27 (5.1b: the tests' regions on one PC); read without MTL_TEST
@@ -1391,7 +1402,7 @@ using dncrypto::os_random;
 // secret; signed cards come with the directory)
 static bool v7 = false; static uint8_t my_sk[32], my_pk[32]; static std::map<std::string, std::string> peer_pk;   // role -> 32 bytes
 static const char V7_PROLOGUE[] = "MTL3 lab";
-static const char * const MT_NODE_VERSION = "mt-node v9.8zk" " (round 1001; directory-spec G.5 (d): an idle datagram-only session is never reset by K1)";   // v9.0: the one version string (the start line and the selftest)
+static const char * const MT_NODE_VERSION = "mt-node v9.8zl" " (round 1002; link-spec 19: a first contact and a moved node through a member relay)";   // v9.0: the one version string (the start line and the selftest)
 static uint64_t own_echo = 0;   // v9.3l (link-security-spec 8b, SEC-I1): our own broadcast come back, dropped before any check
 static uint64_t v7_hs_ok = 0, v7_hs_bad = 0, v7_drops = 0, v7_plain_refused = 0, v7_replays = 0, v7_stale = 0, v7_glare = 0;   // v8.0: sealed packets of an old session number, dropped; v8.1: crossing first messages left unanswered
 // v8.8 (docs\link-security-spec.md 9a): WireGuard's cookie under load. First messages 'J' carry mac1 (keyed with the
@@ -2272,6 +2283,7 @@ static bool echo_both_ways(int path_sock, const sockaddr_in & path_a, int in_soc
     if (from.sin_port == 0 || is_virtual(from) || in_sock != path_sock || !ep_eq(from, path_a)) return false;
     return !(partner_sock == 1 && !is_private(partner_saw));
 }
+static bool rn_resend(bool inflight, double since_quiet, bool done);   // v9.8zl (round 1002; link-spec 19 (2), LK-I7): with the round's pieces, below
 struct Session {
     std::string name; sockaddr_in addr{}; bool listen_role = true; sockaddr_in target{}; SOCKET L = INVALID_SOCKET;
     bool keys_only = false, ko_home = false; double ko_t_made = -1e18, ko_t_paired = -1e18; const char * ko_end = nullptr;   // v9.8e (link-pake-spec 12.7): a session for the link pairing alone
@@ -2289,6 +2301,7 @@ struct Session {
     std::string ck_cookie_v, ck_last_mac1; double ck_t_cookie = -1e18; bool ck_peer_j = false, ck_init_j = false; int ck_n_inits = 0;   // v8.8 (9a.3)
     bool peer_v65 = false, peer_hc = false; uint32_t keep_id = 0, peer_keep = 0, echo_last = 0; std::deque<std::pair<uint32_t, double>> keeps_sent;
     double t_data = -1e18, t_fprobe = -1e18, t_fans = -1e18, t_wq_sil = 0; bool fast_echo = false, quiet_warm = false; uint64_t n_fprobe = 0, n_fans = 0, n_wquiet = 0;
+    double t_rh = -1, t_q_reg = -1, t_rn_q = -1; bool q_reg = false; uint64_t n_qreg = 0, n_rn = 0;   // v9.8zl (round 1002; link-spec 19): the last relayed hello; a QUIET's registration (its flag, its time); the QUIET whose in-flight data went again on a path proven again; counted
     int bk_said = -1, bk_mode = 0; std::string bk_chain;   // v9.7k (link-spec 17.2): the mode we told in this life (-1 none); the partner's mode (0 none told) and its chain's 8 bytes
     double t_drained = -1e18; uint64_t n_burst = 0;   // v9.7g (link-path-spec 21b): when the last flight was acknowledged whole; the bursts after idle   // v9.7f (link-spec 18): the last stream data; the probe; the answers; known to answer at once; a warm QUIET
     double t_progress = 0, t_skew0 = 0; int n_skew = 0; uint64_t n_echo = 0, n_skew_resets = 0, n_win = 0;
@@ -2428,7 +2441,9 @@ struct Session {
         }
         int b = -1; for (size_t i = 0; i < paths.size(); i++) if (pvalid((int) i) && (b < 0 || better((int) i, b))) b = (int) i;
         if (!pvalid(nom)) {
-            if (b >= 0) { nom = b; t_switch = t; n_sw++; tlog("PATH %s: %s to %s (kind %d, %.1f ms)\n", name.c_str(), sock_label(paths[b].sock), addr_str(paths[b].a).c_str(), paths[b].prio, paths[b].rtt * 1000); fflush(stdout); }
+            if (b >= 0) { nom = b; t_switch = t; n_sw++; tlog("PATH %s: %s to %s (kind %d, %.1f ms)\n", name.c_str(), sock_label(paths[b].sock), addr_str(paths[b].a).c_str(), paths[b].prio, paths[b].rtt * 1000); fflush(stdout);
+                if (rn_resend(!inflight.empty(), n_quiet > 0 ? t - t_quiet : -1.0, t_rn_q == t_quiet)) { t_rn_q = t_quiet; n_rn++; resend_all(); }   // v9.8zl (round 1002; link-spec 19 (2), LK-I7): a path proven again within 3 s of a QUIET: what is in flight (sent to the dead path) goes again on it now, once a QUIET
+            }
             else nom = -1;
         } else if (b >= 0 && b != nom && is_virtual(paths[nom].a) && !is_virtual(paths[b].a)) {   // v8.1 (P-I7): off the relay at once when a direct path is proven
             // (round 205: a pair kept on the relay for 10 s by the rule below while its home path was proven; the relay's
@@ -3957,6 +3972,7 @@ static bool st_via(const Session & s, const RelayInfo & r) { return s.dk == 0 ? 
 static void st_welcome_send(RelayInfo & r, double t);   // (the strangers' code, after the dial's)
 static bool st_open_member();
 static bool relay_reg_now = false;   // v6.3: one of our addresses changed: register again at once
+static bool q_reg_any = false;   // v9.8zl (round 1002; link-spec 19 (2)): a session's QUIET owes a registration (its q_reg)
 static bool cards_now = false;   // v6.4: and our partners get our cards again
 static void relay_register_v81();
 static void relay_register_all() {   // our names to every relay we know: every 15 s to a live one, every 5 s to the others
@@ -3975,7 +3991,8 @@ static void relay_register_all() {   // our names to every relay we know: every 
     }
     std::string p = "MTR1R"; p.push_back((char) n); p += ids;
     std::string q = "MTR1S"; q.push_back((char) nc); q += cards;
-    const bool all = relay_reg_now; relay_reg_now = false;
+    bool all = relay_reg_now; relay_reg_now = false;
+    if (q_reg_any) { q_reg_any = false; for (auto & s : sessions) if (s->q_reg) { s->q_reg = false; all = true; } }   // v9.8zl (link-spec 19 (2)): a QUIET's session: v5's registrations are the node's, all of them again
     for (auto & r : relays) if (all || t - r.t_reg >= (relay_live(r) ? 15 : 5)) {
         usendto(U, p.data(), (int) p.size(), 0, (const sockaddr *) &r.a, sizeof r.a); note_sent(r.a);
         if (nc > 0) usendto(U, q.data(), (int) q.size(), 0, (const sockaddr *) &r.a, sizeof r.a);
@@ -3996,9 +4013,12 @@ static void relay_register_v81() {   // v8.1: "MTR3K" asks a relay its key; "MTR
         const bool picked = pick.count(&r) > 0; bool pair_here = false;
         for (auto & sp : sessions) if (sp->dk != 0 && sp->seek && st_via(*sp, r)) { pair_here = true; break; }
         if (!picked && !pair_here) continue;   // v9.3f (RC-I1): registered with the picked six only (v9.3k: and a pair relay, for its pairs by card)
-        if (!(relay_reg_now || t - r.t_reg >= (relay_live(r) ? 15 : 5))) continue;
-        if (picked) st_welcome_send(r, t);   // v9.3k (19a): an open member's "strangers welcome"
+        const bool sched = relay_reg_now || t - r.t_reg >= (relay_live(r) ? 15 : 5);   // v9.8zl (round 1002; link-spec 19 (2), LK-I6): or a QUIET's session at this relay, off the schedule
+        bool q_here = false; if (!sched && q_reg_any) for (auto & sp : sessions) if (sp->q_reg && sp->seek && st_via(*sp, r) && !(sp->dk == 0 && !picked)) { q_here = true; break; }
+        if (!sched && !q_here) continue;
+        if (picked && sched) st_welcome_send(r, t);   // v9.3k (19a): an open member's "strangers welcome" (v9.8zl: on the schedule only)
         for (auto & sp : sessions) {
+            if (!sched && !sp->q_reg) continue;   // v9.8zl: off the schedule, the QUIET's session alone
             if (!sp->seek || !st_via(*sp, r) || (sp->dk == 0 && !picked)) continue;   // v9.3j: no registration for a short contact, nor for a stranger before its card; v9.3k (ST-I5): a partner by card at its pair relay only (an introduced stranger there before its card), ours at the picked six only
             auto pk = peer_pk.find(sp->peer_role); const bool pkok = pk != peer_pk.end() && pk->second.size() == 32;
             const bool m_home = sp->meet_id.size() == 16, m_new = sp->meet_pk.size() == 32;   // v9.8u (directory-spec 3b.12, FRI-I10): an invite's session
@@ -4014,10 +4034,13 @@ static void relay_register_v81() {   // v8.1: "MTR3K" asks a relay its key; "MTR
                 if (r.ck.size() == 16 && t - r.t_ck < 120) m += ck_mac((const uint8_t *) r.ck.data(), 16, m.data(), m.size()); else m.append(16, '\0');
             }
             usendto(U, m.data(), (int) m.size(), 0, (const sockaddr *) &r.a, sizeof r.a); note_sent(r.a);
+            if (sp->q_reg) { sp->n_qreg++;   // v9.8zl (link-spec 19 (2)): its relay path through this relay checked again now (a check from a new address before this was dropped: 8c)
+                if (sp->v8on() && !sp->peer_id.empty()) { const sockaddr_in v = vaddr_for(r.a, sp->peer_id, sp->my_id); for (size_t i = 0; i < sp->paths.size(); i++) if (ep_eq(sp->paths[i].a, v) && !sp->pvalid((int) i)) { sp->paths[i].tries = 0; sp->paths[i].t_next = t; } } }
         }
-        r.t_reg = t;
+        if (sched) r.t_reg = t;   // (v9.8zl: a QUIET's registration leaves the schedule as it was)
     }
     relay_reg_now = false;
+    if (q_reg_any) { q_reg_any = false; for (auto & sp : sessions) sp->q_reg = false; }   // v9.8zl: a QUIET's registrations made (or no relay it may use took one)
 }
 static void v81_relay_paths(Session & s, double t) {   // v8.1: no direct path valid for 10 s: the relays we are registered with become paths
     if (!s.v8on() || s.peer_id.empty()) return;
@@ -4799,14 +4822,14 @@ static void home_tick(Session & s, double t) {
         else if (lt->second.done) { const Lookup & L = lt->second; s.n_home_bad += L.got_bad;
             if (!L.got_v.empty() && L.got_seq > s.home_seq_got) home_take(s, L.got_v, L.got_seq, s.home_get_day, pk->second);
             s.home_get6 = 0; } }
-    if (!(s.up && !s.repairing) && t >= s.t_home_get && !s.home_get && !s.home_get6) {   // today's key and yesterday's in turn (the two clocks around midnight)
+    if (!(s.up && !s.repairing) && !s.quiet_warm && t >= s.t_home_get && !s.home_get && !s.home_get6) {   // today's key and yesterday's in turn (the two clocks around midnight); v9.8zl (link-spec 19 (2), LK-I2): never from a warm QUIET before K1's 3 s
         s.home_get_day = (s.home_get_n++ % 2 == 0) ? day : day - 1; const HomeKeys hk = home_keys(pk->second, s.home_get_day);
         s.home_get = dht_start_item(sha1(hk.pk + salt_peer), 1, hk.pk, salt_peer, "", 0, "", "home get " + s.peer_role);
         if (dht6_ready()) s.home_get6 = dht_start_item(sha1(hk.pk + salt_peer), 1, hk.pk, salt_peer, "", 0, "", "home get6 " + s.peer_role, 6);   // v9.4a: on both DHTs
         s.t_home_get = t + (s.home_get_n % 2 == 1 ? 0.5 : 8);
     }
     const std::string body = home_body();   // writing: ours, at the start, every 10 min while not up, and when it changes
-    if (!body.empty() && !lookup_running(s.home_put) && !lookup_running(s.home_put6) && (body != s.home_body_put || (!(s.up && !s.repairing) && t >= s.t_home_put))) {
+    if (!body.empty() && !lookup_running(s.home_put) && !lookup_running(s.home_put6) && (body != s.home_body_put || (!(s.up && !s.repairing) && !s.quiet_warm && t >= s.t_home_put))) {   // (v9.8zl, LK-I2: its timed put not from a warm QUIET; a changed body goes at once as before)
         const HomeKeys hk = home_keys(pk->second, day);
         int64_t seq = (int64_t) time(nullptr); if (seq <= s.home_seq_put) seq = s.home_seq_put + 1; s.home_seq_put = seq;
         std::string v = "MTL3H"; put64le(v, (uint64_t) seq); const std::string ad = v;
@@ -5441,6 +5464,57 @@ static bool r1001_selftest(std::string & why) {   // M1001, pure (no socket, no 
     if (k1_reset_due(true, 100, false, 160)) return bad("K1 due at 60 s exactly");
     if (k1_reset_due(false, 100, false, 100000)) return bad("K1 on a partner below v6.5");
     if (k1_reset_due(true, 0, false, 100000)) return bad("K1 with no progress clock");
+    return true;
+}
+// v9.8zl (round 1002; link-spec 19, open item G.27 (ap)'s R2 and R4; directory-spec 5c.23's DIR-I162). (1) A session not
+// two-way sends its hello through each relay it may use from 0.25 s of age (RFC 8305's connection attempt delay: the direct
+// paths first), one each 0.25 s at most (four a second a relay; RFC 8445 paces a check each 50 ms), and with every hello
+// from 3 s on (v5's rule, unchanged): at most 12 a relay in its first 3 s (LK-I4). (2) A QUIET registers its pair again at
+// the relays it may use, at most once each 5 s a session; a warm QUIET asks STUN once, at most once each 5 s a node (LK-I6);
+// in-flight data goes again once on a path proven again within 3 s of a QUIET (LK-I7). (3) The test switch of the observers
+// a swarm: 1 to 64 with MTL_TEST, else the release's 6 (and 24 a device: four swarms').
+static const double RH_DELAY_S = 0.25, RH_PACE_S = 0.25, RH_V5_S = 3.0, Q_ASK_GAP_S = 5.0, RN_WINDOW_S = 3.0;
+static bool rh_due(double age, bool two_way, double since_last) {   // (pure) a relayed hello now? since_last < 0: none sent yet
+    if (two_way || age < RH_DELAY_S) return false;
+    if (age > RH_V5_S) return true;   // v5's: with every hello
+    return since_last < 0 || since_last >= RH_PACE_S;
+}
+static bool q_ask_due(double t, double t_last) { return t_last < 0 || t - t_last >= Q_ASK_GAP_S; }   // (pure) a QUIET's registration (a session's clock) or STUN ask (the node's)
+static bool rn_resend(bool inflight, double since_quiet, bool done) { return inflight && !done && since_quiet >= 0 && since_quiet < RN_WINDOW_S; }   // (pure) LK-I7
+static double t_wq_stun = -1;   // the node's last STUN ask at a warm QUIET (LK-I6)
+static int obs_cap_rule(bool mtl_test, const char * v) {   // (pure) the observers a swarm the test switch gives: 1 to 64, else 0 (the release's 6)
+    if (!mtl_test || !v || !*v) return 0;
+    char * e = nullptr; const long n = strtol(v, &e, 10);
+    return (e && *e == '\0' && n >= 1 && n <= 64) ? (int) n : 0;
+}
+static int dir_test_obs_cap() { static const int v = obs_cap_rule(getenv("MTL_TEST") != nullptr, getenv("MTD_TEST_OBS_CAP")); return v; }   // a test switch (named, directory-spec 5c.23's DT6 and DT7; DIR-I162)
+static int dir_obs_dev_cap() { const int c = dir_test_obs_cap(); return c > 0 ? 4 * c : 24; }   // G.5 (e): 24 observers a device, four swarms' 6 (with the switch, four swarms' its)
+static bool r1002_selftest(std::string & why) {   // M1002, pure (no socket, no file, no wait)
+    auto bad = [&](const char * w) { why = w; return false; };
+    // (1) the relayed hello's times (LK-I4)
+    if (rh_due(0.0, false, -1) || rh_due(0.2499, false, -1)) return bad("a relayed hello before 0.25 s");
+    if (!rh_due(0.25, false, -1) || !rh_due(0.3, false, -1)) return bad("no relayed hello at 0.25 s with none before");
+    if (rh_due(1.0, false, 0.2)) return bad("a relayed hello 0.2 s after the last, before 3 s");
+    if (!rh_due(1.0, false, 0.25) || !rh_due(2.9, false, 0.3)) return bad("no relayed hello 0.25 s after the last");
+    if (!rh_due(3.01, false, 0.0) || !rh_due(25.0, false, 0.1)) return bad("v5's rule from 3 s: not with every hello");
+    if (rh_due(3.0, false, 0.1)) return bad("v5's every-hello rule at 3 s exactly (it is strictly after)");
+    if (rh_due(0.5, true, -1) || rh_due(10.0, true, 5.0)) return bad("a relayed hello on a two-way session");
+    { int n10 = 0, n100 = 0, last = -1;   // integer steps (no rounding): hellos each 10 ms and each 100 ms over the first 3 s
+      for (int k = 0; k <= 300; k++) if (rh_due(k / 100.0, false, last < 0 ? -1.0 : (k - last) / 100.0)) { n10++; last = k; }
+      last = -1; for (int k = 0; k <= 300; k += 10) if (rh_due(k / 100.0, false, last < 0 ? -1.0 : (k - last) / 100.0)) { n100++; last = k; }
+      if (n10 != 12) return bad("not 12 relayed hellos in 3 s at 10-ms hellos (LK-I4's bound)");
+      if (n100 != 10) return bad("not 10 relayed hellos in 3 s at 100-ms hellos"); }
+    // (2) a QUIET's asks (LK-I6) and the in-flight data on a path proven again (LK-I7)
+    if (!q_ask_due(100.0, -1) || q_ask_due(104.9, 100.0) || !q_ask_due(105.0, 100.0)) return bad("a QUIET's ask not once each 5 s");
+    if (!rn_resend(true, 0.5, false) || !rn_resend(true, 0.0, false)) return bad("in-flight data not sent again on a path proven after a QUIET");
+    if (rn_resend(false, 0.5, false) || rn_resend(true, 0.5, true) || rn_resend(true, 3.0, false) || rn_resend(true, -1.0, false)) return bad("in-flight data sent again with nothing in flight, twice a QUIET, past 3 s or with no QUIET");
+    // (3) the test switch's rule and the release's caps (DIR-I162)
+    if (obs_cap_rule(false, "32") != 0) return bad("the observers' switch taken without MTL_TEST");
+    if (obs_cap_rule(true, nullptr) != 0 || obs_cap_rule(true, "") != 0) return bad("the observers' switch taken without a value");
+    if (obs_cap_rule(true, "32") != 32 || obs_cap_rule(true, "1") != 1 || obs_cap_rule(true, "64") != 64) return bad("the observers' switch: a value in 1 to 64 not taken");
+    if (obs_cap_rule(true, "0") != 0 || obs_cap_rule(true, "65") != 0 || obs_cap_rule(true, "-3") != 0 || obs_cap_rule(true, "12x") != 0 || obs_cap_rule(true, "x") != 0) return bad("the observers' switch: a value outside 1 to 64 taken");
+    { view::ViewConf v; if (v.obs_cap != 6) return bad("the release's observers a swarm are not 6 (G.5 (e))");
+      v.obs_cap = 32; view::quiet_conf(v); if (v.obs_cap != 0) return bad("a quiet member serves observers after the switch (DQ-I3)"); }
     return true;
 }
 static bool dc_dgram_ok(const Session & s, uint8_t user) {   // DC-I2: a partner by card before its card; a hint's session but the directory's (user 1) before a fresh card
@@ -9813,6 +9887,7 @@ static void dir_node_make(DirBlk & b, const std::string & key) {   if (r983k_cnt
     { static const char * ac = getenv("MTL_TEST") ? getenv("MTD_TEST_ANSWER_CAP_S") : nullptr; if (ac) c.sw.answer_cap_s = std::max(0.0, std::min(3.0, atof(ac))); }   // round 438: a test switch (named, 5a.17's real-process measure)
     c.meet6 = r977v_meet6_on;   // round 977 (5.1e): false without --dir-meet6
     c.dialback = true; c.relay_offer = relay_offer_kbit > 0; { static const double v = getenv("MTD_TEST_DIALBACK_S") ? atof(getenv("MTD_TEST_DIALBACK_S")) : 0.0; if (v > 0) c.db.test_period(v); }   // v9.5i (13); a test switch (named): the dial-back's period (its validity and the voters' limits in proportion)
+    { const int oc = dir_test_obs_cap(); if (oc > 0 && !dir_quiet) { c.vw.obs_cap = oc; static bool said = false; if (!said) { said = true; tlog("DIR: each core serves %d observers a swarm and %d a device (a test switch: directory-spec 5c.23's DT6 and DT7, DIR-I162; 6 and 24 without it)\n", oc, dir_obs_dev_cap()); fflush(stdout); } } }   // v9.8zl (round 1002)
     if (dir_quiet) { swarm::quiet_conf(c.sw); view::quiet_conf(c.vw); c.no_announce = true;   /* v9.8y (round 974; DQ-I3): not through its dial-back's verdict either */ }   // v9.8w (round 969; directory-spec 13.8, DQ-I1 to DQ-I3): a view of 2, its own periods ten times longer, no observer served
     c.reachable = rs_state == RS_PROVED && !dir_quiet; c.region = dir_region(); c.net = mapped_ok ? dc_net_of(mapped_a) : std::string("?");
     uint8_t sd[32]; os_random(sd, 32); c.seed.assign((const char *) sd, 32); crypto_wipe(sd, 32); c.unix0 = dir_unix0();
@@ -9854,7 +9929,7 @@ static void dir_node_make(DirBlk & b, const std::string & key) {   if (r983k_cnt
     if (dir_rev_swarm) { b.n->revoke_ok = [](const std::string & w, const std::string & card, std::string & dev, uint64_t & fr) { return dir_rev_swarm_ok(w, card, dev, fr); };   // v9.8z (round 977; 5b.5, DIR-I131)
         b.n->revoke_new = [](double, const std::string & w) { dir_rev_swarm_new(w); }; }
     b.n->item_ok = [](uint8_t k, const std::string & w) { return k == spread::K_HEAD && dir_head_item_ok(w); };   // v9.5p (4d, UT-I11): a head only with the release's signature
-    b.n->observer_ok = [](const std::string &) { size_t n = 0; for (auto & kv : dir_blks) n += kv.second.n->observers_n(); return n < 24; };   // v9.5e (5c, G.5 (e)): 24 observers a device (6 a swarm: the core's)
+    b.n->observer_ok = [](const std::string &) { size_t n = 0; for (auto & kv : dir_blks) n += kv.second.n->observers_n(); return n < (size_t) dir_obs_dev_cap(); };   /* v9.8zl (DIR-I162): 24, or four times the test switch's */   // v9.5e (5c, G.5 (e)): 24 observers a device (6 a swarm: the core's)
     tlog("DIR: the directory's core for %s.. %u-%u (frames' swarm id %s, region %d)\n", hex_of((const uint8_t *) blk20.data(), 4).c_str(), (unsigned) mtcard::get(blk20, 16, 2), (unsigned) mtcard::get(blk20, 18, 2), hex_of((const uint8_t *) b.sid.data(), 8).c_str(), c.region); fflush(stdout);
     dir_core_know(b);
 }
@@ -18779,6 +18854,8 @@ int main(int argc, char ** argv) {
                       w984.empty() && rs984 ? "" : !w984.empty() ? w984.c_str() : "the random source's form"); }
             { std::string w1001; const bool ok1001 = r1001_selftest(w1001);   // v9.8zk (round 1001): pure (no socket, no file, no wait)
               st_line("selftest: round 1001's pieces M1001 %s%s\n", ok1001 ? "ok (directory-spec G.5 (d), link-spec K1: 60 s without progress resets a session of a v6.5 partner with a progress clock, only past 60 s, never an idle datagram-only one)" : "WRONG at ", ok1001 ? "" : w1001.c_str()); }
+            { std::string w1002; const bool ok1002 = r1002_selftest(w1002);   // v9.8zl (round 1002): pure (no socket, no file, no wait)
+              st_line("selftest: round 1002's pieces M1002 %s%s\n", ok1002 ? "ok (link-spec 19: a relayed hello from 0.25 s of age, one each 0.25 s, with every hello after 3 s, none two-way: 12 in 3 s at 10-ms hellos, 10 at 100-ms (LK-I4); a QUIET's registration and STUN ask once each 5 s (LK-I6); in-flight data again once on a path proven within 3 s of a QUIET (LK-I7); directory-spec 5c.23's test switch of the observers: 1 to 64 with the gate only, the release's 6, a quiet member's 0 (DIR-I162))" : "WRONG at ", ok1002 ? "" : w1002.c_str()); }
             { std::string w993; const bool ok993 = r993_selftest(w993);   // v9.8zj (round 993): pure (no socket, no file, no wait)
               st_line("selftest: round 993's pieces M993 %s%s\n", ok993 ? "ok (link-security-spec 9g as built, off by default: the option's default and its one name; 9g.3 the start rule: no key refused, a key taken, --intro-serve with a key refused, nothing refused with it off; 9g.4: frames of kinds 8 (F_CARDS) and 9 (F_INTRO) dropped and every other kind of the intake kept, datagrams beginning \"MTR1\" dropped and MTR3, MTL3, a DHT message and STUN kept, nothing dropped with it off; 9g.5: no words with it off, the counters' form with it on; SO4's two cards naming each other and its introduction's 66 bytes)" : "WRONG at ", ok993 ? "" : w993.c_str()); }
             { std::string w986c; const bool ok986c = r986c_selftest(w986c);   // v9.8zh (round 986c): pure (no socket, no file, no wait)
@@ -19054,7 +19131,7 @@ int main(int argc, char ** argv) {
     if (relay_serve && relay_offer_kbit == 0) { fprintf(stderr, "--relay-serve with --relay-offer off: the offer says no (a node with its offer off never announces and passes nothing)\n"); return 2; }   // v9.2 (RM1)
     if (relay_serve && !relay_offer_given) relay_offer_kbit = RELAY_OFFER_LAB;   // v9.2: the lab's switch keeps the lab's room
     my_instance = (uint32_t) (rng() | 1u);
-    tlog("START %s%s\n", MT_NODE_VERSION, v7 ? " (sealed: MTL3)" : "");
+    tlog("START %s\n", MT_NODE_VERSION);   // v9.8zl (round 1002): the version alone; its " (sealed: MTL3)" could never print (the keys set v7 below)
     ev_on = true; ev_start();   // v9.6j (link-spec 12): the state lines from here on, "start" first
     udp_port_g = udp_port;
     if (!keys_file.empty() || !device_key_file.empty()) {   // v7: this device's key and its peers' (no shared secret); v9.3m: or the device's one key file (9d)
@@ -19363,9 +19440,13 @@ int main(int argc, char ** argv) {
                         bool in = false; for (auto & c : s.cands) if (c.sin_addr.s_addr == s.addr.sin_addr.s_addr && c.sin_port == s.addr.sin_port) in = true;
                         if (s.located && !in) s.send_to(h, s.addr);   // (v6: the old way, said so)
                         if (split_on && s.r_addr.sin_port != 0 && !(s.located && is_private(s.addr))) s.send_to(h, s.r_addr);   // v6: to its second door
-                        // v5: nothing two-way directly within 3 s: through every live relay too
-                        if (!s.peer_id.empty() && t - s.created > 3 && !(s.rx_any > 0 && s.they_hear))
-                            for (auto & rl : relays) if (relay_live(rl) && rl.passes && (!v7 || st_via(s, rl))) { sockaddr_in v = vaddr_for(rl.a, s.peer_id, s.my_id); if (v.sin_addr.s_addr != s.addr.sin_addr.s_addr) { s.send_to(h, v); s.to_relay++; } }
+                        // v5: nothing two-way directly: through every live relay too; v9.8zl (round 1002; link-spec 19 (1), LK-I4): from 0.25 s
+                        // of age (v5: 3 s), one each 0.25 s at most, and with every hello from 3 s on as before
+                        if (!s.peer_id.empty() && rh_due(t - s.created, s.rx_any > 0 && s.they_hear, s.t_rh < 0 ? -1.0 : t - s.t_rh)) {
+                            bool rh_any = false;
+                            for (auto & rl : relays) if (relay_live(rl) && rl.passes && (!v7 || st_via(s, rl))) { sockaddr_in v = vaddr_for(rl.a, s.peer_id, s.my_id); if (v.sin_addr.s_addr != s.addr.sin_addr.s_addr) { s.send_to(h, v); s.to_relay++; rh_any = true; } }
+                            if (rh_any) s.t_rh = t;
+                        }
                     }
                     s.tx_hello++; s.t_hello = t + gap;
                 }
@@ -19387,10 +19468,13 @@ int main(int argc, char ** argv) {
                 {   // v9.7f (link-spec 18): a warm session's probe and its QUIET
                     const int wr = ws_rule(s.peer_v65 && s.up && !dc_idle_dgram(s), !s.streams.empty(), !s.inflight.empty(), t, s.last_rx, s.t_data, s.t_fprobe, s.fast_echo, s.srtt, s.rttvar, s.repairing, t - s.t_up, s.n_fprobe);
                     if (wr == 1 || wr == 3) { s.send(s.keep_pkt(1)); s.t_fprobe = t; s.n_fprobe++; }
-                    if (wr == 2) {   // (4): light: its paths proved again; no lookup, announce or STUN ask before K1's 3 s (LK-I2)
+                    if (wr == 2) {   // (4): light: its paths proved again; no lookup or announce before K1's 3 s (LK-I2); v9.8zl (round 1002; link-spec 19 (2), LK-I6): its pair registered again at its relays and our address asked, each at most once each 5 s
                         s.repairing = true; s.quiet_warm = true; s.t_quiet = t; s.t_wq_sil = t - s.last_rx; s.n_quiet++; s.n_wquiet++;
+                        const bool qr = q_ask_due(t, s.t_q_reg), qs = q_ask_due(t, t_wq_stun);
+                        if (qr) { s.q_reg = true; s.t_q_reg = t; q_reg_any = true; }
+                        if (qs) { stun_now = true; t_wq_stun = t; }
                         if (s.v8on()) { for (auto & q : s.paths) { q.t_valid = -1; q.t_vsince = -1; q.tries = 0; q.t_next = 0; } s.nom = -1; }
-                        tlog("QUIET %s: a warm session's partner is silent (%.2f s; link-spec 18): its paths proved again now, K1's lookups wait for its 3 s (the session and its %zu streams stay)\n", s.name.c_str(), s.t_wq_sil, s.streams.size()); fflush(stdout);
+                        tlog("QUIET %s: a warm session's partner is silent (%.2f s; link-spec 18): its paths proved again now, K1's lookups wait for its 3 s (the session and its %zu streams stay)%s%s\n", s.name.c_str(), s.t_wq_sil, s.streams.size(), qr ? "; its pair registered again at its relays" : "", qs ? "; our public address asked" : ""); fflush(stdout);
                     }
                 }
                 const char * why = (t - s.t_up > 3) ? (dc_idle_dgram(s) ? (t - s.last_rx > 40 ? "nothing from it in 40 s (a datagram-only session: SWIM is its failure detector)" : nullptr) : s.unhealthy_why()) : nullptr;   // v4.4; v9.5c (G.5 (d))
@@ -19398,6 +19482,7 @@ int main(int argc, char ** argv) {
                 if ((!s.repairing || s.quiet_warm) && why && t - s.t_unhealthy >= 1) {   // v4.3/4.4: 3 s unhealthy: find the partner again now, keep the session; v9.7f: also past a warm QUIET (its repair now)
                     const bool esc = s.quiet_warm; s.quiet_warm = false;
                     s.repairing = true; if (!esc) s.t_quiet = t; s.t_rep_hello = 0; s.t_lookup = 0; s.t_announce = 0; s.t_lookup6 = 0; s.t_announce6 = 0; stun_now = true; if (!esc) s.n_quiet++; s.find_q = 0;
+                    if (q_ask_due(t, s.t_q_reg)) { s.q_reg = true; s.t_q_reg = t; q_reg_any = true; }   // v9.8zl (round 1002; link-spec 19 (2), LK-I6): its pair registered again at its relays, at most once each 5 s
                     if (s.v8on()) { for (auto & q : s.paths) { q.t_valid = -1; q.t_vsince = -1; q.tries = 0; q.t_next = 0; } s.nom = -1; }   // v8: the nominated path stopped: every path proves itself again at once (one kept valid by an old echo may lead to a partner gone: the matrix, 15 Nov 00:10); the first to answer carries
                     s.use_intro(t);   // v6.3: what the introducer said lately
                     tlog("QUIET %s: %s (3 s); looking for it again now (the session and its %zu streams stay)\n", s.name.c_str(), why, s.streams.size()); fflush(stdout);
