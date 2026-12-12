@@ -3633,7 +3633,11 @@ static double free_ram_mb() { MEMORYSTATUSEX m{}; m.dwLength = sizeof m; return 
 static double private_mb() { PROCESS_MEMORY_COUNTERS_EX pm{}; pm.cb = sizeof pm; return GetProcessMemoryInfo(GetCurrentProcess(), (PROCESS_MEMORY_COUNTERS *) &pm, sizeof pm) ? (double) pm.PrivateUsage / 1048576.0 : -1; }   // plan 05.1 (E-06)
 #else
 static bool gpu_mem_mb(double &, double &) { return false; }
+#if defined(__APPLE__)   // round F3-M3a (12 Dec, its first build on a Mac): macOS has no _SC_AVPHYS_PAGES; round 170's free and inactive pages, in MB
+static double free_ram_mb() { const double g = mt_host_free_gb(); return g >= 0 ? g * 1e9 / 1048576.0 : -1; }
+#else
 static double free_ram_mb() { const long n = sysconf(_SC_AVPHYS_PAGES), z = sysconf(_SC_PAGE_SIZE); return n > 0 ? (double) n * z / 1048576.0 : -1; }
+#endif
 static double private_mb() {   // plan 05.1 (E-06): the resident bytes (Linux: /proc/self/statm; macOS: the task's), named: not "private" off Windows
 #if defined(__APPLE__)
     mach_task_basic_info_data_t ti; mach_msg_type_number_t cnt = MACH_TASK_BASIC_INFO_COUNT;
