@@ -38,11 +38,13 @@
 #        maps (its echo port) and B's short: both "ok", an echo through A's map whole, A's dial up "full"; one session
 #        when A's key is the lower (B's short dial yielded), two when it is the higher (a dial with maps never yields).
 #        v9.5y: both dials "err not reached" (each side dropped the other's first message as "a role that is not its key's")
-#   DL11 (v9.8zk, round 1001; directory-spec G.5 (d), link-spec K1's exception) an idle short contact kept: datagrams each
-#        way, then 130 s with nothing sent (its KEEPs 25 s apart, so no echo within K1's 3 s): no "60 s without progress"
-#        reset at either end (no RESET line at all), the dial still up and short, the member's entry in-dir, datagrams each
-#        way again; then the member stopped: the head's 40 s QUIET ("nothing from it in 40 s") and its "60 s without a
-#        packet" within 75 s. v9.5c to v9.8zj fail it (both ends reset 60 s after UP)
+#   DL11 (v9.8zk, round 1001; directory-spec G.5 (d), link-spec K1's exception) a short contact in use, datagrams only, kept:
+#        datagrams each way, then for 130 s a datagram each way every 15 s (so its 30 s idle never comes: 1001's fourth
+#        addendum; nothing reliable, so nothing K1 counts as progress, its KEEPs 25 s apart): no "60 s without progress"
+#        reset at either end (no RESET line at all), the dial still up and short, the member's entry in-dir, every exchange
+#        through; then the member stopped, the head's program still sending every 10 s: the head's 40 s QUIET ("nothing
+#        from it in 40 s") and its "60 s without a packet" within 75 s. v9.5c to v9.8zj fail it (both ends reset 60 s
+#        after UP, as round 997's night: 135 such resets)
 #   python test_dial.py BIN [--card-exe ..\..\mt-dir\out\mt-card.exe] [--only DL1,DL7] [--json out.json]
 # Its ports: 38000-38999 (below 49152, open item B.31; no other test of this folder uses them). About 11 minutes; at most
 # 41 nodes at once (DL5b: ~10 MB each).
@@ -383,15 +385,23 @@ try:
         def gone(n): return len(re.findall(r'RESET .*60 s without a packet', n.log()))
         r = h.dial(mc, '-'); mdev = m.dev; hp, mp = lport(h), lport(m)
         first = r == 'ok' and hp > 0 and mp > 0 and both_ways(b'first')
-        time.sleep(130)   # nothing sent by either program: K1's 60 s twice over (its KEEPs every 25 s, G.5 (d))
+        # round 1001's fourth addendum: the night's resets were short contacts in use (datagrams within every 30 s, so
+        # never undialed), and a short contact with nothing sent is undialed at 30 s ("a short contact idle 30 s")
+        # before K1's 60 s: the exchanges below keep it in use for K1's 60 s twice over, nothing reliable sent
+        t_a = time.time(); ex = []
+        while time.time() - t_a < 130:
+            time.sleep(max(0.0, 15 - (time.time() - t_a) % 15)); ex.append(both_ways(b'k%d' % len(ex)))
         dh, dm = dials(h.ctl), dials(m.ctl); kh, km = k1(h), k1(m); rs = len(re.findall(r'^\S+ RESET ', h.log() + m.log(), re.M))
-        kept = kh == 0 and km == 0 and rs == 0 and [x[1] for x in dh] == ['up'] and [x[5] for x in dh] == ['short'] and [x[5] for x in dm] == ['in-dir'] and both_ways(b'after')
+        kept = kh == 0 and km == 0 and rs == 0 and [x[1] for x in dh] == ['up'] and [x[5] for x in dh] == ['short'] and [x[5] for x in dm] == ['in-dir'] and all(ex) and len(ex) >= 8 and both_ways(b'after')
         g0 = gone(h); m.stop(); t_k = time.time()
-        t_g, _ = wait(lambda: gone(h) > g0, 75, 0.5)
+        def sending():   # the head's program still sends to the stopped member (its short contact stays in use)
+            if int(time.time() - t_k) % 10 == 0: ah.sendto(b'DG1' + bytes.fromhex(mdev) + b'\x07gone?', ('127.0.0.1', hp)); time.sleep(1)
+            return gone(h) > g0
+        t_g, _ = wait(sending, 75, 0.5)
         found = t_g is not None and 'nothing from it in 40 s' in h.log()
         ok = first and kept and found
-        check('DL11', ok, 'short contact: %r, both ways: %s; after 130 s idle: K1 resets head %d member %d, RESET lines %d, head dials %s, member %s, both ways again: %s; the member stopped: the head\'s "60 s without a packet" after %s s, its 40 s QUIET said: %s'
-              % (r, first, kh, km, rs, [(x[1], x[5]) for x in dh], [(x[1], x[5]) for x in dm], kept, t_g, 'nothing from it in 40 s' in h.log()))
+        check('DL11', ok, 'short contact: %r, both ways: %s; after 130 s of datagrams only (%d of %d exchanges through): K1 resets head %d member %d, RESET lines %d, head dials %s, member %s, both ways again: %s; the member stopped: the head\'s "60 s without a packet" after %s s, its 40 s QUIET said: %s'
+              % (r, first, sum(ex), len(ex), kh, km, rs, [(x[1], x[5]) for x in dh], [(x[1], x[5]) for x in dm], kept, t_g, 'nothing from it in 40 s' in h.log()))
         am.close(); ah.close(); stop_all()
 finally:
     stop_all()
