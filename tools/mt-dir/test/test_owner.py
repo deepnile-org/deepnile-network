@@ -65,6 +65,7 @@ def wait(pred, cap):
         if pred(): return round(time.time() - t0, 2)
         time.sleep(0.1)
     return None
+NET32 = {'MTL_TEST_NET4_BITS': '32'}   # (round 1005d) each loopback address its own network, as test_dirnet.py's homes: a core takes 2 entries a network (5.1)
 def start(args, log, env=None):
     e = dict(os.environ); e.update({'MTL_TEST': '1', 'MTL_TEST_PUBLIC': '1', 'MTL_FIXED_PORT': '1', 'MTL_NO_V6': '1', 'MTL_TEST_LOOPBACK_CARDS': '1'}); e.update(env or {})
     p = subprocess.Popen(args, stdout=open(log, 'w'), stderr=subprocess.STDOUT, env=e, cwd=OUT); procs.append(p); return p
@@ -76,12 +77,12 @@ def echo_srv(port):
     threading.Thread(target=run, daemon=True).start()
 
 class Member:
-    def __init__(s, tag, keyfile, i, extra=None):
+    def __init__(s, tag, keyfile, i, extra=None, bind=None):   # (round 1005d) bind: its own loopback address, its own /32 network (OW8)
         s.tag, s.key, s.i = tag, keyfile, i; s.udp, s.ctl, s.block = 45010 + i, 45040 + i, 45070 + i; s.d = F(tag + '-dir'); own = F(tag + '-own'); os.makedirs(own, exist_ok=True)
         echo_srv(s.block)
         card('make', keyfile, os.path.join(own, '0-15.card'), 0, 'model=' + MODEL, 'split=0', 'last=15', 'width=4096', 'kind=cpu-test', 'free=2', 'jd=0', 'addr=127.0.0.1:%d' % s.block, 'version=95', 'seq=%d' % int(time.time() * 1000))
         s.p = start([BIN, '--udp', str(s.udp), '--ctl', '127.0.0.1:%d' % s.ctl, '--device-key', keyfile, '--dir', s.d, '--dir-own', own, '--open', '--open-ports', str(s.block),
-                     '--stun', 'none', '--dht-boot', 'off', '--dir-kind', '1', '--dir-dmin', '0'] + (extra or []), F(tag + '.out'))
+                     '--stun', 'none', '--dht-boot', 'off', '--dir-kind', '1', '--dir-dmin', '0'] + (extra or []) + (['--bind', bind] if bind else []), F(tag + '.out'), NET32 if bind else None)
         s.dev = keys(keyfile)[0]; s.pub = os.path.join(s.d, 'pub', '0-15.card')
     def status(s): return ctl(s.ctl, 'dir owner status')
 class Head:
@@ -126,6 +127,7 @@ try:
     for m in (M, U, S): H.feed(m)
     t = wait(lambda: H.own(M).startswith('yes'), 10)
     nos = [H.own(U).startswith('no'), H.own(S).startswith('no')]; t2 = wait(lambda: H.route_own(M) == '1', 10)
+    wait(lambda: H.route_own(U) == '0' and H.route_own(S) == '0', 10)   # (round 1005d) their .route files may come after M's: read once, 1 run of 10 saw one not yet written
     check('OW1 the owner\'s head: own for its paired member <= 10 s, not for an unpaired one nor another owner\'s; .route OWN 1 / 0 / 0', t is not None and all(nos) and t2 is not None and H.route_own(U) == '0' and H.route_own(S) == '0',
           '(yes after %s s; %s; routes %s %s %s)' % (t, nos, H.route_own(M), H.route_own(U), H.route_own(S)))
     # ---- OW2: another owner's head
@@ -170,13 +172,14 @@ try:
         time.sleep(1.0)
         for n in ('m8', 'b8', 'c8', 'head8'): card('proof', F(n + '.key'), 0)
         card('owner', 'new', F('owner8.key'), F('owner8-recovery.key')); card('owner', 'pair', F('owner8.key'), keys(F('m8.key'))[0], F('m8.key') + '.owner')
-        A8 = Member('m8', F('m8.key'), 5, ['--dir-show-owner', '--dir-revoke-swarm']); B8 = Member('b8', F('b8.key'), 6, ['--dir-revoke-swarm']); C8 = Member('c8', F('c8.key'), 7)
+        # (round 1005d) each on its own address and network: on one (127.0.0.1, one /16) the head's core took 2 of the 3 as entries (5.1: 2 a network)
+        A8 = Member('m8', F('m8.key'), 5, ['--dir-show-owner', '--dir-revoke-swarm'], bind='127.0.0.21'); B8 = Member('b8', F('b8.key'), 6, ['--dir-revoke-swarm'], bind='127.0.0.22'); C8 = Member('c8', F('c8.key'), 7, bind='127.0.0.23')
         wait(lambda: all(os.path.exists(m.pub) for m in (A8, B8, C8)), 15)
         f13 = 13 in fields(open(A8.pub, 'rb').read()) if os.path.exists(A8.pub) else False
         hd8, hcards8, hc8 = F('head8-hdir'), F('head8-cards'), F('head8.card'); card('make', F('head8.key'), hc8, 0, 'link=' + keys(F('head8.key'))[1])
         os.makedirs(os.path.join(hd8, 'owner'), exist_ok=True); open(os.path.join(hd8, 'owner', 'devices'), 'wb').write((A8.dev + chr(10)).encode())
         hp8 = start([BIN, '--udp', '45103', '--ctl', '127.0.0.1:45143', '--device-key', F('head8.key'), '--owner-key', F('owner8.key'), '--dir', hd8, '--dir-cards', hcards8, '--card', hc8,
-                     '--stun', 'none', '--dht-boot', 'off', '--dir-kind', '1', '--dir-dmin', '0', '--dir-revoke-swarm'], F('head8.out'))
+                     '--stun', 'none', '--dht-boot', 'off', '--dir-kind', '1', '--dir-dmin', '0', '--dir-revoke-swarm', '--bind', '127.0.0.24'], F('head8.out'), NET32)
         time.sleep(1.0)
         # (round 1005) the cores' hints, as one invitation; (round 1005b) given BEFORE the want: a want's core takes the hints as
         # known devices when it is made, and its search starts by asking them WHO (directory-spec 10.8 (2), 5.1). Given after the
