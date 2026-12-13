@@ -21,6 +21,9 @@
 #        removes its member: its `dir revoke-swarm` lists the REVOKE told to the three <= 5 s and acknowledged by two <= 10 s;
 #        the one without the option still runs and still says `off` (DIR-I135), and no REVOKE line names another device.
 #        The three members are no neighbours of each other here: the crossing from member to member is the selftest's.
+#        (round 1005, the frame's mend) `dir feed` gives the head's view a card, not its core: the three cards also go in as
+#        one invitation (directory-spec 10.8 (2): an invitation's cards are the cores' dial hints), and the REVOKE waits
+#        until the head's core holds the three (its DIRSWARM view= 3 <= 30 s).
 #   python tools\mt-dir\test\test_owner.py [--bin tools\mt-link\out\mt-node-v95j.exe] [--card tools\mt-dir\out\mt-card.exe]
 # Not timing tests, but OW5's delays: ten passes. Ports 45000-45179 (no other test uses them). Written 18 Nov (03.11), NOT RUN.
 # The key files are the test's own throwaway keys in its folder: never printed (CLAUDE.md's secrets rule: sizes only).
@@ -176,6 +179,11 @@ try:
                      '--stun', 'none', '--dht-boot', 'off', '--dir-kind', '1', '--dir-dmin', '0', '--dir-revoke-swarm'], F('head8.out'))
         time.sleep(1.0); ctl(45143, 'dir want %s 0 15' % MODEL)
         for m in (A8, B8, C8): ctl(45143, 'dir feed %s' % m.pub)
+        f8 = F('head8-invite.bin'); part8 = [open(m.pub, 'rb').read() for m in (A8, B8, C8)]   # (round 1005) the cores' hints
+        open(f8, 'wb').write(b'DNIV1' + bytes([len(part8)]) + b''.join(len(c).to_bytes(2, 'little') + c for c in part8)); inv8 = ctl(45143, 'dir invite ' + f8).strip()
+        def sw8(k):
+            l = re.search(r'^DIRSWARM .*$', ctl(45143, 'dir status'), re.M); m = re.search(r'\b%s=(\d+)' % k, l.group(0)) if l else None; return int(m.group(1)) if m else 0
+        t_src8 = wait(lambda: sw8('view') >= 3, 30)
         t_own = wait(lambda: ctl(45143, 'dir own %s' % A8.dev).startswith('yes'), 10)
         off_c, off_h = ctl(C8.ctl, 'dir revoke-swarm').strip(), ctl(45143, 'dir revoke-swarm').strip()
         r8 = ctl(45143, 'dir owner revoke %s' % A8.dev)
@@ -186,10 +194,10 @@ try:
         got8 = rv8(45143); last_c = ctl(C8.ctl, 'dir revoke-swarm').strip(); alive8 = all(x.poll() is None for x in (A8.p, B8.p, C8.p, hp8))
         tails = {m.tag: (ctl(m.ctl, 'dir revoke-swarm').strip().splitlines() or [''])[-1] for m in (A8, B8)}
         check('OW8 kind 6 (5b.5): the head\'s REVOKE of its member, which shows field 13, told to its three sources <= 5 s and acknowledged by the two with the option <= 10 s; the one without says off before and after and runs on (DIR-I135); no other device named',
-              f13 and t_own is not None and off_c == 'off' and off_h.startswith('ok 0') and r8.startswith('ok') and t_told is not None and t_ack is not None and last_c == 'off' and alive8
+              f13 and t_src8 is not None and t_own is not None and off_c == 'off' and off_h.startswith('ok 0') and r8.startswith('ok') and t_told is not None and t_ack is not None and last_c == 'off' and alive8
               and all(d == A8.dev for d, _, _ in got8) and all(a <= 2 for _, _, a in got8),
-              '(field 13 shown %s; own after %s s; before: the one without %r, the head %r; the revoke %r; told after %s s, acknowledged after %s s more; the head\'s lines (told, acked) %s; the two with the option say %s; the one without %r; all run on %s)'
-              % (f13, t_own, off_c, off_h[:40], r8.strip()[:40], t_told, t_ack, [(n, a) for _, n, a in got8], tails, last_c, alive8))
+              '(the invitation %r, the core\'s view of 3 after %s s; field 13 shown %s; own after %s s; before: the one without %r, the head %r; the revoke %r; told after %s s, acknowledged after %s s more; the head\'s lines (told, acked) %s; the two with the option say %s; the one without %r; all run on %s)'
+              % (inv8, t_src8, f13, t_own, off_c, off_h[:40], r8.strip()[:40], t_told, t_ack, [(n, a) for _, n, a in got8], tails, last_c, alive8))
     else: print('NOTE OW8 (kind 6, directory-spec 5b.5) needs a binary of round 977 (its selftest names M977)', flush=True)
 finally:
     for p in procs:

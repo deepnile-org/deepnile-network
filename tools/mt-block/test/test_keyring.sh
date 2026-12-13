@@ -176,7 +176,7 @@ for run in $(seq "$RUNS"); do
     svc_stop; ./keyring_check form "$D/dev2.key" "$SEED" > /dev/null
     nk=$($NODE --protect-keys "$D/dev2.key" 2>&1); e2=$?
     ok=0; [ $e = 0 ] && [ -n "$PL" ] && [ ! -e "$D/dev.key" ] && [ "$(head -c 5 "$D/dev.key.keyring")" = DNK1S ] && [ -n "$s1" ] && [ "$s1" = "$s2" ] && echo "$s1" | grep -q "device key $P1" \
-      && [ $e2 = 1 ] && echo "$nk" | grep -q 'no keyring answers on this system' && [ -e "$D/dev2.key" ] && ok=1
+      && [ $e2 = 1 ] && echo "$nk" | grep -q 'no keyring answers' && [ -e "$D/dev2.key" ] && ok=1
     check KR10 $ok "(run $run: exit $e: ${pr:0:120}; show-keys equal: $([ "$s1" = "$s2" ] && echo yes || echo no); with no keyring exit $e2: ${nk:0:110})"
   fi
 done

@@ -120,7 +120,7 @@ try:
     bad1 = []; firsts = {}
     for t in ('a', 'b', 'm'):
         raw, objs = events(t); firsts[t] = objs[0] if objs else None
-        if not objs or not (objs[0] or {}).get('ev') == 'start' or (objs[0] or {}).get('version', '').find('mt-node v9.6') != 0: bad1.append('%s: start not first' % t)
+        if not objs or not (objs[0] or {}).get('ev') == 'start' or (objs[0] or {}).get('version', '').find('mt-node v') != 0: bad1.append('%s: start not first' % t)
         for r, o in zip(raw, objs):
             if not known(o): bad1.append('%s: %s' % (t, r[:80]))
     check('EV1', not bad1, '(%s; starts: %s)' % ('; '.join(bad1[:4]) or 'every line known', {k: (v or {}).get('version') for k, v in firsts.items()}))

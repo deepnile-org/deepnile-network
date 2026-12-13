@@ -551,6 +551,13 @@ def n5_frame():   # (round 438, directory-spec 5a.17's real-process case; open i
 
 MODEL6 = 'd6' * 16
 def n6_frame(cut=False):   # (round 441, DIR-I63 and DIR-I64 in real processes; G.27 (bn)) the header's N6; (round 443) cut: N6b
+    # (round 1005, the frame's mend) the NAT boxes an earlier frame left alive on these homes (their life is 120 s) are stopped
+    # first: N6b, started right after N6, found all six inside ports taken (WinError 10048) and ran on N6's boxes
+    for p in procs:
+        if p.poll() is None and 'natbox.py' in ' '.join(str(a) for a in (p.args if isinstance(p.args, (list, tuple)) else [p.args])):
+            try: p.kill(); p.wait(10)
+            except Exception: pass
+    time.sleep(0.5)
     T0 = time.time(); evf = open(os.path.join(OUT, 'n6-evidence.txt'), 'w', newline='\n')
     def say(s): evf.write('%7.2f %s\n' % (time.time() - T0, s)); evf.flush()
     for j in range(6):
