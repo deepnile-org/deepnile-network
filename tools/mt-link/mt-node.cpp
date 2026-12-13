@@ -684,6 +684,11 @@
 //       busy, 1 to 24 (24 without it; the 15 s window unchanged). Round 1003: a member's serving-strangers rate (8 a
 //       minute) spreads 28 strangers' first measures over 17-22 s, so DT6 could never reach 24 with the release's cap.
 //       Nothing else changes. The selftest's NEW line M1004.
+// v9.8zn (round 1006; directory-spec 12.4's "a drop ends the episode", DIR-I164, written before the code).
+//       dir-proto.h's DirNode::unwant (the core's part of `dir drop`): a head's core now forgets the episode's
+//       zero time and its last empty search, and an empty search's rest is cut to 30 s from its end. A want again
+//       says "running" and searches at once, or 30 s after the last empty end. Before, it said "none" at once and
+//       searched not (DK7, round 997's night). Nothing else changes. The selftest's NEW line M1006.
 //
 // The environment names this file reads, in one list (round 965; open item E.8 (a); tools\mt-link\test\lint_switches.py
 // checks it: a name of the two families read anywhere below and not here, or here and read nowhere, is a finding).
@@ -1408,7 +1413,7 @@ using dncrypto::os_random;
 // secret; signed cards come with the directory)
 static bool v7 = false; static uint8_t my_sk[32], my_pk[32]; static std::map<std::string, std::string> peer_pk;   // role -> 32 bytes
 static const char V7_PROLOGUE[] = "MTL3 lab";
-static const char * const MT_NODE_VERSION = "mt-node v9.8zm" " (round 1004; directory-spec 5c.23's DIR-I163: the measuring contacts' test switch)";   // v9.0: the one version string (the start line and the selftest)
+static const char * const MT_NODE_VERSION = "mt-node v9.8zn" " (round 1006; directory-spec 12.4's DIR-I164: a drop ends the search episode)";   // v9.0: the one version string (the start line and the selftest)
 static uint64_t own_echo = 0;   // v9.3l (link-security-spec 8b, SEC-I1): our own broadcast come back, dropped before any check
 static uint64_t v7_hs_ok = 0, v7_hs_bad = 0, v7_drops = 0, v7_plain_refused = 0, v7_replays = 0, v7_stale = 0, v7_glare = 0;   // v8.0: sealed packets of an old session number, dropped; v8.1: crossing first messages left unanswered
 // v8.8 (docs\link-security-spec.md 9a): WireGuard's cookie under load. First messages 'J' carry mac1 (keyed with the
@@ -19014,6 +19019,8 @@ int main(int argc, char ** argv) {
             st_line("selftest: head's lists VW %s%s\n", vwok ? "ok (5c.18's RK: a read keeps nothing of the ranked set, DIR-I108; 5c.15's UH, the rule off by default (decision 266) and run here on: a key silent by two measures, the second with a control, out of P, back at a newer card, nobody aged while nobody answers, the flag off as before, the sources' cards kept by the prune; v9.8k (5c.15 (1b)): UH (G), a key answering every MPING 15 s late, after its measure's end, never aged with uh_late and its late answers counted, aged with it false as v9.8j did; 5c.4: a replaced source's list not kept for a salt its other source answers, kept for one nobody answers; the prune keeps a listed key whose card came after the ranked set was computed; an entry's late answer that disagrees said, and 2 s later the three slots take its nearer keys)" : "WRONG at ", vwok ? "" : vwwhy.c_str());
             std::string afwhy; const bool afok = dir::fresh_selftest(afwhy);   // v9.5r (directory-spec 12.10; round 328)
             st_line("selftest: fresh search AF %s%s\n", afok ? "ok (12.10: a block whose source answered stays measured when its three sources leave; a head that had joined, reaching none, looks up every point, not the 16 main ones only, and says it found none)" : "WRONG at ", afok ? "" : afwhy.c_str());
+            std::string epwhy; const bool epok = dir::episode_selftest(epwhy);   // round 1006 (directory-spec 12.4, DIR-I164)
+            st_line("selftest: a drop ends the episode M1006 %s%s\n", epok ? "ok (12.4, DIR-I164: a head core that said none, dropped and wanted again 5 s after, says running at once, looks up only 30 s after the empty end, then says none again; wanted again 60 s after, it looks up within 1 s)" : "WRONG at ", epok ? "" : epwhy.c_str());
             std::string xvwhy; const bool xvok = spread::exvf_selftest(xvwhy);   // v9.5r (directory-spec 5b.3; round 328)
             st_line("selftest: EXVF XV %s%s\n", xvok ? "ok (5b.3: an EXVF of integrity-spec 6b's bytes read (its signer, its t), kept and announced; one signed by another key and one of the old 72-byte layout refused)" : "WRONG at ", xvok ? "" : xvwhy.c_str());
             std::string gbwhy; const bool gbok = dir::bye_selftest(gbwhy);   // v9.5s (directory-spec 5a.5; round 329's helper)

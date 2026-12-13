@@ -380,7 +380,13 @@ public:
     size_t observers_n() const { return sv_.n(); }
     void set_view_cap(int n) { view_cap_ = std::max(1, std::min(c_.vw.view_n, n)); }   // (mt-node: 512 / the blocks it wants)
     void set_sources(double t, const std::vector<std::string> & keys) { t_last_ = t; for (auto & k : keys) contact(k); ob_.set_sources(t, keys); }   // a test switch (named): the head's three sources given (D-04, D-05)
-    void unwant(double t) { (void) t; wants_.clear(); ob_.stop(); }   // (mt-node's `dir drop`)
+    void unwant(double t) {   // (mt-node's `dir drop`)
+        (void) t; wants_.clear(); ob_.stop();
+        if (!c_.member) {   // round 1006 (12.4's "a drop ends the episode", DIR-I164): the zero time and the last empty search forgotten; an empty search's rest cut to 30 s from its end
+            if (st_ == S_BACKOFF && last_none_t_ > -1e17) t_backoff_ = std::min(t_backoff_, last_none_t_ + 30.0);
+            zero_since_ = -1; last_none_t_ = -1e18; force_search_ = false; backoff_n_ = 0;
+        }
+    }
     int offer_revoke(double t, const std::string & w) { t_last_ = t; return sp_.offer_revoke(t, w); }   // round 977 (directory-spec 5b.5): a REVOKE the host holds: 1 kept new, 2 held, 0 not this swarm's, -1 refused, -2 the cap, -3 the option off (SpreadConf::revoke_swarm)
     bool offer_item(double t, uint8_t kind, const std::string & b) { t_last_ = t; const bool ok = sp_.offer(t, kind, b); return ok; }   // 03.7: an item of our own evidence folder (or the emulator's)
     void set_inc(uint32_t n) { sw_.set_inc(n); }
@@ -2220,6 +2226,32 @@ inline bool fresh_selftest(std::string & why) {
         for (auto & o : T.outbox()) if (!o.raw && o.to_key == DHT_KEY && o.bytes.size() == 21 && o.bytes[0] == 'G') { g++; std::string a = "g" + o.bytes.substr(1, 20); put_u(a, 0, 2); T.on_message({ t, DHT_KEY, a, false }); }
         (void) T.outbox(); (void) T.events(); none = T.avail_block(t, ac).searched_none; }
     if (!none || g <= 16) return bad("a head that had joined, reaching none, did not look up every point and say it found none");
+    return true;
+}
+
+// ---- round 1006: the selftest M1006 (mt-node's; directory-spec 12.4's "a drop ends the episode", DIR-I164): a head core
+// wanting a block with no holder (every lookup answered empty) says none; dropped and wanted again 5 s after that search's
+// end: running at once, no lookup until 30 s after the end, then a search to its end and none again; dropped and wanted
+// again 60 s after the second end: a lookup within 1 s. Before round 1006 the want again said none at once
+inline bool episode_selftest(std::string & why) {
+    auto bad = [&](const char * w) { why = w; return false; };
+    NodeConf c; c.key = "h0"; c.block = 0; c.member = false; c.seed = "episode-selftest"; DirNode T(c); avail::Conf ac;
+    auto run = [&](double t0, double t1, double & t_g, double & t_none) {   // ticks every 0.1 s, every DHT lookup answered empty; true at the first none
+        t_g = -1; t_none = -1;
+        for (double t = t0; t < t1; t += 0.1) { T.on_tick(t);
+            for (auto & o : T.outbox()) if (!o.raw && o.to_key == DHT_KEY && o.bytes.size() == 21 && o.bytes[0] == 'G') { if (t_g < 0) t_g = t; std::string a = "g" + o.bytes.substr(1, 20); put_u(a, 0, 2); T.on_message({ t, DHT_KEY, a, false }); }
+            (void) T.outbox(); (void) T.events(); if (T.avail_block(t, ac).searched_none) { t_none = t; return true; } }
+        return false; };
+    T.want(1.0, 0, 3); double g1, n1, g2, n2, g3, n3;
+    if (!run(1.0, 300.0, g1, n1) || g1 < 0) return bad("a head core wanting a block with no holder never said none (the selftest's own frame)");
+    T.unwant(n1 + 1.0); (void) T.outbox(); T.want(n1 + 5.0, 0, 3);
+    if (T.avail_block(n1 + 5.0, ac).searched_none) return bad("dropped and wanted again: none at once, its last episode's empty search kept (12.4: a drop ends the episode)");
+    if (!run(n1 + 5.0, n1 + 300.0, g2, n2) || g2 < 0) return bad("wanted again: no new search to its end, or none never said again");
+    if (g2 < n1 + 30.0 - 0.05) return bad("wanted again 5 s after an empty search: a lookup before 30 s after its end (DIR-I164)");
+    if (g2 > n1 + 31.0) return bad("wanted again 5 s after an empty search: no lookup within 1 s of the 30 s");
+    if (n2 <= g2) return bad("none said again before the new search ran");
+    T.unwant(n2 + 1.0); (void) T.outbox(); T.want(n2 + 60.0, 0, 3);
+    if (!run(n2 + 60.0, n2 + 400.0, g3, n3) || g3 < 0 || g3 > n2 + 61.0) return bad("wanted again 60 s after an empty search: no lookup within 1 s");
     return true;
 }
 
