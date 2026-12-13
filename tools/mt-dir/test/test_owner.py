@@ -177,10 +177,14 @@ try:
         os.makedirs(os.path.join(hd8, 'owner'), exist_ok=True); open(os.path.join(hd8, 'owner', 'devices'), 'wb').write((A8.dev + chr(10)).encode())
         hp8 = start([BIN, '--udp', '45103', '--ctl', '127.0.0.1:45143', '--device-key', F('head8.key'), '--owner-key', F('owner8.key'), '--dir', hd8, '--dir-cards', hcards8, '--card', hc8,
                      '--stun', 'none', '--dht-boot', 'off', '--dir-kind', '1', '--dir-dmin', '0', '--dir-revoke-swarm'], F('head8.out'))
-        time.sleep(1.0); ctl(45143, 'dir want %s 0 15' % MODEL)
-        for m in (A8, B8, C8): ctl(45143, 'dir feed %s' % m.pub)
-        f8 = F('head8-invite.bin'); part8 = [open(m.pub, 'rb').read() for m in (A8, B8, C8)]   # (round 1005) the cores' hints
+        time.sleep(1.0)
+        # (round 1005) the cores' hints, as one invitation; (round 1005b) given BEFORE the want: a want's core takes the hints as
+        # known devices when it is made, and its search starts by asking them WHO (directory-spec 10.8 (2), 5.1). Given after the
+        # want (round 1005), the search was already LOOKING and asks them only at its next ASKING, which with no DHT here never comes
+        f8 = F('head8-invite.bin'); part8 = [open(m.pub, 'rb').read() for m in (A8, B8, C8)]
         open(f8, 'wb').write(b'DNIV1' + bytes([len(part8)]) + b''.join(len(c).to_bytes(2, 'little') + c for c in part8)); inv8 = ctl(45143, 'dir invite ' + f8).strip()
+        time.sleep(0.3); ctl(45143, 'dir want %s 0 15' % MODEL)
+        for m in (A8, B8, C8): ctl(45143, 'dir feed %s' % m.pub)
         def sw8(k):
             l = re.search(r'^DIRSWARM .*$', ctl(45143, 'dir status'), re.M); m = re.search(r'\b%s=(\d+)' % k, l.group(0)) if l else None; return int(m.group(1)) if m else 0
         t_src8 = wait(lambda: sw8('view') >= 3, 30)
