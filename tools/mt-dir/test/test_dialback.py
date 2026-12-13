@@ -20,7 +20,7 @@
 #        20 s later, no field 14
 #   python tools\mt-dir\test\test_dialback.py BIN [--runs 10] [--only DB1,DB3] [--card-exe ...\mt-card.exe] [--wit]
 # Timing cases: DB1-DB3 ten passes count (--runs 10), never beside another timing test. A run's folders are kept (moved,
-# never deleted). Ports 44100-44899 (the guide's 30000-48999; no other test uses them: 36xxx and 37xxx are test_relayoffer's and the suite's).
+# never deleted), and since round 1005c each run's logs too (runN-files). Ports 44100-44899 (the guide's 30000-48999; no other test uses them: 36xxx and 37xxx are test_relayoffer's and the suite's).
 # NOT VERIFIED: a full-cone node's 'B' must come from a member it never sent to; in a swarm of eight the members it has
 # contacted grow with time (shuffles, passive checks, the self-check), and a round whose voters found no such member says
 # nothing (directory-spec 13.2): DB1 then waits for a later round. The registration says so.
@@ -155,6 +155,12 @@ def one_run(run):
     procs = []
     for x in os.listdir(OUT):
         if x[:1] in ('n', 'v') and os.path.isdir(os.path.join(OUT, x)): shutil.move(os.path.join(OUT, x), os.path.join(OUT, 'run%d-%s' % (run - 1, x)))   # (kept, never deleted)
+    if run > 1:   # (round 1005c) the run before's logs too (every node's, the boxes', the DHT's): before, the next run wrote over them
+        fd = os.path.join(OUT, 'run%d-files' % (run - 1)); os.makedirs(fd, exist_ok=True)
+        for x in os.listdir(OUT):
+            if not x.startswith('run') and os.path.isfile(os.path.join(OUT, x)):
+                try: shutil.move(os.path.join(OUT, x), os.path.join(fd, x))
+                except OSError: pass
     start([sys.executable, os.path.join(HERE, 'fake_dht_many.py'), '--nodes', str(NDHT), '--port0', str(DHT0), '--host', HOSTS[2], '--log', os.path.join(OUT, 'dht.log')], os.path.join(OUT, 'dht.out'))   # (round 347: off 127.0.0.1)
     start([sys.executable, os.path.join(HERE, 'fake_dht_many.py'), '--nodes', str(NDHT), '--port0', str(DHT1), '--host', HOSTS[3], '--log', os.path.join(OUT, 'dht-voters.log')], os.path.join(OUT, 'dht-voters.out'))   # (round 347: the voters' own DHT, the header)
     start([sys.executable, os.path.join(LINK, 'stun_fake.py'), str(STUNP), HOSTS[0]], os.path.join(OUT, 'stun1.out'))
@@ -223,6 +229,12 @@ def wit_run(run):   # (round 530) DB7 and DB8: two askers, no swarm, open member
     procs = []
     for x in os.listdir(OUT):
         if x[:1] in ('n', 'v') and os.path.isdir(os.path.join(OUT, x)): shutil.move(os.path.join(OUT, x), os.path.join(OUT, 'run%d-%s' % (run - 1, x)))   # (kept, never deleted)
+    if run > 1:   # (round 1005c) the run before's logs too (every node's, the boxes', the DHT's): before, the next run wrote over them
+        fd = os.path.join(OUT, 'run%d-files' % (run - 1)); os.makedirs(fd, exist_ok=True)
+        for x in os.listdir(OUT):
+            if not x.startswith('run') and os.path.isfile(os.path.join(OUT, x)):
+                try: shutil.move(os.path.join(OUT, x), os.path.join(fd, x))
+                except OSError: pass
     start([sys.executable, os.path.join(HERE, 'fake_dht_many.py'), '--nodes', str(NDHT), '--port0', str(DHT0), '--host', HOSTS[2], '--log', os.path.join(OUT, 'dht.log')], os.path.join(OUT, 'dht.out'))
     start([sys.executable, os.path.join(LINK, 'stun_fake.py'), str(STUNP), HOSTS[0]], os.path.join(OUT, 'stun1.out'))
     start([sys.executable, os.path.join(LINK, 'stun_fake.py'), str(STUNP), HOSTS[1]], os.path.join(OUT, 'stun2.out'))
